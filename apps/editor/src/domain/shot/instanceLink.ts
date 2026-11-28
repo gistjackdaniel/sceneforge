@@ -94,6 +94,23 @@ export const linkShotSubjects = (shot: Shot): Shot =>
     subjects: shot.subjects.map((subject) => subject.kind === "light" ? subject : linkPosedSubject(shot.id, subject)),
   });
 
+/**
+ * Point a posed subject at new bytes of its asset, such as a re-rigged model. The subject pins the next revision,
+ * so `REPLACE_SUBJECT`'s inverse returns the earlier model and the world scene records both revisions.
+ */
+export const reviseSubjectAsset = (subject: PosedSubject, uri: string): PosedSubject => {
+  const assetVersion = subject.assetVersion + 1;
+  return {
+    ...subject,
+    uri,
+    assetVersion,
+    assetRef: {
+      assetId: subject.assetRef?.assetId ?? persistentAssetIdForLegacy(subject.assetId),
+      revisionId: revisionIdForAssetVersion(subject.assetId, assetVersion),
+    },
+  };
+};
+
 /** Display name only. The subject id and the instance id stay. */
 export const renamePosedSubject = (subject: PosedSubject, name: string): PosedSubject => {
   const label = name.trim();

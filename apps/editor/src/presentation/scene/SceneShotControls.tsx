@@ -15,6 +15,7 @@ import type { KimodoEditor } from "../../panels/stage/KimodoTimeline";
 import { resolveShotWorldRevision } from "../../domain/worlds/importedShotWorld";
 import type { WorldAsset } from "../../domain/worlds/types";
 import { WebcamFaceControl } from "./faceControl";
+import { SmplxPoseControl } from "./SmplxPoseControl";
 import type { LiveFaceFrame } from "./faceRig";
 
 type ActorSupport = { body: boolean; face: boolean };
@@ -173,6 +174,7 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
           {actor && ready && actorSupport && !actorSupport.body && <small>이 액터에서 SOMA에 대응되는 몸통 본을 찾지 못했습니다.</small>}
         </form>
         {active && actor && <WebcamFaceControl subjectId={actor.id} available={Boolean(actorSupport?.face)} bodyAvailable={Boolean(actorSupport?.body)} liveFace={liveFace} />}
+        {actor && <SmplxPoseControl actor={actor} shotId={shot.id} disabled={actor.locked || Boolean(busy)} run={run} onCommand={onCommand} />}
       </div>
       <div className="production-section">
         <label>샷 모션 버전<select aria-label="샷 모션 버전" value={shot.headRevisionId ?? ""} onChange={(event) => shotCommand({ type: "REVERT_SHOT_REVISION", shotId: shot.id, revisionId: event.target.value })}>

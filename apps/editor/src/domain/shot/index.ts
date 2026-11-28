@@ -60,6 +60,7 @@ export {
   linkShotSubjects,
   persistentAssetIdForLegacy,
   renamePosedSubject,
+  reviseSubjectAsset,
   revisionIdForAssetVersion,
 } from "./instanceLink";
 export {

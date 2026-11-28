@@ -13,3 +13,17 @@ export const importedActorUri = (sha256: string): string => `actors/imported/${s
 
 export const importedActorHash = (uri: string): string | undefined =>
   /^actors\/imported\/([a-f0-9]{64})\.glb$/.exec(uri)?.[1];
+
+export type PhotoActorSkeleton = "soma" | "smplx" | "other";
+
+/** The body skeleton of a photo actor GLB, from its skin's joint names. SOMA still stands in its photo pose. */
+export const photoActorSkeleton = (glb: ArrayBuffer): PhotoActorSkeleton => {
+  let names: Set<unknown>;
+  try {
+    const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true))));
+    names = new Set(gltf.skins?.[0]?.joints?.map((joint: number) => gltf.nodes?.[joint]?.name));
+  } catch {
+    return "other";
+  }
+  return names.has("left_collar") && names.has("pelvis") ? "smplx" : names.has("LeftShin") && names.has("HeadEnd") ? "soma" : "other";
+};
