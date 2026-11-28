@@ -9,6 +9,8 @@ from scipy.spatial.transform import Rotation
 MODEL = "Kimodo-SOMA-RP-ArdyRep-v1.2"
 FPS = 30
 MAX_FRAMES = 300
+# Kimodo demo's default. At 40 steps a pose constraint at a frame missed by about twice as much.
+DENOISING_STEPS = 100
 
 
 def summary(segments):
@@ -146,7 +148,7 @@ def generate_motion(model, request):
         [segment["prompt"] for segment in segments],
         [segment["frames"] for segment in segments],
         constraint_lst=motion_constraints(model, request),
-        num_denoising_steps=40,
+        num_denoising_steps=DENOISING_STEPS,
         num_samples=1,
         multi_prompt=True,
         post_processing=False,
