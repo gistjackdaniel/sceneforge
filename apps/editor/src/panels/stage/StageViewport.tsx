@@ -84,6 +84,8 @@ interface StageSceneApi {
   camera: THREE.PerspectiveCamera;
   orbit: OrbitControls;
   transform: TransformControls;
+  /** Moves the target of the hand or foot constraint selected on the Kimodo timeline. */
+  kimodoTransform: TransformControls;
   renderer: THREE.WebGLRenderer;
   objects: Map<string, THREE.Object3D>;
   objectKinds: Map<string, "actor" | "prop" | "light" | "camera">;
@@ -160,8 +162,17 @@ interface StageViewportProps {
   captureSignal?: number;
   focusSignal?: number;
   resetSignal?: number;
-  /** Kimodo waypoints and the generated root path of the actor being directed, in shot metres. */
-  kimodoOverlay?: { waypoints: ReadonlyArray<{ frame: number; position: Vec3 }>; path: readonly Vec3[] };
+  /**
+   * Kimodo waypoints, pose constraints and the generated root path of the actor being directed, in shot metres.
+   * A full-body constraint marks its hips; a hand or foot constraint marks its effector's target.
+   */
+  kimodoOverlay?: {
+    waypoints: ReadonlyArray<{ frame: number; position: Vec3 }>;
+    constraints: ReadonlyArray<{ label: string; position: Vec3; effector: boolean; selected: boolean }>;
+    path: readonly Vec3[];
+  };
+  /** Set while a hand or foot constraint is selected: a translate gizmo on its sphere reports where it is dropped. */
+  onKimodoTarget?: (position: Vec3) => void;
   /** Set while placing waypoints: a click on the ground reports its point instead of selecting. */
   onGroundPick?: (point: Vec3) => void;
   /** The pose of an actor steered live, read every animation frame without re-rendering the panel. */
@@ -338,6 +349,7 @@ export const StageViewport = ({
   focusSignal = 0,
   resetSignal = 0,
   kimodoOverlay,
+  onKimodoTarget,
   onGroundPick,
   liveMotion,
 }: StageViewportProps) => {
@@ -360,6 +372,8 @@ export const StageViewport = ({
   const cameraLockedRef = useRef(cameraLocked);
   const groundPickRef = useRef(onGroundPick);
   groundPickRef.current = onGroundPick;
+  const kimodoTargetRef = useRef(onKimodoTarget);
+  kimodoTargetRef.current = onKimodoTarget;
   const liveMotionRef = useRef(liveMotion);
   liveMotionRef.current = liveMotion;
   onTransformCommitRef.current = onTransformCommit;
@@ -421,6 +435,9 @@ export const StageViewport = ({
     const transform = new TransformControls(camera, renderer.domElement);
     transform.setMode("translate");
     scene.add(transform.getHelper());
+    const kimodoTransform = new TransformControls(camera, renderer.domElement);
+    kimodoTransform.setMode("translate");
+    scene.add(kimodoTransform.getHelper());
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.45));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -525,6 +542,7 @@ export const StageViewport = ({
       camera,
       orbit,
       transform,
+      kimodoTransform,
       renderer,
       objects,
       objectKinds,
@@ -697,6 +715,12 @@ export const StageViewport = ({
       }
     });
     renderer.domElement.addEventListener("pointerdown", pickObject);
+    kimodoTransform.addEventListener("dragging-changed", (event) => {
+      api.dragging = Boolean(event.value);
+      api.orbit.enabled = !api.dragging && workspaceRef.current === "build" && toolRef.current === "navigate";
+      const target = kimodoTransform.object;
+      if (!api.dragging && target) kimodoTargetRef.current?.([target.position.x, target.position.y, target.position.z]);
+    });
     const onPointerMoveGizmo = (event: PointerEvent) => {
       if (!api.cameraDrag || workspaceRef.current !== "build") return;
       const dx = event.clientX - api.cameraDrag.startX;
@@ -847,7 +871,8 @@ export const StageViewport = ({
       if (previewRef.current && workspaceRef.current === "build") {
         const previewWidth = Math.min(280, size.x * 0.32);
         const previewHeight = previewWidth / outputAspectRef.current;
-        const helpers = [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(), grid,
+        const helpers = [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(),
+          kimodoTransform.getHelper(), grid,
           ...Array.from(objects.values()).filter((object) => object.userData.marker)];
         const visibility = helpers.map((helper) => helper.visible);
         helpers.forEach((helper) => { helper.visible = false; });
@@ -894,6 +919,7 @@ export const StageViewport = ({
       renderer.domElement.removeEventListener("pointermove", onPointerMoveGizmo);
       renderer.domElement.removeEventListener("pointerup", onPointerUpGizmo);
       transform.dispose();
+      kimodoTransform.dispose();
       orbit.dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);
@@ -1166,15 +1192,7 @@ export const StageViewport = ({
       material.dispose();
     });
     group.clear();
-    for (const point of kimodoOverlay?.waypoints ?? []) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.12, 0.2, 32),
-        new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(point.position[0], 0.02, point.position[2]);
-      ring.renderOrder = 10;
-      group.add(ring);
+    const label = (text: string, position: Vec3) => {
       const canvas = document.createElement("canvas");
       canvas.width = 256;
       canvas.height = 64;
@@ -1185,14 +1203,39 @@ export const StageViewport = ({
         context.fillStyle = "#1f1b2e";
         context.font = "600 30px sans-serif";
         context.textBaseline = "middle";
-        context.fillText(`2D Root @ ${point.frame}`, 12, 33);
+        context.fillText(text, 12, 33);
       }
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
-      label.scale.set(0.64, 0.16, 1);
-      label.position.set(point.position[0], 0.32, point.position[2]);
-      label.renderOrder = 11;
-      group.add(label);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
+      sprite.scale.set(0.64, 0.16, 1);
+      sprite.position.set(...position);
+      sprite.renderOrder = 11;
+      group.add(sprite);
+    };
+    for (const point of kimodoOverlay?.waypoints ?? []) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.12, 0.2, 32),
+        new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(point.position[0], 0.02, point.position[2]);
+      ring.renderOrder = 10;
+      group.add(ring);
+      label(`2D Root @ ${point.frame}`, [point.position[0], 0.32, point.position[2]]);
     }
+    let target: THREE.Object3D | undefined;
+    for (const constraint of kimodoOverlay?.constraints ?? []) {
+      const marker = new THREE.Mesh(
+        constraint.effector ? new THREE.SphereGeometry(0.06, 16, 12) : new THREE.OctahedronGeometry(0.09),
+        new THREE.MeshBasicMaterial({ color: constraint.selected ? 0x22d3ee : constraint.effector ? 0xf59e0b : 0x10b981, depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      marker.position.set(...constraint.position);
+      marker.renderOrder = 10;
+      group.add(marker);
+      label(constraint.label, [constraint.position[0], constraint.position[1] + 0.16, constraint.position[2]]);
+      if (constraint.selected && constraint.effector) target = marker;
+    }
+    if (target && kimodoTargetRef.current) api.kimodoTransform.attach(target);
+    else api.kimodoTransform.detach();
     const path = kimodoOverlay?.path ?? [];
     if (path.length > 1) {
       const line = new THREE.Line(
@@ -1202,7 +1245,7 @@ export const StageViewport = ({
       line.renderOrder = 9;
       group.add(line);
     }
-  }, [kimodoOverlay]);
+  }, [kimodoOverlay, Boolean(onKimodoTarget)]);
 
   useEffect(() => {
     const api = sceneApiRef.current;

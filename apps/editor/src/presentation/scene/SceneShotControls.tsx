@@ -31,7 +31,7 @@ interface SceneShotControlsProps {
   support: ReadonlyMap<string, ActorSupport>;
   liveFace: RefObject<LiveFaceFrame | null>;
   selectedId: string;
-  /** The prompts and waypoints being directed for the selected actor; the timeline edits the same draft. */
+  /** The prompts, waypoints and pose constraints being directed for the selected actor; the timeline edits the same draft. */
   kimodo?: KimodoEditor;
   onKimodo: (editor: KimodoEditor) => void;
   onCommand: (command: DomainCommand) => void;
@@ -90,7 +90,7 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (support.has(selectedId)) setSelected(selectedId); }, [selectedId, support.has(selectedId)]);
-  // A newly chosen actor starts from the prompts and waypoints of the motion it plays, or from an empty draft.
+  // A newly chosen actor starts from the draft of the motion it plays, or from an empty draft.
   useEffect(() => {
     if (!actor || kimodo?.subjectId === actor.id) return;
     const spans = graph?.spans.filter((span) => span.subjectId === actor.id) ?? [];
@@ -170,6 +170,7 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
               onChange={(event) => editor && range && onKimodo({ ...editor, draft: setDraftWindow(editor.draft, range.startFrame, Number(event.target.value)) })} /></label>
           </div>
           {editor && editor.draft.waypoints.length > 0 && <small>웨이포인트 {editor.draft.waypoints.length}개를 따라 걷습니다.</small>}
+          {built && "request" in built && built.request.constraints.length > 0 && <small>자세 제약 {built.request.constraints.length}개를 지킵니다.</small>}
           <button type="submit" title={blocker} disabled={!actor || actor.locked || !actorSupport?.body || !built || Boolean(blocker) || Boolean(busy)}>모션 생성 및 적용</button>
           {actor && ready && actorSupport && !actorSupport.body && <small>이 액터에서 SOMA에 대응되는 몸통 본을 찾지 못했습니다.</small>}
         </form>

@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  addSegment, removeSegment, removeWaypoint, resizeSegment, retimeWaypoint, setSegmentPrompt, type KimodoDraft,
+  addConstraint, addSegment, draftWindow, removeConstraint, removeSegment, removeWaypoint, resizeSegment, retimeConstraint,
+  retimeWaypoint, setSegmentPrompt, type CapturedPose, type ConstraintTrack, type KimodoDraft,
 } from "../../domain/sceneAuthoring/kimodoDraft";
-import { KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
+import { CONSTRAINT_TRACKS, KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
 import type { ArdyStatus, SteerKey, Steering } from "./useArdyLive";
 import "./kimodoTimeline.css";
 
-/** The Kimodo prompts and waypoints being directed for one actor, and the prompt the form edits. */
-export type KimodoEditor = { subjectId: string; draft: KimodoDraft; segment: number };
+/** The Kimodo draft being directed for one actor, the prompt the form edits, and the constraint selected for editing. */
+export type KimodoEditor = { subjectId: string; draft: KimodoDraft; segment: number; constraint?: number };
 
 /** ARDY live steering of the same actor, controlled from the timeline's tools and the arrow keys. */
 export type LiveSteering = {
@@ -30,6 +31,8 @@ interface KimodoTimelineProps {
   waypointMode: boolean;
   onWaypointMode: (on: boolean) => void;
   onChange: (editor: KimodoEditor) => void;
+  /** The actor's pose at a frame as the viewport shows it, or nothing when no motion plays there. */
+  capture: (frame: number) => CapturedPose | undefined;
   onScrub: (frame: number) => void;
   onPlay: () => void;
   live: LiveSteering;
@@ -41,16 +44,23 @@ const typing = (target: EventTarget | null) =>
 /**
  * Kimodo's timeline for the selected actor. Click empty Prompts space to add a prompt, double-click one to edit it,
  * drag its right edge to resize it, and right-click it to delete it. Waypoints come from clicking the ground in
- * waypoint mode (P); drag one to retime it and right-click it to delete it. Space plays and the arrow keys step.
+ * waypoint mode (P). Clicking a pose track holds the actor's generated pose at that frame; a hand or foot constraint
+ * is selected so its target can be dragged in the viewport. Drag a dot to retime it and right-click it to delete it.
+ * Space plays and the arrow keys step.
  */
-export const KimodoTimeline = ({ editor, duration, fps, frame, disabled, waypointMode, onWaypointMode, onChange, onScrub, onPlay, live }: KimodoTimelineProps) => {
+export const KimodoTimeline = ({ editor, duration, fps, frame, disabled, waypointMode, onWaypointMode, onChange, capture, onScrub, onPlay, live }: KimodoTimelineProps) => {
   const ruler = useRef<HTMLDivElement>(null);
   const latest = useRef(editor);
   latest.current = editor;
   const keys = useRef({ frame, disabled, waypointMode, onWaypointMode, onScrub, onPlay, live });
   keys.current = { frame, disabled, waypointMode, onWaypointMode, onScrub, onPlay, live };
   const [editing, setEditing] = useState<number>();
+  const [uncaptured, setUncaptured] = useState(false);
   const { draft } = editor;
+  const selected = editor.constraint === undefined ? undefined : draft.constraints[editor.constraint];
+  const clip = draftWindow(draft);
+  // Only the frames the prompts cover are generated, so a constraint outside them is kept but not sent.
+  const outside = (at: number) => at < clip.startFrame || at >= clip.endFrame;
   const at = (value: number) => `${(value / duration) * 100}%`;
   const frameAt = (clientX: number) => {
     const rect = ruler.current?.getBoundingClientRect();
@@ -101,7 +111,16 @@ export const KimodoTimeline = ({ editor, duration, fps, frame, disabled, waypoin
     <div className="kimodo-timeline-tools">
       <button type="button" aria-pressed={waypointMode} disabled={disabled} onClick={() => onWaypointMode(!waypointMode)}>웨이포인트 모드 (P)</button>
       <button type="button" disabled={disabled || draft.waypoints.length === 0} onClick={() => update({ ...draft, waypoints: [] })}>웨이포인트 지우기</button>
+      <button type="button" disabled={disabled || draft.constraints.length === 0}
+        onClick={() => onChange({ ...latest.current, draft: { ...draft, constraints: [] }, constraint: undefined })}>자세 제약 지우기</button>
       {waypointMode && <small>바닥을 클릭하면 액터가 걸어갈 지점이 걷는 속도에 맞춘 프레임에 추가됩니다.</small>}
+      {uncaptured
+        ? <small role="status">자세 제약은 생성된 모션에서 그 프레임의 자세를 잡습니다. 먼저 이 프레임에 모션을 생성하세요.</small>
+        : selected && outside(selected.frame)
+          ? <small role="status">{CONSTRAINT_TRACKS[selected.track].label} @ {selected.frame} · 프롬프트 구간 밖이라 생성에 쓰이지 않습니다.</small>
+          : selected && CONSTRAINT_TRACKS[selected.track].joint && <small role="status">
+            {CONSTRAINT_TRACKS[selected.track].label} @ {selected.frame} · 뷰포트에서 구의 기즈모를 끌어 목표를 옮기면 다시 생성할 때 그 지점에 닿습니다.
+          </small>}
       {live.status.kind === "live" ? <>
         <button type="button" onClick={live.onSave}>샷에 저장하고 끝내기</button>
         <button type="button" onClick={live.onDiscard}>실시간 조종 끝내기</button>
@@ -169,6 +188,39 @@ export const KimodoTimeline = ({ editor, duration, fps, frame, disabled, waypoin
           onContextMenu={(event) => { event.preventDefault(); if (!disabled) update(removeWaypoint(draft, index)); }} />)}
         {playhead}
       </div>
+      {(Object.keys(CONSTRAINT_TRACKS) as ConstraintTrack[]).map((track) => {
+        const { label, joint } = CONSTRAINT_TRACKS[track];
+        return <Fragment key={track}>
+          <span className="kimodo-track-label">{label}</span>
+          <div className="kimodo-track is-pose" aria-label={`${label} 트랙`} onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
+            if (disabled || event.target !== event.currentTarget || event.button !== 0) return;
+            const at = Math.min(duration - 1, frameAt(event.clientX));
+            onScrub(at);
+            const pose = capture(at);
+            setUncaptured(!pose);
+            if (!pose) return;
+            const next = addConstraint(latest.current.draft, track, at, pose);
+            onChange({ ...latest.current, draft: next, constraint: next.constraints.length - 1 });
+          }}>
+            {draft.constraints.map((constraint, index) => constraint.track === track && <button type="button" key={index}
+              className={`kimodo-waypoint kimodo-constraint ${joint ? "is-effector" : ""} ${index === editor.constraint ? "is-selected" : ""} ${outside(constraint.frame) ? "is-outside" : ""}`}
+              style={{ left: at(constraint.frame) }} aria-label={`${label} @ ${constraint.frame}`} title={`${label} @ ${constraint.frame}`}
+              aria-pressed={index === editor.constraint}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                setUncaptured(false);
+                onScrub(Math.min(duration - 1, constraint.frame));
+                if (index !== latest.current.constraint) onChange({ ...latest.current, constraint: index });
+                drag(event, (value) => update(retimeConstraint(latest.current.draft, index, value)));
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                if (!disabled) onChange({ ...latest.current, draft: removeConstraint(draft, index), constraint: undefined });
+              }} />)}
+            {playhead}
+          </div>
+        </Fragment>;
+      })}
     </div>
   </section>;
 };

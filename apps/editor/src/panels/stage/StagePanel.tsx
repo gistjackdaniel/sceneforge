@@ -41,11 +41,11 @@ import { SceneShotControls, useShotMotion } from "../../presentation/scene/Scene
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
-import { addWaypoint, draftWindow, placementAt } from "../../domain/sceneAuthoring/kimodoDraft";
+import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
 import { KimodoTimeline, type KimodoEditor } from "./KimodoTimeline";
 import { useArdyLive, type LiveMotion } from "./useArdyLive";
-import { KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
+import { CONSTRAINT_TRACKS, KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
 import { resolveShotWorldRevision } from "../../domain/worlds/importedShotWorld";
 import { gltfRiggedActorCommand, rigImportAlreadyApplied } from "../../application/commands/gltfRiggedActor";
 import { rigWarningsForActors } from "../../presentation/viewport/skinnedMeshBones";
@@ -219,10 +219,29 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     }
     return path;
   }, [directing, shot, motion.graph, motion.clips, kimodoActor, frame]);
-  const kimodoOverlay = useMemo(() => directing && kimodo ? {
-    waypoints: kimodo.draft.waypoints.map((point) => ({ frame: point.frame, position: [point.x, 0, point.z] as Vec3 })),
-    path: kimodoPath,
-  } : undefined, [directing, kimodo, kimodoPath]);
+  const kimodoOverlay = useMemo(() => {
+    if (!directing || !kimodo) return undefined;
+    // Every SOMA clip shares the skeleton that places a hand or foot from its captured pose.
+    const skeleton = motion.clips.values().next().value;
+    const { startFrame, endFrame } = draftWindow(kimodo.draft);
+    return {
+      waypoints: kimodo.draft.waypoints.map((point) => ({ frame: point.frame, position: [point.x, 0, point.z] as Vec3 })),
+      constraints: skeleton ? kimodo.draft.constraints.flatMap((constraint, index) => constraint.frame < startFrame || constraint.frame >= endFrame ? [] : [{
+        label: `${CONSTRAINT_TRACKS[constraint.track].label} @ ${constraint.frame}`,
+        position: constraintPoint(skeleton, constraint),
+        effector: Boolean(CONSTRAINT_TRACKS[constraint.track].joint),
+        selected: index === kimodo.constraint,
+      }]) : [],
+      path: kimodoPath,
+    };
+  }, [directing, kimodo, kimodoPath, motion.clips]);
+  const captureKimodo = (at: number) => {
+    if (!shot || kimodoActor?.kind !== "human") return undefined;
+    const pose = sampleTimelineMotion(shot, kimodoActor, at, motion.graph, motion.clips);
+    return pose.source ? capturePose(pose) : undefined;
+  };
+  const moveKimodoTarget = useCallback((position: Vec3) => setKimodo((editor) =>
+    editor?.constraint === undefined ? editor : { ...editor, draft: setConstraintTarget(editor.draft, editor.constraint, position) }), []);
   const placeWaypoint = useCallback((point: Vec3) => {
     if (kimodoActor?.kind !== "human") return;
     setKimodo((editor) => editor && {
@@ -631,6 +650,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       <div className={`scene-stage-canvas ${cameraView ? "is-camera-view" : ""}`} style={{ "--scene-aspect": outputAspectRatio(ui.outputAspect) } as React.CSSProperties}>
         <StageViewport world={world} worldName={worldName} previewPlan={previewPlan} fallbackImageUri={fallbackImageUri}
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
+          onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
           overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView ? "record" : "build"}
           actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
@@ -801,7 +821,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     </div>}
     {directing && shot && kimodo && kimodoActor?.kind === "human" && fps !== undefined && <KimodoTimeline editor={kimodo} duration={duration} fps={fps} frame={frame}
       disabled={kimodoActor.locked || playing || ardy.status.kind !== "off" && ardy.status.kind !== "error"} waypointMode={waypointMode}
-      onWaypointMode={setWaypointMode} onChange={setKimodo}
+      onWaypointMode={setWaypointMode} onChange={setKimodo} capture={captureKimodo}
       onScrub={(value) => { setPlaying(false); scrub(value); }} onPlay={() => setPlaying((value) => !value)}
       live={{
         status: ardy.status,
