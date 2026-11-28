@@ -12,6 +12,19 @@ export const KIMODO_MIN_SEGMENT_FRAMES = 15;
 const JOINT_COUNT = 77;
 const MAX_SEGMENTS = 8;
 const MAX_WAYPOINTS = 32;
+const MAX_CONSTRAINTS = 16;
+
+/**
+ * One row per constraint track: its timeline label, the SOMA joint it pins (none for full body), and Kimodo's
+ * constraint type. Kept here, beside the request schema that validates the types, so neither imports the other.
+ */
+export const CONSTRAINT_TRACKS = {
+  fullBody: { label: "Full-Body", joint: undefined, kimodo: "fullbody" },
+  leftHand: { label: "Left Hand", joint: "LeftHand", kimodo: "left-hand" },
+  rightHand: { label: "Right Hand", joint: "RightHand", kimodo: "right-hand" },
+  leftFoot: { label: "Left Foot", joint: "LeftFoot", kimodo: "left-foot" },
+  rightFoot: { label: "Right Foot", joint: "RightFoot", kimodo: "right-foot" },
+} as const;
 
 const seedSchema = z.number().int().min(0).max(0x7fffffff);
 
@@ -28,16 +41,38 @@ export const rootWaypointSchema = z.strictObject({
   z: z.number().min(-100).max(100),
 });
 
-const recipeIsPlayable = ({ segments, waypoints }: { segments: readonly KimodoSegment[]; waypoints: readonly RootWaypoint[] }) => {
+const metres = z.number().min(-100).max(100);
+const pointSchema = z.tuple([metres, metres, metres]);
+
+/**
+ * A SOMA-77 pose Kimodo holds at a frame, in the same frame as waypoints but in 3D: the hips position with its height
+ * above the floor, and local joint rotations whose first entry is the hips' rotation. A hand or foot constraint may
+ * move its effector to `target` and keep the rest of the pose.
+ */
+export const poseConstraintSchema = z.strictObject({
+  type: z.enum(Object.values(CONSTRAINT_TRACKS).map((track) => track.kimodo)),
+  frame: z.number().int().min(0).max(KIMODO_MAX_FRAMES - 1),
+  rootPosition: pointSchema,
+  localRotations: z.array(quatSchema).length(JOINT_COUNT),
+  target: pointSchema.optional(),
+}).refine(({ type, target }) => !target || type !== CONSTRAINT_TRACKS.fullBody.kimodo,
+  { path: ["target"], message: "Only a hand or foot constraint moves its effector to a target." });
+
+const recipeIsPlayable = ({ segments, waypoints, constraints }:
+  { segments: readonly KimodoSegment[]; waypoints: readonly RootWaypoint[]; constraints: readonly PoseConstraint[] }) => {
   const total = segments.reduce((sum, segment) => sum + segment.frames, 0);
-  return total <= KIMODO_MAX_FRAMES && waypoints.every((point, index) => point.frame < total && (index === 0 || point.frame > waypoints[index - 1].frame));
+  const poses = new Set(constraints.map((constraint) => `${constraint.type}@${constraint.frame}`));
+  return total <= KIMODO_MAX_FRAMES
+    && waypoints.every((point, index) => point.frame < total && (index === 0 || point.frame > waypoints[index - 1].frame))
+    && constraints.every((constraint) => constraint.frame < total) && poses.size === constraints.length;
 };
 
 export const somaGenerationRequestSchema = z.strictObject({
   segments: z.array(kimodoSegmentSchema).min(1).max(MAX_SEGMENTS),
   waypoints: z.array(rootWaypointSchema).max(MAX_WAYPOINTS),
+  constraints: z.array(poseConstraintSchema).max(MAX_CONSTRAINTS).default([]),
   seed: seedSchema,
-}).refine(recipeIsPlayable, "Prompts must fit in ten seconds, with waypoints in increasing frames inside them.");
+}).refine(recipeIsPlayable, "Prompts must fit in ten seconds, with waypoints in increasing frames and one pose per track and frame inside them.");
 
 export const somaFrameSchema = z.object({
   rootPosition: vec3Schema,
@@ -57,6 +92,7 @@ const provenanceSchema = z.object({
   fps: z.literal(KIMODO_FPS),
   segments: z.array(kimodoSegmentSchema).min(1).max(MAX_SEGMENTS).optional(),
   waypoints: z.array(rootWaypointSchema).max(MAX_WAYPOINTS).optional(),
+  constraints: z.array(poseConstraintSchema).max(MAX_CONSTRAINTS).optional(),
 });
 
 export const somaMotionSchema = provenanceSchema.extend({
@@ -84,6 +120,7 @@ export const somaClipReferenceSchema = provenanceSchema.extend({
 
 export type KimodoSegment = z.infer<typeof kimodoSegmentSchema>;
 export type RootWaypoint = z.infer<typeof rootWaypointSchema>;
+export type PoseConstraint = z.infer<typeof poseConstraintSchema>;
 export type SomaGenerationRequest = z.infer<typeof somaGenerationRequestSchema>;
 export type SomaMotion = z.infer<typeof somaMotionSchema>;
 export type SomaFrame = z.infer<typeof somaFrameSchema>;
@@ -112,7 +149,10 @@ export function somaHeading(frame: SomaFrame): number {
 }
 
 /** Reconstruct the SOMA skeleton from its effective local rotations and rest offsets. */
-export function somaJointPose(motion: SomaMotion, frame: SomaFrame): Array<{ position: Vec3; rotation: Quat }> {
+export function somaJointPose(
+  motion: Pick<SomaMotion, "joints" | "jointParents" | "jointOffsets">,
+  frame: { rootPosition: Vec3; rootRotation: Quat; localRotations: readonly Quat[] },
+): Array<{ position: Vec3; rotation: Quat }> {
   const resolved = [{ position: frame.rootPosition, rotation: frame.rootRotation }];
   for (let joint = 1; joint < motion.joints.length; joint += 1) {
     const parent = resolved[motion.jointParents[joint]];

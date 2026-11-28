@@ -45,6 +45,7 @@ def encode_motion(data, request):
         "seed": request["seed"],
         "segments": request["segments"],
         "waypoints": request["waypoints"],
+        "constraints": request["constraints"],
         "fps": FPS,
         "joints": skeleton.bone_order_names,
         "jointParents": parents,
@@ -73,33 +74,67 @@ def load_generator():
     return model
 
 
-def root_constraints(model, waypoints):
-    """Pin the first frame to the origin facing +Z, then hold the root on each waypoint's ground point at its frame.
+def segment_safe(constraint_class):
+    """Kimodo crops every constraint into every prompt segment, builds a hand or foot crop's joint indices on the CPU,
+    and fails on a crop left with no frames."""
 
-    The editor places a clip from its first frame and heading, so waypoints are given in that frame: metres on the
-    ground, with the actor facing +Z at frame 0.
-    """
-    import torch
-    from kimodo.constraints import Root2DConstraintSet
-
-    class SegmentRoot2D(Root2DConstraintSet):
-        """Kimodo crops every constraint into every prompt segment and fails on one left with no frames."""
-
+    class PerSegment(constraint_class):
         def crop_move(self, start, end):
-            cropped = super().crop_move(start, end)
-            return SegmentRoot2D(cropped.skeleton, cropped.frame_indices, cropped.smooth_root_2d,
-                                 global_root_heading=cropped.global_root_heading)
+            cropped = super().crop_move(start, end).to(self.frame_indices.device)
+            # Some of Kimodo's crops build the base class; keep this one so the empty check survives.
+            cropped.__class__ = PerSegment
+            return cropped
 
         def update_constraints(self, data_dict, index_dict):
             if len(self.frame_indices):
                 super().update_constraints(data_dict, index_dict)
 
-    if not waypoints:
+    return PerSegment
+
+
+def pose_constraint(model, constraint):
+    """A full-body or hand/foot constraint from a SOMA-77 pose: root position and local joint rotations.
+
+    Kimodo converts the pose to the model's skeleton and runs its forward kinematics. A target moves the effector's
+    constrained joints by the effector's offset from that pose; the rest of the pose, and the effector's rotation, stay.
+    """
+    import torch
+    from kimodo.constraints import TYPE_TO_CLASS
+
+    kind = segment_safe(TYPE_TO_CLASS[constraint["type"]])
+    built = kind.from_dict(model.skeleton, {
+        "frame_indices": [constraint["frame"]],
+        "local_joints_rot": [Rotation.from_quat(constraint["localRotations"]).as_rotvec().tolist()],
+        "root_positions": [constraint["rootPosition"]],
+    })
+    if "target" in constraint:
+        positions = built.global_joints_positions
+        effector = model.skeleton.bone_index[kind.joint_names[0]]
+        offset = torch.tensor(constraint["target"], dtype=positions.dtype, device=positions.device) - positions[0, effector]
+        positions[:, built.pos_indices.to(positions.device)] += offset
+    return built.to(model.device)
+
+
+def motion_constraints(model, request):
+    """Pin the first frame to the origin facing +Z, then add the waypoints and the pose constraints.
+
+    The editor places a clip from its first frame and heading, so all of them are given in that frame: metres, with
+    the actor's root over the origin facing +Z at frame 0. A pose constraint on frame 0 sets the start itself.
+    """
+    import torch
+    from kimodo.constraints import Root2DConstraintSet
+
+    waypoints, poses = request["waypoints"], request["constraints"]
+    if not waypoints and not poses:
         return []
-    start = SegmentRoot2D(model.skeleton, torch.tensor([0]), torch.zeros(1, 2), global_root_heading=torch.tensor([[1.0, 0.0]]))
-    path = SegmentRoot2D(model.skeleton, torch.tensor([point["frame"] for point in waypoints]),
-                         torch.tensor([[point["x"], point["z"]] for point in waypoints], dtype=torch.float32))
-    return [start.to(model.device), path.to(model.device)]
+    root = segment_safe(Root2DConstraintSet)
+    built = [pose_constraint(model, pose) for pose in poses]
+    if all(pose["frame"] != 0 for pose in poses):
+        built.append(root(model.skeleton, torch.tensor([0]), torch.zeros(1, 2), global_root_heading=torch.tensor([[1.0, 0.0]])))
+    if waypoints:
+        built.append(root(model.skeleton, torch.tensor([point["frame"] for point in waypoints]),
+                          torch.tensor([[point["x"], point["z"]] for point in waypoints], dtype=torch.float32)))
+    return [constraint.to(model.device) for constraint in built]
 
 
 def generate_motion(model, request):
@@ -110,7 +145,7 @@ def generate_motion(model, request):
     output = model(
         [segment["prompt"] for segment in segments],
         [segment["frames"] for segment in segments],
-        constraint_lst=root_constraints(model, request["waypoints"]),
+        constraint_lst=motion_constraints(model, request),
         num_denoising_steps=40,
         num_samples=1,
         multi_prompt=True,
@@ -130,15 +165,18 @@ def read_request(path):
     frames = [point["frame"] for point in waypoints]
     if any(not 0 < frame < total for frame in frames) or frames != sorted(set(frames)):
         raise ValueError("Waypoints need increasing frames inside the clip, after its first frame.")
+    poses = request.get("constraints", [])
+    if any(not 0 <= pose["frame"] < total or len(pose["localRotations"]) != 77 for pose in poses):
+        raise ValueError("Pose constraints need a SOMA-77 pose on a frame inside the clip.")
     if not 0 <= request["seed"] <= 2147483647:
         raise ValueError("Use a nonnegative 32-bit seed.")
-    return {"segments": segments, "waypoints": waypoints, "seed": request["seed"]}
+    return {"segments": segments, "waypoints": waypoints, "constraints": poses, "seed": request["seed"]}
 
 
 def main():
     parser = argparse.ArgumentParser(description="Generate or export Kimodo SOMA-77 motion for SceneForge.")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--request", type=Path, required=True, help="JSON with segments, waypoints and seed")
+    parser.add_argument("--request", type=Path, required=True, help="JSON with segments, waypoints, constraints and seed")
     parser.add_argument("--npz", type=Path, help="Export this Kimodo output instead of generating")
     args = parser.parse_args()
     request = read_request(args.request)

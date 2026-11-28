@@ -2,7 +2,7 @@ import { somaMotionSchema, type SomaGenerationRequest, type SomaMotion } from ".
 import { motionSourceSchema, type MotionSource } from "../../domain/shot/motionConditions";
 
 const sameRecipe = (motion: SomaMotion, source: MotionSource) =>
-  JSON.stringify([motion.segments, motion.waypoints]) === JSON.stringify([source.segments, source.waypoints]);
+  JSON.stringify([motion.segments, motion.waypoints, motion.constraints]) === JSON.stringify([source.segments, source.waypoints, source.constraints]);
 
 /** Resolve immutable media and verify that its bytes match the saved shot manifest. */
 export const loadKimodoMotion = async (source: MotionSource, signal?: AbortSignal): Promise<SomaMotion> => {
