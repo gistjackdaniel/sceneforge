@@ -83,3 +83,41 @@ describe("Kimodo SOMA-77 clips", () => {
     expect(otherWrist.getWorldQuaternion(new Quaternion()).toArray()).toEqual(otherRest.toArray());
   });
 });
+
+describe("SMPL-X rigs", () => {
+  it("turn the SMPL-X upper arm, not the collar, with Kimodo's SOMA arm", () => {
+    const joints: Record<string, [number, number, number]> = JSON.parse(readFileSync(
+      new URL("../../../scripts/assets/smplx22_joints.json", import.meta.url), "utf8",
+    ));
+    const parents: Record<string, string> = {
+      left_hip: "pelvis", right_hip: "pelvis", spine1: "pelvis", left_knee: "left_hip", right_knee: "right_hip",
+      spine2: "spine1", left_ankle: "left_knee", right_ankle: "right_knee", spine3: "spine2", left_foot: "left_ankle",
+      right_foot: "right_ankle", neck: "spine3", left_collar: "spine3", right_collar: "spine3", head: "neck",
+      left_shoulder: "left_collar", right_shoulder: "right_collar", left_elbow: "left_shoulder",
+      right_elbow: "right_shoulder", left_wrist: "left_elbow", right_wrist: "right_elbow",
+    };
+    const bones = new Map(Object.keys(joints).map((name) => [name, Object.assign(new Bone(), { name })]));
+    for (const [name, bone] of bones) {
+      const parent = parents[name];
+      bone.position.fromArray(joints[name]);
+      if (parent) bone.position.sub(new Vector3(...joints[parent]));
+      (parent ? bones.get(parent)! : new Object3D()).add(bone);
+    }
+    const actor = bones.get("pelvis")!.parent!;
+    const rig = bindSomaRig(actor);
+    const bound = (source: string) => rig.joints.find((joint) => joint.sourceName === source)?.bone.name;
+    expect([bound("LeftShoulder"), bound("LeftArm"), bound("LeftHand"), bound("LeftLeg")])
+      .toEqual(["left_collar", "left_shoulder", "left_wrist", "left_hip"]);
+
+    const wave = loadMotion("step-and-wave");
+    const frame = sampleSomaMotion(wave, 1.2);
+    applySomaFrame(rig, wave, frame);
+    const source = somaJointPose(wave, frame);
+    const sourceArm = new Vector3(...source[wave.joints.indexOf("LeftForeArm")].position)
+      .sub(new Vector3(...source[wave.joints.indexOf("LeftArm")].position)).normalize()
+      .applyAxisAngle(new Vector3(0, 1, 0), -somaHeading(frame));
+    const arm = bones.get("left_elbow")!.getWorldPosition(new Vector3())
+      .sub(bones.get("left_shoulder")!.getWorldPosition(new Vector3())).normalize();
+    expect(arm.dot(sourceArm)).toBeGreaterThan(0.999);
+  });
+});

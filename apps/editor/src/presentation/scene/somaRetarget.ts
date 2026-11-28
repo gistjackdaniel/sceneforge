@@ -36,6 +36,15 @@ const limbDefinition = [
   ["ToeBase", "ToeBase", "Toes", "Toe"],
 ] as const;
 
+/** The SMPL-X body joint at each SOMA joint. SMPL-X `left_shoulder` is the upper arm and `left_collar` the clavicle. */
+const smplxJoints = new Map<string, string>([
+  ["Hips", "pelvis"], ["Spine1", "spine1"], ["Spine2", "spine2"], ["Chest", "spine3"], ["Neck1", "neck"], ["Head", "head"],
+  ...(["Left", "Right"] as const).flatMap((side) => ([
+    ["Shoulder", "collar"], ["Arm", "shoulder"], ["ForeArm", "elbow"], ["Hand", "wrist"],
+    ["Leg", "hip"], ["Shin", "knee"], ["Foot", "ankle"], ["ToeBase", "foot"],
+  ] as const).map(([soma, smplx]) => [`${side}${soma}`, `${side.toLowerCase()}_${smplx}`] as const)),
+]);
+
 /** Capture the rig's bind orientation in actor space. The actor transform remains caller-owned. */
 export function bindSomaRig(root: Object3D): SomaRig {
   const bonesByName = new Map<string, Bone>();
@@ -55,11 +64,13 @@ export function bindSomaRig(root: Object3D): SomaRig {
   };
   const isCesium = bonesByName.has("body") && bonesByName.has("fistl") && bonesByName.has("abdomen");
   const isSomaSpine = bonesByName.has("spine1") && bonesByName.has("chest") && !bonesByName.has("spine");
-  for (const [sourceName, aliases] of Object.entries(bodyJoints)) {
+  const isSmplx = bonesByName.has("pelvis") && bonesByName.has("spine3") && bonesByName.has("leftcollar");
+  if (isSmplx) for (const [sourceName, joint] of smplxJoints) add(sourceName, [joint]);
+  else for (const [sourceName, aliases] of Object.entries(bodyJoints)) {
     if (sourceName === "Hips" && isCesium) add(sourceName, ["Body"]);
     else add(sourceName, isSomaSpine ? [sourceName, ...aliases] : aliases);
   }
-  for (const [side, suffix] of [["Left", "L"], ["Right", "R"]] as const) {
+  if (!isSmplx) for (const [side, suffix] of [["Left", "L"], ["Right", "R"]] as const) {
     for (const [source, rig, ...aliases] of limbDefinition) {
       const isMixamoLeg = (source === "Leg" || source === "Shin") && bonesByName.has(normalizeBone(`${side}UpLeg`));
       const names = isMixamoLeg
