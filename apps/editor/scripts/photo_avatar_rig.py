@@ -18,7 +18,7 @@ SOMA_SKIN = Path(__file__).with_name("assets") / "soma_skin_standard.npz"
 FALLOFF_SIGMA_RATIO = 0.08
 FALLOFF_CUTOFF_SIGMAS = 3.0
 COMPONENTS = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-WIDTHS = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}
+WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 # Each SOMA bone turns so that its SOMA child vectors point along the matching Make-It-Animatable vectors.
 AIMS = {
