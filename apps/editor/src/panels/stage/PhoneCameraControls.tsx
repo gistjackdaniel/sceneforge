@@ -42,7 +42,8 @@ export function PhoneCameraControls({ session, slate, disabled, onConnect, onCan
   }, [pair]);
 
   if (session.kind === "linking") {
-    const at = QR_STAGES.findIndex(([stage]) => stage === session.stage);
+    // Before the server reports a stage, the tunnel is what is starting.
+    const at = Math.max(0, QR_STAGES.findIndex(([stage]) => stage === session.stage));
     return <section className="scene-phone-camera" aria-label="Phone camera">
       {session.transport === "qr"
         ? <ol className="scene-phone-stages" aria-label="Linking stages">
