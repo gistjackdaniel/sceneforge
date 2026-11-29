@@ -9,7 +9,7 @@
       body { margin: 0; }
       main { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
       video { position: fixed; inset: 0; width: 100%; height: 100%; background: #101713; object-fit: contain; }
-      header { position: relative; display: flex; align-items: center; gap: .6rem; padding: max(.75rem, env(safe-area-inset-top)) 1rem .75rem; background: #101713d9; border-bottom: 2px solid transparent; }
+      header { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: max(.75rem, env(safe-area-inset-top)) 1rem .75rem; background: #101713d9; border-bottom: 2px solid transparent; }
       main[data-state="rolling"] header { border-bottom-color: #ff5a4f; }
       #camera-slate { flex: 1; min-width: 0; display: flex; gap: .55rem; align-items: baseline; font-variant-numeric: tabular-nums; }
       #camera-slate strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -19,6 +19,11 @@
       #camera-tracking[data-tracking="normal"] { background: #1f5a3a; color: #c9f5d9; }
       #camera-tracking[data-tracking="limited"] { background: #5a4a1f; color: #f5e3b0; }
       #camera-tracking[data-tracking="not_available"] { background: #5a221f; color: #ffc9c4; }
+      #camera-rec:not([hidden]) { flex-basis: 100%; display: flex; align-items: center; gap: .55rem; font-variant-numeric: tabular-nums; font-weight: 700; color: #ff8a80; }
+      #camera-rec::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: #ff5a4f; animation: rec 1s steps(2, start) infinite; }
+      #camera-rec-left { margin-left: auto; color: #edf4ee; font-weight: 600; }
+      @keyframes rec { to { visibility: hidden; } }
+      #camera-countdown { grid-row: 2; align-self: center; justify-self: center; position: relative; font-size: 9rem; font-weight: 800; line-height: 1; color: #edf4ee; text-shadow: 0 4px 24px #000a; font-variant-numeric: tabular-nums; }
       section { position: relative; grid-row: 3; box-sizing: border-box; width: min(100%, 32rem); margin: 0 auto; padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); background: #17231eea; border-top: 1px solid #426352; border-radius: 16px 16px 0 0; }
       h1 { font-size: 1.25rem; margin: 0; }
       main:not([data-state="connecting"]):not([data-state="standby"]):not([data-state="ended"]) h1 { display: none; }
@@ -42,7 +47,9 @@
       <header>
         <div id="camera-slate" aria-label="Slate" hidden></div>
         <span id="camera-tracking" role="status" aria-label="Tracking" hidden></span>
+        <div id="camera-rec" role="timer" aria-label="Recording" hidden><span>REC</span><span id="camera-rec-elapsed">0.0 s</span><span id="camera-rec-left"></span></div>
       </header>
+      <div id="camera-countdown" aria-live="assertive" hidden></div>
       <section>
         <h1>SceneForge phone camera</h1>
         <p id="camera-status" role="status">Connecting to the editor…</p>

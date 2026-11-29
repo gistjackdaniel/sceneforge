@@ -8,7 +8,8 @@
 - `pair-qr`: `Connect phone with QR`이 연결 단계(`Linking stages` 목록)를 보인 뒤 Cloudflare HTTPS 링크와 QR 이미지를 보여 준다.
 - `end-session`: `End session` 뒤 이전 링크는 404다.
 - `session-chip`: 헤더의 `Phone session: …` 버튼이 `Ready · Take N`, `Rolling`, `Receiving`, `Lost` 같은 상태를 보이고, 누르면 Camera trajectory 패널을 연다. 패널을 닫아도 남는다.
-- `take-webxr`: Android Chrome에서 `Start AR` 뒤 `Roll`, 샷 길이에서 자동 컷, `Take N received by the editor.`까지 간다. AR 세션은 테이크 사이에도 이어진다.
+- `take-webxr`: Android Chrome에서 `Start AR` 뒤 `Roll`, 3-2-1 카운트다운(삑 소리, 진동), 액션에서 1 kHz 팝과 녹화 시작, `REC` 막대(`Recording` 타이머: 경과·남은 시간), `Cut` 또는 샷 길이에서 자동 컷과 끝 신호음, `Take N received by the editor.`까지 간다. AR 세션은 테이크 사이에도 이어진다.
+- `editor-cues`: 패널의 `Roll`/`Cut`이 휴대폰에 큐를 보낸다. 휴대폰은 준비 상태에서만 롤하고, 카운트다운 중의 컷은 취소다.
 - `take-marker`: iPhone Safari에서 `Show tracking marker`의 마커를 찍어 같은 흐름으로 녹화한다.
 - `take-ios-app`: iPhone에서 `Use installed iPhone app`이 `sceneforge-camera://pair` 링크와 `Copy pairing link`를 준다. 앱은 옛 경로(`POST /take`, 204)로 올린다.
 - `take-saved`: 패널에 `Take N saved to <샷>. The shot camera is selected.`가 뜨고 샷 카메라가 그 테이크가 된다.
@@ -30,9 +31,10 @@ Preconditions:
 
 - **USB와 Android WebXR(기본).** `node .claude/skills/verify-editor/scripts/drive.mjs feature phone-camera-take`. 약 1분 걸린다. 한 페어링으로 테이크 둘을 찍는다. `verification.json`의 `pairings: 1`, `takes`가 `Take 1`, `Take 2`, 선택 테이크 기준 `frames: 120`, `trackingLosses: 2`, `driftCorrections: 2`, 패스 6개. `archiveSha256BeforeAndAfterReload`는 리로드 전후 tar가 같다는 뜻이다.
 - **received는 커밋 뒤에만.** Take 1 동안 여정이 에디터의 `GET /pair` 폴링을 붙잡는다. 휴대폰은 `Sending Take 1…`에 머물고 에디터 하단은 아직 `Classroom wide`다. 폴링을 풀면 휴대폰이 received를 보이는 순간 에디터 하단은 이미 `Take 1 · N keys`다.
+- **롤 순서.** Take 1은 휴대폰 `Roll`로 찍고 카운트다운 숫자(`#camera-countdown`)와 `Recording` 타이머를 확인한다. Take 2는 패널의 `Roll`로 롤하고 칩이 `Rolling · Take 2`가 된 뒤 패널의 `Cut`으로 끊는다.
 - **패널을 닫아도 세션 유지.** Take 1 전에 패널을 닫고 칩이 `Ready · Take 1`로 남는지, Take 1 뒤 다시 열어 같은 세션이 `Take 1 saved to`를 보이는지 확인한다.
 - **끝낸 링크.** 첫 링크를 `End session`으로 끝낸 뒤 그 코드로 `GET /api/mobile-camera/session`을 보내 404를 확인한다.
-- **화면 증거.** `desktop-pairing.png`(Phone link 마스킹), `phone-paired.png`, `phone-ready.png`, `phone-rolling.png`, `phone-waiting-for-editor.png`, `phone-received.png`, `desktop-session-live.png`(헤더 칩과 패널), `desktop-panel-after-take-1.png`, `desktop-panel-after-take-2.png`, `desktop-phone-take.png`(하단에 `Take 2 · N keys`)를 연다.
+- **화면 증거.** `desktop-pairing.png`(Phone link 마스킹), `phone-paired.png`, `phone-ready.png`, `phone-countdown.png`, `phone-rolling.png`(REC 막대), `phone-waiting-for-editor.png`, `phone-received.png`, `desktop-session-live.png`(헤더 칩과 패널), `desktop-panel-after-take-1.png`, `desktop-rolling.png`(빨간 칩과 패널의 Cut), `desktop-panel-after-take-2.png`, `desktop-phone-take.png`(하단에 `Take 2 · N keys`)를 연다.
 - **QR.** `drive.mjs feature phone-camera-take --qr`. `desktop-linking.png`에 연결 단계가 보인다. 링크가 `https://*.trycloudflare.com`이고 QR 이미지가 그려진다. 그 출처의 다른 경로는 404다.
 - **iPhone 앱 인계.** `--ios`. `sceneforge-camera://pair?link=…`와 클립보드 복사를 확인한 뒤 합성 ARKit 테이크 둘을 옛 경로로 올린다. 둘 다 204이고 `Take 1`, `Take 2`로 들어간다.
 - **iPhone 마커.** `--marker`. 휴대폰 탭에서 카메라 권한 거부 → 재시도 → 테이크 둘. 마커가 가려진 두 구간이 테이크마다 추적 손실로 기록된다.

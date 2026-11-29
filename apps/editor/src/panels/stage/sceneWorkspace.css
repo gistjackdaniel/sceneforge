@@ -78,6 +78,11 @@
 .scene-phone-slate { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 6px; font-variant-numeric: tabular-nums; }
 .scene-phone-slate strong { font-size: 12px; }
 .scene-phone-slate span { color: #c4cec6; }
+.scene-workspace .scene-phone-roll, .scene-workspace .scene-phone-cut { width: 100%; min-height: 44px; margin-bottom: 10px; font-size: 13px; font-weight: 700; }
+.scene-workspace .scene-phone-roll { background: #d9483f; color: #fff; }
+.scene-workspace .scene-phone-roll:hover { background: #e8574e; }
+.scene-workspace .scene-phone-cut { background: #e5e9e6; color: #111615; }
+.scene-workspace .scene-phone-cut:hover { background: #fff; }
 .scene-phone-state { margin: 0 0 10px; color: #e5e9e6; font-size: 12px; }
 .scene-phone-camera[data-tone="rolling"] .scene-phone-state { color: #ff8a80; }
 .scene-phone-camera[data-tone="warn"] .scene-phone-state { color: #ffb59e; }

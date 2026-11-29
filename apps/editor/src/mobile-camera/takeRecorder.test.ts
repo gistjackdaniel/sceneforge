@@ -7,9 +7,15 @@ const xOf = (frame: { pose: { kind: string; position?: number[] } }) => frame.po
 describe("phone take recorder", () => {
   it("starts at action with the pose the phone held then, not at the first tracked reading", () => {
     const recorder = createTakeRecorder({ actionMs: 1_000, lengthMs: 4_000, before: at(7) });
-    recorder.observe(990, at(8));
+    expect(recorder.observe(990, at(8)).kind).toBe("waiting");
     recorder.observe(1_016, at(9));
-    expect(recorder.frames().map((frame) => [frame.timestampNs, xOf(frame)])).toEqual([[0, 7], [16_000_000, 9]]);
+    expect(recorder.frames().map((frame) => [frame.timestampNs, xOf(frame)])).toEqual([[0, 8], [16_000_000, 9]]);
+  });
+
+  it("uses the pose from before the countdown when no reading came during it", () => {
+    const recorder = createTakeRecorder({ actionMs: 1_000, lengthMs: 4_000, before: at(7) });
+    recorder.observe(1_010, at(9));
+    expect(recorder.frames().map(xOf)).toEqual([7, 9]);
   });
 
   it("cuts itself at the shot length", () => {

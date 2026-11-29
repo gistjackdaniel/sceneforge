@@ -1,6 +1,7 @@
-import { MOBILE_CAMERA_PAGE, mobilePairCodeSchema, type PhoneSessionView, type PhoneStatus, type Slate } from "../domain/shot/mobileCaptureProtocol";
+import { MOBILE_CAMERA_PAGE, mobilePairCodeSchema, type Cue, type PhoneSessionView, type PhoneStatus, type Slate } from "../domain/shot/mobileCaptureProtocol";
 import type { MobileCameraSession } from "../domain/shot/mobileSession";
 import { devicePoseToScenePose, poseFromColumnMajor } from "../domain/shot/deviceFrame";
+import { COUNTDOWN_MS, createCueSounds } from "./cueSounds";
 import { createPhoneLink, SessionEndedError, type FinishedTake, type PhoneLink } from "./link";
 import { startMarkerCamera } from "./markerCapture";
 import { createTakeRecorder, type PhoneReading } from "./takeRecorder";
@@ -13,7 +14,7 @@ type Source = { framework: "webxr" | "marker"; intrinsics?: Intrinsics; stop: ()
 type Operator =
   | { kind: "standby" }
   | { kind: "ready" }
-  | { kind: "rolling"; slate: Slate; source: Source; lengthMs: number; recorder: ReturnType<typeof createTakeRecorder> }
+  | { kind: "countdown" | "rolling"; slate: Slate; source: Source; actionMs: number; lengthMs: number; recorder: ReturnType<typeof createTakeRecorder> }
   | { kind: "sending"; take: FinishedTake }
   | { kind: "received"; take: FinishedTake }
   | { kind: "unconfirmed"; take: FinishedTake; reason: string };
@@ -34,6 +35,10 @@ const copyButton = element("#camera-copy", HTMLButtonElement);
 const preview = element("#camera-preview", HTMLVideoElement);
 const widthLabel = element("#marker-width-label", HTMLLabelElement);
 const widthInput = element("#marker-width", HTMLInputElement);
+const countdownView = element("#camera-countdown", HTMLElement);
+const recView = element("#camera-rec", HTMLElement);
+const recElapsed = element("#camera-rec-elapsed", HTMLElement);
+const recLeft = element("#camera-rec-left", HTMLElement);
 
 /** How long a take waits for the editor's confirmation before the phone calls it unconfirmed. */
 const CONFIRM_MS = 8_000;
@@ -54,12 +59,15 @@ let source: Source | undefined;
 let reading: { at: number; value: PhoneReading } | undefined;
 let link: PhoneLink;
 let offerStart: () => void = () => undefined;
+let lastCue = 0;
+let ticker: number | undefined;
+const sounds = createCueSounds();
 
 const message = (text: string) => { if (status.textContent !== text) status.textContent = text; };
 const button = (label: string, run?: () => void) => {
   action.textContent = label;
   action.disabled = !run;
-  action.onclick = run ?? null;
+  action.onclick = run ? () => { sounds.unlock(); run(); } : null;
   action.hidden = false;
 };
 const takeName = (slate: Slate) => `Take ${slate.takeNumber}`;
@@ -72,7 +80,7 @@ const trackingNow = (): PhoneStatus["tracking"] => {
 };
 
 function renderSlate() {
-  const slate = "take" in operator ? operator.take.upload.slate : operator.kind === "rolling" ? operator.slate : view?.slate;
+  const slate = "take" in operator ? operator.take.upload.slate : "slate" in operator ? operator.slate : view?.slate;
   slateView.hidden = !slate;
   if (!slate) return;
   const parts = [["strong", slate.shotName, ""], ["span", takeName(slate), "take"], ["span", `${slate.focalLengthMm} mm`, ""]] as const;
@@ -94,10 +102,44 @@ function renderTracking() {
   trackingView.textContent = { normal: "Tracking", limited: "Tracking limited", not_available: "Tracking lost" }[tracking];
 }
 
+/** The countdown digit and the REC bar follow the clock, not the camera, so they tick even if tracking stalls. */
+function renderClock() {
+  const take = operator.kind === "countdown" || operator.kind === "rolling" ? operator : undefined;
+  const now = performance.now();
+  countdownView.hidden = take?.kind !== "countdown";
+  recView.hidden = take?.kind !== "rolling";
+  if (take?.kind === "countdown") {
+    const count = String(Math.max(1, Math.ceil((take.actionMs - now) / 1000)));
+    if (countdownView.textContent !== count) {
+      countdownView.textContent = count;
+      navigator.vibrate?.(60);
+    }
+  }
+  if (take?.kind === "rolling") {
+    const elapsed = Math.max(0, now - take.actionMs);
+    recElapsed.textContent = seconds(elapsed);
+    recLeft.textContent = `${seconds(Math.max(0, take.lengthMs - elapsed))} left`;
+  }
+}
+
+function tick() {
+  if (operator.kind !== "countdown" && operator.kind !== "rolling") return;
+  const now = performance.now();
+  if (operator.kind === "countdown" && now >= operator.actionMs) {
+    navigator.vibrate?.(150);
+    return transition({ ...operator, kind: "rolling" });
+  }
+  if (operator.kind === "rolling" && now >= operator.actionMs + operator.lengthMs) return cut();
+  renderClock();
+}
+
 function render() {
   overlay.dataset.state = page === "paired" ? operator.kind : page;
+  window.clearInterval(ticker);
+  ticker = operator.kind === "countdown" || operator.kind === "rolling" ? window.setInterval(tick, 50) : undefined;
   renderSlate();
   renderTracking();
+  renderClock();
   widthLabel.hidden = true;
   nativeOptions.hidden = true;
   if (page === "ended") return void (action.hidden = true);
@@ -112,8 +154,11 @@ function render() {
       }
       message(notice ?? `Ready · ${seconds(shotLength())} take. Roll when you are.`);
       return button("Roll", roll);
+    case "countdown":
+      message(`Rolling ${takeName(operator.slate)} in…`);
+      return button("Cancel", cut);
     case "rolling":
-      message(`Rolling · 0.0 s / ${seconds(operator.lengthMs)}`);
+      message(`Rolling ${takeName(operator.slate)} · ${seconds(operator.lengthMs)} take`);
       return button("Cut", cut);
     case "sending":
       message(`Sending ${takeName(operator.take.upload.slate)} to the editor…`);
@@ -140,21 +185,24 @@ const settle = () => transition(source ? { kind: "ready" } : { kind: "standby" }
 function observe(at: number, value: PhoneReading) {
   reading = { at, value };
   renderTracking();
-  if (operator.kind !== "rolling") return;
-  const update = operator.recorder.observe(at, value);
-  if (update.kind === "complete") return cut();
-  message(`Rolling · ${seconds(update.elapsedMs)} / ${seconds(operator.lengthMs)}`);
+  if ((operator.kind === "countdown" || operator.kind === "rolling") && operator.recorder.observe(at, value).kind === "complete") cut();
 }
 
+/** Countdown, then action. Frame 0 is the action time, and the recorder already knows it. */
 function roll() {
   if (operator.kind !== "ready" || !view?.slate || !source) return;
   const lengthMs = shotLength();
-  const recorder = createTakeRecorder({ actionMs: performance.now(), lengthMs, before: reading?.value });
-  transition({ kind: "rolling", slate: view.slate, source, lengthMs, recorder });
+  const actionMs = performance.now() + COUNTDOWN_MS;
+  sounds.countdown(actionMs);
+  const recorder = createTakeRecorder({ actionMs, lengthMs, before: reading?.value });
+  transition({ kind: "countdown", slate: view.slate, source, actionMs, lengthMs, recorder });
 }
 
 function cut() {
+  if (operator.kind === "countdown") return transition(source ? { kind: "ready" } : { kind: "standby" }, "Countdown cancelled.");
   if (operator.kind !== "rolling") return;
+  sounds.end();
+  navigator.vibrate?.([80, 60, 80]);
   const { recorder, slate, source: camera } = operator;
   if (!recorder.tracked()) {
     return transition(source ? { kind: "ready" } : { kind: "standby" }, "No tracked pose in that take. Aim at a well-lit, textured area and roll again.");
@@ -195,7 +243,7 @@ async function send(take: FinishedTake) {
 function sourceEnded(ended: Source, note: string) {
   if (source !== ended) return;
   source = undefined;
-  if (operator.kind === "rolling") return cut();
+  if (operator.kind === "rolling" || operator.kind === "countdown") return cut();
   if (operator.kind === "ready") transition({ kind: "standby" }, note);
   else renderTracking();
 }
@@ -216,6 +264,14 @@ const scenePose = (): PhoneStatus["pose"] => {
   return { position: [...scene.position], quaternion: [...scene.rotation] };
 };
 
+/** The editor calls roll and cut through the server. Each cue counts once, and only in a state it fits. */
+function follow(cue: Cue | undefined) {
+  if (!cue || cue.seq <= lastCue) return;
+  lastCue = cue.seq;
+  if (cue.kind === "roll" && operator.kind === "ready") roll();
+  if (cue.kind === "cut") cut();
+}
+
 async function report() {
   while (page === "paired") {
     try {
@@ -223,6 +279,7 @@ async function report() {
       const changed = JSON.stringify([next.settings, next.slate]) !== JSON.stringify([view?.settings, view?.slate]);
       view = next;
       if (changed && page === "paired") render();
+      follow(next.cue);
     } catch (error) {
       if (error instanceof SessionEndedError) {
         if (operator.kind === "sending" || operator.kind === "unconfirmed") return end(`This pairing ended before the editor confirmed ${takeName(operator.take.upload.slate)}. Make a new phone link in the editor and shoot it again.`);
@@ -359,6 +416,7 @@ async function connect() {
   link = createPhoneLink(code.data);
   try {
     view = await link.session(AbortSignal.timeout(12_000));
+    lastCue = view.cue?.seq ?? 0;
   } catch (error) {
     if (error instanceof SessionEndedError) return end("This pairing ended. Make a new phone link in the editor.");
     message("Couldn't reach the editor. Keep the editor open and retry, or scan a new QR.");

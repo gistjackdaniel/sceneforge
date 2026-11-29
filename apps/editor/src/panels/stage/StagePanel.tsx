@@ -791,7 +791,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "camera" && <>
           <PhoneCameraControls session={phoneSession.state} slate={slate} disabled={!slate || playing || takeRecording}
             onConnect={(transport) => { if (shot) void phoneSession.connect(transport, { fps: shot.time.fps, durationFrames: shot.time.durationFrames }); }}
-            onCancel={phoneSession.cancel} onEnd={phoneSession.end} />
+            onCancel={phoneSession.cancel} onEnd={phoneSession.end} onCue={phoneSession.cue} />
           <label>Lens · mm<input type="number" min="8" max="300" value={lens.focalLengthMm} disabled={!canEdit} onChange={(event) => updateLens("focalLengthMm", event.target.valueAsNumber)} /></label>
           <label>Focus · m<input type="number" min="0.1" step="0.1" value={lens.focusDistanceM ?? 3} disabled={!canEdit} onChange={(event) => updateLens("focusDistanceM", event.target.valueAsNumber)} /></label>
           <label>Aperture<input type="number" min="0.7" max="32" step="0.1" value={lens.aperture ?? 2.8} disabled={!canEdit} onChange={(event) => updateLens("aperture", event.target.valueAsNumber)} /></label>

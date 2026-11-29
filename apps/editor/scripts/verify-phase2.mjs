@@ -250,9 +250,13 @@ try {
       await route.continue();
     });
     await roll.click();
-    await phone.getByRole("button", { name: "Cut" }).waitFor();
+    await phone.getByRole("button", { name: "Cancel" }).waitFor();
+    assert.match(await phone.locator("#camera-countdown").innerText(), /^[123]$/);
+    await phone.screenshot({ path: resolve(output, "phone-countdown.png") });
+    await phone.getByRole("timer", { name: "Recording" }).waitFor({ timeout: 5_000 });
     await sleep(1_200);
     await phone.screenshot({ path: resolve(output, "phone-rolling.png") });
+    steps.push(`rolling: "${(await phone.getByRole("timer", { name: "Recording" }).innerText()).replace(/\s+/g, " ")}"`);
     await phone.getByText(/Sending Take 1|hasn't confirmed/).waitFor({ timeout: 15_000 }).catch(async (error) => {
       throw new Error(`Phone: ${await phone.locator("#camera-status").innerText()} ${errors.join("; ")}`, { cause: error });
     });
@@ -277,9 +281,16 @@ try {
     await stage.getByText("Take 1 saved to", { exact: false }).waitFor();
     await chip("Ready · Take 2").waitFor();
     await editor.screenshot({ path: resolve(output, "desktop-panel-after-take-1.png") });
-    await roll.click();
+    // Take 2 is rolled and cut from the editor, the way a director calls it from video village.
+    const panel = stage.getByRole("region", { name: "Phone camera" });
+    await panel.getByRole("button", { name: "Roll" }).click();
+    await phone.getByRole("timer", { name: "Recording" }).waitFor({ timeout: 8_000 });
+    await chip("Rolling · Take 2").waitFor();
+    await sleep(1_500);
+    await editor.screenshot({ path: resolve(output, "desktop-rolling.png") });
+    await panel.getByRole("button", { name: "Cut" }).click();
     await phone.getByText("Take 2 received by the editor.").waitFor({ timeout: 25_000 });
-    steps.push("Take 2 on the same pairing");
+    steps.push("Take 2 on the same pairing, rolled and cut from the editor");
   }
   await stage.getByText("Take 2 saved to", { exact: false }).waitFor();
   await editor.screenshot({ path: resolve(output, "desktop-panel-after-take-2.png") });
