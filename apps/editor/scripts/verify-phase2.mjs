@@ -13,6 +13,7 @@ const ios = marker || process.argv.includes("--ios");
 const qr = ios || process.argv.includes("--qr");
 const output = resolve(process.env.SCENEFORGE_EVIDENCE_DIR || fileURLToPath(new URL("../../../.local/phase2", import.meta.url)));
 await mkdir(output, { recursive: true });
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function unpackTar(archive) {
   const files = new Map();
@@ -35,22 +36,28 @@ try {
   await editor.goto(origin);
   const stage = editor.getByRole("region", { name: "Scene workspace" });
   const picker = stage.getByRole("combobox", { name: "샷 선택" });
+  const chip = (state) => stage.getByRole("button", { name: new RegExp(`^Phone session: ${state}`) });
   await stage.getByRole("button", { name: "Scene", exact: true }).click();
   await picker.selectOption("shot-phase1-edit-review");
   await stage.getByRole("button", { name: "Camera trajectory" }).click();
   await stage.getByRole("button", { name: "Connect phone via USB" }).click();
   const link = stage.getByRole("textbox", { name: "Phone link" });
   await link.waitFor();
-  const cancelled = new URL(await link.inputValue());
-  const metadata = `${origin}/api/mobile-camera/take`;
-  await stage.getByRole("button", { name: "Cancel pairing" }).click();
+  const ended = new URL(await link.inputValue());
+  const phoneRoute = (path) => `${origin}/api/mobile-camera${path}`;
+  await stage.getByRole("button", { name: "End session" }).click();
   await stage.getByRole("button", { name: qr ? "Connect phone with QR" : "Connect phone via USB" }).click();
-  await link.waitFor({ timeout: 75_000 }).catch(async (error) => {
+  if (qr) {
+    await stage.getByRole("list", { name: "Linking stages" }).waitFor();
+    await editor.screenshot({ path: resolve(output, "desktop-linking.png") });
+  }
+  await link.waitFor({ timeout: 90_000 }).catch(async (error) => {
     const detail = await stage.getByRole("region", { name: "Phone camera" }).innerText();
     throw new Error(detail, { cause: error });
   });
-  assert.equal((await fetch(metadata, { headers: { Authorization: `Bearer ${cancelled.hash.slice(1)}` } })).status, 404);
+  assert.equal((await fetch(phoneRoute("/session"), { headers: { Authorization: `Bearer ${ended.hash.slice(1)}` } })).status, 404);
   const connected = new URL(await link.inputValue());
+  const code = connected.hash.slice(1);
   if (qr) {
     assert.equal(connected.protocol, "https:");
     assert.match(connected.hostname, /\.trycloudflare\.com$/);
@@ -60,18 +67,29 @@ try {
     assert.equal((await fetch(connected.origin)).status, 404);
     assert.equal((await fetch(`${connected.origin}/api/mobile-camera/pair`, { method: "POST" })).status, 404);
   }
-  assert.equal((await fetch(`${origin}/api/mobile-camera/pair`, { headers: { Authorization: `Bearer ${connected.hash.slice(1)}` } })).status, 404);
+  assert.equal((await fetch(phoneRoute("/pair"), { headers: { Authorization: `Bearer ${code}` } })).status, 404);
   await editor.screenshot({ path: resolve(output, "desktop-pairing.png"), mask: [link], maskColor: "#37463d" });
 
   const mobile = await browser.newContext({
     viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true,
     ...(ios ? { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" } : {}),
   });
+  // Seconds since the phone started rolling, so each take sees the same simulated camera move.
+  await mobile.addInitScript(() => {
+    let rolledAt;
+    window.__rollSeconds = () => {
+      const rolling = document.querySelector("#camera-overlay")?.dataset.state === "rolling";
+      if (!rolling) rolledAt = undefined;
+      else rolledAt ??= performance.now();
+      return rolledAt === undefined ? 0 : (performance.now() - rolledAt) / 1000;
+    };
+  });
   if (marker) {
     await stage.getByRole("button", { name: "Show tracking marker" }).click();
     const dialog = editor.getByRole("dialog", { name: "Tracking marker" });
     const markerImage = await dialog.getByRole("img", { name: "Camera tracking marker" }).evaluate((canvas) => canvas.toDataURL().split(",")[1]);
     await editor.screenshot({ path: resolve(output, "desktop-marker.png") });
+    await dialog.getByRole("button", { name: "Close marker" }).click();
     await mobile.addInitScript(({ image }) => {
       let requested = false;
       Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
@@ -89,14 +107,13 @@ try {
         const tag = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
         const stream = canvas.captureStream(0);
         const [track] = stream.getVideoTracks();
-        const started = performance.now();
         const interval = setInterval(() => {
           if (track.readyState === "ended") {
             clearInterval(interval);
             canvas.remove();
             return;
           }
-          const seconds = (performance.now() - started) / 1000;
+          const seconds = window.__rollSeconds();
           const hidden = seconds >= 0.8 && seconds < 1.3 || seconds >= 1.8 && seconds < 2.3;
           context.fillStyle = "#555";
           context.fillRect(0, 0, canvas.width, canvas.height);
@@ -115,8 +132,8 @@ try {
     }, { image: markerImage });
   }
   if (!ios) await mobile.addInitScript(() => {
+    // A 60 Hz ARCore session on the page clock. Tracking drops twice per take and comes back with drift.
     class SimulatedSession extends EventTarget {
-      index = 0;
       ended = false;
       updateRenderState() {}
       async requestReferenceSpace() { return new EventTarget(); }
@@ -127,18 +144,18 @@ try {
       requestAnimationFrame(callback) {
         return setTimeout(() => {
           if (this.ended) return;
-          const index = this.index++;
-          const angle = index * 0.001;
+          const seconds = window.__rollSeconds();
+          const angle = seconds * 0.06;
           const c = Math.cos(angle);
           const s = Math.sin(angle);
-          const z = 8 + (index >= 28 ? 0.4 : 0) + (index >= 50 ? 0.3 : 0);
+          const z = 8 + (seconds >= 0.47 ? 0.4 : 0) + (seconds >= 0.83 ? 0.3 : 0);
           const view = {
-            transform: { matrix: Float32Array.of(c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 4 + index * 0.003, 2, z, 1) },
+            transform: { matrix: Float32Array.of(c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 4 + seconds * 0.18, 2, z, 1) },
             projectionMatrix: Float32Array.of(1.5, 0, 0, 0, 0, 2.05, 0, 0, -0.1, 0.1, -1, -1, 0, 0, -0.1, 0),
           };
-          const lost = index >= 20 && index < 28 || index >= 43 && index < 50;
-          callback(1_000 + index * 1_000 / 60, { getViewerPose: () => lost ? null : { emulatedPosition: false, views: [view] } });
-        }, 1);
+          const lost = seconds >= 0.33 && seconds < 0.47 || seconds >= 0.72 && seconds < 0.83;
+          callback(performance.now(), { getViewerPose: () => lost ? null : { emulatedPosition: false, views: [view] } });
+        }, 16);
       }
     }
     let requested = false;
@@ -158,24 +175,9 @@ try {
   const phone = await mobile.newPage();
   phone.on("pageerror", (error) => errors.push(error.message));
   await phone.goto(connected.href);
-  if (marker) {
-    const desktopSession = await desktop.newCDPSession(editor);
-    await desktopSession.send("Page.setWebLifecycleState", { state: "frozen" });
-    await phone.bringToFront();
-    const start = phone.getByRole("button", { name: "Start camera" });
-    const width = phone.getByRole("spinbutton", { name: "Marker width (cm)" });
-    await width.fill("16");
-    await phone.screenshot({ path: resolve(output, "phone-paired.png") });
-    await start.click();
-    await phone.getByText("Allow camera access for this site in Safari, then tap Start camera again.").waitFor();
-    await start.click();
-    await phone.getByText(/^Recording/).waitFor();
-    await phone.screenshot({ path: resolve(output, "phone-recording.png") });
-    await phone.getByRole("button", { name: "Take sent" }).waitFor({ timeout: 25_000 });
-    assert(await phone.locator("#camera-preview").isHidden());
-    await desktopSession.send("Page.setWebLifecycleState", { state: "active" });
-    await editor.getByRole("dialog", { name: "Tracking marker" }).waitFor({ state: "hidden" });
-  } else if (ios) {
+  const roll = phone.getByRole("button", { name: "Roll" });
+
+  if (ios) {
     await phone.getByText("Use installed iPhone app", { exact: true }).click();
     const handoff = phone.getByRole("link", { name: "Open SceneForge Camera" });
     const launch = new URL(await handoff.getAttribute("href"));
@@ -187,25 +189,15 @@ try {
     await phone.getByRole("button", { name: "Copy pairing link" }).click();
     await phone.getByText("Link copied.", { exact: false }).waitFor();
     assert.equal(await phone.evaluate(() => navigator.clipboard.readText()), connected.href);
-    const headers = { Authorization: `Bearer ${connected.hash.slice(1)}`, "Content-Type": "application/json" };
-    const takeUrl = `${connected.origin}/api/mobile-camera/take`;
-    const clockResponse = await fetch(takeUrl, { headers });
-    assert.equal(clockResponse.status, 200);
-    const clock = await clockResponse.json();
-    const frames = Array.from({ length: clock.durationFrames }, (_, index) => {
-      const angle = index * 0.002;
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
-      const z = 8 + (index >= 14 ? 0.4 : 0) + (index >= 25 ? 0.3 : 0);
-      return {
-        timestampNs: Math.round(index * 1e9 / clock.fps),
-        trackingState: index >= 10 && index < 14 || index >= 22 && index < 25 ? "not_available" : "normal",
-        pose: { kind: "matrix", transform: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 4 + index * 0.006, 2, z, 1] },
-      };
-    });
-    const take = { framework: "arkit", cameraLocal: "gl", frames, intrinsics: { imageSize: [1080, 1920], fx: 810, fy: 1968, cx: 594, cy: 1056 } };
-    assert.equal((await fetch(takeUrl, { method: "POST", headers, body: JSON.stringify(take) })).status, 204);
-  } else {
+  }
+  if (marker) {
+    const width = phone.getByRole("spinbutton", { name: "Marker width (cm)" });
+    await width.fill("16");
+    const start = phone.getByRole("button", { name: "Start camera" });
+    await start.click();
+    await phone.getByText("Allow camera access for this site in Safari, then tap Start camera again.").waitFor();
+    await start.click();
+  } else if (!ios) {
     await phone.getByText(/Paired · .* fps/).waitFor({ timeout: 10_000 }).catch(async (error) => {
       throw new Error(`${await phone.locator("#camera-status").innerText()}: ${errors.join("; ")}`, { cause: error });
     });
@@ -214,9 +206,83 @@ try {
     await start.click();
     await phone.getByText("Allow camera and AR access in Chrome, then tap Start AR again.").waitFor();
     await start.click();
-    await phone.getByRole("button", { name: "Take sent" }).waitFor({ timeout: 25_000 });
   }
-  await stage.getByText("Phone take saved. The shot camera is selected.").waitFor();
+
+  const steps = [];
+  if (ios) {
+    // The installed app posts bare sessions to the legacy route. A 204 means the server holds the take.
+    const headers = { Authorization: `Bearer ${code}`, "Content-Type": "application/json" };
+    const takeUrl = `${connected.origin}/api/mobile-camera/take`;
+    const clock = await (await fetch(takeUrl, { headers })).json();
+    for (const shift of [0, 0.5]) {
+      const frames = Array.from({ length: clock.durationFrames }, (_, index) => {
+        const angle = index * 0.002;
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        const z = 8 + (index >= 14 ? 0.4 : 0) + (index >= 25 ? 0.3 : 0);
+        return {
+          timestampNs: Math.round(index * 1e9 / clock.fps),
+          trackingState: index >= 10 && index < 14 || index >= 22 && index < 25 ? "not_available" : "normal",
+          pose: { kind: "matrix", transform: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 4 + shift + index * 0.006, 2, z, 1] },
+        };
+      });
+      const take = { framework: "arkit", cameraLocal: "gl", frames, intrinsics: { imageSize: [1080, 1920], fx: 810, fy: 1968, cx: 594, cy: 1056 } };
+      assert.equal((await fetch(takeUrl, { method: "POST", headers, body: JSON.stringify(take) })).status, 204);
+      await stage.getByText(`Take ${shift ? 2 : 1} saved to`, { exact: false }).waitFor({ timeout: 15_000 });
+    }
+    steps.push("two legacy uploads arrived as Take 1 and Take 2");
+  } else {
+    await roll.waitFor({ timeout: 15_000 });
+    await phone.screenshot({ path: resolve(output, "phone-ready.png") });
+    await chip("Ready · Take 1").waitFor();
+    await editor.screenshot({ path: resolve(output, "desktop-session-live.png") });
+
+    // Closing the drawer must not end the session.
+    await stage.getByRole("button", { name: "Close panel" }).click();
+    await chip("Ready · Take 1").waitFor();
+    steps.push("drawer closed, session still live");
+
+    // Take 1 while the editor cannot reach the session: the server holds it, and the phone may not claim it was received.
+    let openGate;
+    const gate = new Promise((done) => { openGate = done; });
+    await editor.route("**/api/mobile-camera/pair", async (route) => {
+      if (route.request().method() === "GET") await gate;
+      await route.continue();
+    });
+    await roll.click();
+    await phone.getByRole("button", { name: "Cut" }).waitFor();
+    await sleep(1_200);
+    await phone.screenshot({ path: resolve(output, "phone-rolling.png") });
+    await phone.getByText(/Sending Take 1|hasn't confirmed/).waitFor({ timeout: 15_000 }).catch(async (error) => {
+      throw new Error(`Phone: ${await phone.locator("#camera-status").innerText()} ${errors.join("; ")}`, { cause: error });
+    });
+    await sleep(3_000);
+    assert.equal(await phone.getByText("Take 1 received by the editor.").count(), 0, "The phone said received before the editor saw the take.");
+    assert.match(await stage.locator(".scene-status").innerText(), /Classroom wide/, "The editor should not have Take 1 yet.");
+    await phone.screenshot({ path: resolve(output, "phone-waiting-for-editor.png") });
+    steps.push(`editor polls held: phone shows "${await phone.locator("#camera-status").innerText()}"`);
+    openGate();
+    await phone.getByText("Take 1 received by the editor.").waitFor({ timeout: 20_000 }).catch(async (error) => {
+      await editor.screenshot({ path: resolve(output, "failure-editor.png") });
+      throw new Error(`Phone: ${await phone.locator("#camera-status").innerText()} | Editor: ${await stage.locator(".scene-status").innerText()} | chip: ${await stage.locator(".scene-phone-chip").innerText()} ${errors.join("; ")}`, { cause: error });
+    });
+    await phone.screenshot({ path: resolve(output, "phone-received.png") });
+    assert.match(await stage.locator(".scene-status").innerText(), /Take 1 · \d+ keys/, "The editor should hold Take 1 by the time the phone reads received.");
+    steps.push("phone read received after the editor saved Take 1");
+
+    // The same session goes on to Take 2. The reopened drawer shows the session it left.
+    await roll.waitFor({ timeout: 10_000 });
+    assert.match(await phone.getByLabel("Slate").innerText(), /Take 2/);
+    await stage.getByRole("button", { name: "Camera trajectory" }).click();
+    await stage.getByText("Take 1 saved to", { exact: false }).waitFor();
+    await chip("Ready · Take 2").waitFor();
+    await editor.screenshot({ path: resolve(output, "desktop-panel-after-take-1.png") });
+    await roll.click();
+    await phone.getByText("Take 2 received by the editor.").waitFor({ timeout: 25_000 });
+    steps.push("Take 2 on the same pairing");
+  }
+  await stage.getByText("Take 2 saved to", { exact: false }).waitFor();
+  await editor.screenshot({ path: resolve(output, "desktop-panel-after-take-2.png") });
   await stage.getByRole("button", { name: "Close panel" }).click();
   await stage.getByRole("button", { name: "재생", exact: true }).click();
   await editor.waitForFunction(() => Number(document.querySelector(".scene-shot-transport input")?.value) > 0);
@@ -238,7 +304,7 @@ try {
   await editor.reload();
   await stage.getByRole("button", { name: "Scene", exact: true }).click();
   assert.equal(await picker.inputValue(), "shot-phase1-edit-review");
-  await stage.getByText(/Phone camera · \d+ keys/).waitFor();
+  await stage.getByText(/Take 2 · \d+ keys/).waitFor();
   const restored = await exportPasses("restored");
   assert(first.equals(restored), "Reloaded archive bytes differ");
 
@@ -246,8 +312,10 @@ try {
   const manifest = JSON.parse(files.get("manifest.json"));
   const camera = JSON.parse(files.get("camera.json"));
   const shot = JSON.parse(files.get("scene.json"));
-  const take = shot.camera.takes.find((take) => take.id === manifest.cameraId);
-  assert.equal(take.name, "Phone camera");
+  const phoneTakes = shot.camera.takes.filter((take) => take.captureId);
+  assert.deepEqual(phoneTakes.map((take) => take.name), ["Take 1", "Take 2"]);
+  const take = shot.camera.takes.find((candidate) => candidate.id === manifest.cameraId);
+  assert.equal(take.name, "Take 2");
   assert.equal(take.calibration.arFramework, marker ? "marker" : ios ? "arkit" : "webxr");
   assert.equal(manifest.fps, shot.time.fps);
   assert.equal(take.samples[0].timecode, "00:00:00:00");
@@ -280,6 +348,9 @@ try {
     device: marker ? "Camera marker frames in Chromium with iPhone user agent"
       : ios ? "iPhone browser handoff and synthetic ARKit poses" : "Simulated WebXR poses in Android-sized Chromium viewport",
     pairing: qr ? "QR over Cloudflare HTTPS" : "USB localhost",
+    pairings: 1,
+    takes: phoneTakes.map((item) => ({ name: item.name, captureId: item.captureId, samples: item.samples.length })),
+    steps,
     cameraTake: take.id,
     fps: manifest.fps,
     frames: camera.trajectory.length,

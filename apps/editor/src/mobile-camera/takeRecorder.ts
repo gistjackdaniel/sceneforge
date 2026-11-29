@@ -1,43 +1,47 @@
 import type { MobileCameraSession } from "../domain/shot/mobileSession";
-import type { MobilePairSettings } from "../domain/shot/mobileCaptureProtocol";
-import { secondsToFrame } from "../domain/timeline/timecode";
 
 type Sample = MobileCameraSession["frames"][number];
 export type PhoneReading = { trackingState: "tracked" | "emulated"; pose: Sample["pose"] } | { trackingState: "lost" };
-type CaptureUpdate = { kind: "waiting" | "complete" } | { kind: "recording"; seconds: number };
+type CaptureUpdate = { kind: "complete" } | { kind: "recording"; elapsedMs: number };
 
-export function createPhoneTakeRecorder(settings: MobilePairSettings) {
-  const frames = new Map<number, Sample>();
-  let originNs: number | undefined;
-  let lastSample: Sample | undefined;
+/** A pause in readings longer than this is recorded as lost tracking. */
+const GAP_MS = 150;
 
-  const frameAt = (timestampNs: number, origin: number) => secondsToFrame((timestampNs - origin) / 1e9, settings.fps);
-  const markGap = () => {
-    if (originNs === undefined || !lastSample) return;
-    const missingAt = frameAt(lastSample.timestampNs, originNs) + 1;
-    if (missingAt < settings.durationFrames) {
-      frames.set(missingAt, { ...lastSample, timestampNs: originNs + Math.round(missingAt * 1e9 / settings.fps), trackingState: "lost" });
-    }
+/**
+ * Record every reading from action until the shot length. Timestamps count from action in nanoseconds,
+ * so frame 0 is action on whatever clock the editor maps the take onto later.
+ * The last reading before action stands for the pose at action.
+ */
+export function createTakeRecorder({ actionMs, lengthMs, before }: { actionMs: number; lengthMs: number; before?: PhoneReading }) {
+  const frames: Sample[] = [];
+  let last: Sample | undefined = before && before.trackingState !== "lost"
+    ? { timestampNs: 0, pose: before.pose, trackingState: before.trackingState }
+    : undefined;
+  if (last) frames.push(last);
+
+  // A lost sample after the last pose, far enough that it lands on its own shot frame.
+  const lose = () => {
+    if (!last || last.trackingState === "lost") return;
+    last = { ...last, timestampNs: last.timestampNs + GAP_MS / 2 * 1e6, trackingState: "lost" };
+    frames.push(last);
   };
 
   return {
-    markGap,
-    frames: () => [...frames.values()],
+    frames: () => [...frames],
+    tracked: () => frames.some((frame) => frame.trackingState === "tracked"),
+    /** The tracking origin moved. The take ends here, lost. */
+    markGap: lose,
     observe(timestampMs: number, reading: PhoneReading): CaptureUpdate {
-      const timestampNs = Math.round(timestampMs * 1e6);
-      if (originNs === undefined) {
-        if (reading.trackingState !== "tracked") return { kind: "waiting" };
-        originNs = timestampNs;
-      }
-      if (lastSample && timestampNs - lastSample.timestampNs > Math.max(150, 2000 / settings.fps) * 1e6) markGap();
-      const frame = frameAt(timestampNs, originNs);
-      if (frame >= settings.durationFrames) return { kind: "complete" };
-      const pose = reading.trackingState === "lost" ? lastSample?.pose : reading.pose;
+      const elapsedMs = timestampMs - actionMs;
+      if (elapsedMs < 0) return { kind: "recording", elapsedMs: 0 };
+      if (elapsedMs >= lengthMs) return { kind: "complete" };
+      if (last && elapsedMs - last.timestampNs / 1e6 > GAP_MS) lose();
+      const pose = reading.trackingState === "lost" ? last?.pose : reading.pose;
       if (pose) {
-        lastSample = { timestampNs, pose, trackingState: reading.trackingState };
-        if (frame !== 0 || !frames.has(0)) frames.set(frame, lastSample);
+        last = { timestampNs: Math.round(elapsedMs * 1e6), pose, trackingState: reading.trackingState };
+        frames.push(last);
       }
-      return { kind: "recording", seconds: (timestampNs - originNs) / 1e9 };
+      return { kind: "recording", elapsedMs };
     },
   };
 }

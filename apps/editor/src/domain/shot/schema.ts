@@ -216,6 +216,13 @@ const cameraTakeSchema = z.object({
   mapping: mappingSchema.optional(),
   legacyRefs: z.array(cameraTakeLegacyRefSchema).optional(),
   rotationStorage: z.literal("quaternion_xyzw").optional(),
+  captureId: z.string().min(1).optional(),
+  audio: z.object({
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    mime: z.string().min(1),
+    preRollMs: z.number().finite().nonnegative(),
+    durationMs: z.number().finite().positive(),
+  }).optional(),
 });
 
 const cameraSchema = z.discriminatedUnion("status", [
@@ -460,6 +467,8 @@ const normalizeTake = (take: ParsedTake, fps: number): CameraTake => {
     mapping: { ...identityMapping(), ...(take.mapping ?? {}) },
     legacyRefs,
     rotationStorage: "quaternion_xyzw",
+    ...(take.captureId ? { captureId: take.captureId } : {}),
+    ...(take.audio ? { audio: { ...take.audio } } : {}),
   };
 };
 

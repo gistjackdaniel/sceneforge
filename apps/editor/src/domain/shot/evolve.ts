@@ -129,13 +129,14 @@ const withTake = (shot: Shot, take: CameraTake): ShotEdit => {
   );
 };
 
-const takeNumber = (camera: ShotCamera): number => {
+/** The number the next "Take N" gets: one past the highest one in the shot. The phone slate shows it. */
+export const nextTakeNumber = (camera: ShotCamera): number => {
   const names = camera.status === "ready" ? camera.takes.map((take) => take.name) : [];
   const used = names.map((name) => {
     const match = /^Take (\d+)$/.exec(name);
     return match ? Number(match[1]) : 0;
   });
-  return Math.max(0, ...used, camera.status === "ready" ? camera.takes.length : 0) + 1;
+  return Math.max(0, ...used) + 1;
 };
 
 const copySample = (sample: CameraSample): CameraSample => ({
@@ -156,6 +157,8 @@ const buildTake = (
     calibration?: CameraTake["calibration"];
     trackingEvents?: CameraTake["trackingEvents"];
     mapping?: CameraTake["mapping"];
+    captureId?: string;
+    audio?: CameraTake["audio"];
     now: string;
   },
 ): CameraTake | undefined => {
@@ -188,6 +191,8 @@ const buildTake = (
     mapping,
     legacyRefs: [],
     rotationStorage: "quaternion_xyzw",
+    ...(input.captureId ? { captureId: input.captureId } : {}),
+    ...(input.audio ? { audio: input.audio } : {}),
   };
 };
 
@@ -364,7 +369,11 @@ export const applyShotCommand = (
     }
     case "COMMIT_CAMERA_TAKE":
     case "APPLY_CAMERA_PRESET": {
-      const number = takeNumber(shot.camera);
+      const captureId = command.type === "COMMIT_CAMERA_TAKE" ? command.captureId : undefined;
+      if (captureId && shot.camera.status === "ready" && shot.camera.takes.some((take) => take.captureId === captureId)) {
+        return finish(shot, undefined, false);
+      }
+      const number = nextTakeNumber(shot.camera);
       const take = buildTake(shot, {
         source: command.type === "APPLY_CAMERA_PRESET" ? "preset" : command.source,
         name: command.type === "COMMIT_CAMERA_TAKE" ? command.name ?? `Take ${number}` : `Take ${number}`,
@@ -374,6 +383,8 @@ export const applyShotCommand = (
         calibration: command.type === "COMMIT_CAMERA_TAKE" ? command.calibration : undefined,
         trackingEvents: command.type === "COMMIT_CAMERA_TAKE" ? command.trackingEvents : undefined,
         mapping: command.type === "COMMIT_CAMERA_TAKE" ? command.mapping : undefined,
+        captureId,
+        audio: command.type === "COMMIT_CAMERA_TAKE" ? command.audio : undefined,
         now,
       });
       if (!take) return fail("A camera take needs a key inside the shot.");

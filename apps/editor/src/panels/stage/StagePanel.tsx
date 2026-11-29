@@ -4,7 +4,10 @@ import { StageViewport, type StageCameraPose, type ViewportSelection } from "./S
 import { SceneIcon, type SceneIconName } from "./SceneIcon";
 import { SceneTimeline } from "./SceneTimeline";
 import { SceneAssets } from "./SceneAssets";
-import { PhoneCameraControls } from "./PhoneCameraControls";
+import { PhoneCameraControls, PhoneSessionChip } from "./PhoneCameraControls";
+import { usePhoneSession, type TakeResult } from "./usePhoneSession";
+import { mobileCameraTakeCommand } from "../../application/services/mobileCameraTake";
+import type { HeldTake, Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { RenderPassExport } from "./RenderPassExport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
@@ -19,7 +22,9 @@ import { type ObjectPose } from "../../domain/worlds/sceneObjects";
 import { OUTPUT_ASPECT_PRESETS, outputAspectRatio, type OutputAspectPreset } from "../../domain/rendering";
 import { shotPassSpec } from "../../domain/render/types";
 import {
+  applyShotCommand,
   detectTrackingLoss,
+  nextTakeNumber,
   prepareModelInput,
   readShotTimeFps,
   resolveCameraTakeFrames,
@@ -181,6 +186,34 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   };
   const lens = shot?.camera.lens ?? { focalLengthMm: 35, focusDistanceM: 3, aperture: 2.8 };
   lensRef.current = lens;
+  const slate: Slate | undefined = shot && clip && !previewOnly
+    ? { shotId: shot.id, shotName: clip.name || shot.name, takeNumber: nextTakeNumber(shot.camera), focalLengthMm: lens.focalLengthMm }
+    : undefined;
+  const commitPhoneTake = (held: HeldTake): TakeResult => {
+    const target = (held.slate && project.shots?.[held.slate.shotId]) || (slate ? shot : undefined);
+    if (!target) return { ok: false, takeId: held.takeId, message: "Open a shot in Scene to receive it." };
+    try {
+      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString() });
+      const edit = applyShotCommand(target, command);
+      if (!edit.ok) throw new Error(edit.reason);
+      dispatch({ type: "shot", command });
+      if (target.id === shot?.id) {
+        setPlaying(false);
+        setSceneCameraView(true);
+        setFreeView(false);
+        setSelectedId("camera");
+        dispatch({ type: "scrub-playhead", playhead: start });
+      }
+      const saved = edit.shot.camera.status === "ready" ? edit.shot.camera.takes.find((item) => item.captureId === held.takeId) : undefined;
+      return { ok: true, takeId: held.takeId, name: saved?.name ?? command.name ?? "Phone take", shotName: project.clips[target.id]?.name ?? target.name };
+    } catch (error) {
+      return { ok: false, takeId: held.takeId, message: error instanceof Error ? error.message : "The take didn't fit the shot." };
+    }
+  };
+  const phoneSession = usePhoneSession({
+    plan: slate && shot ? { settings: { fps: shot.time.fps, durationFrames: shot.time.durationFrames }, slate } : undefined,
+    commit: commitPhoneTake,
+  });
   takeRecordingRef.current = takeRecording;
   const cameraPose = useMemo((): StageCameraPose | undefined => {
     if (!shot || !take || shot.camera.status !== "ready") return undefined;
@@ -631,6 +664,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           {sequence?.clipIds.filter((id) => id !== PHASE1_SHOT_ID && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
           <option value={PHASE1_SHOT_ID}>Phase 1 검증 샷</option>
         </select>
+        <PhoneSessionChip session={phoneSession.state} takeNumber={slate?.takeNumber} onOpen={() => setDrawer("camera")} />
         {previewOnly && <span>Preview only</span>}
       </div>
       <div className="scene-mode-switch" role="group" aria-label="Workspace mode">
@@ -755,14 +789,9 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           <button disabled={!canEdit} onClick={() => setDrawer("assets")}>+ Add light</button>
         </>}
         {drawer === "camera" && <>
-          {shot && canEdit && !takeRecording && <PhoneCameraControls key={shot.id} shot={shot} disabled={playing} onTake={(command) => {
-            send(command);
-            setPlaying(false);
-            setSceneCameraView(true);
-            setFreeView(false);
-            setSelectedId("camera");
-            scrub(0);
-          }} />}
+          <PhoneCameraControls session={phoneSession.state} slate={slate} disabled={!slate || playing || takeRecording}
+            onConnect={(transport) => { if (shot) void phoneSession.connect(transport, { fps: shot.time.fps, durationFrames: shot.time.durationFrames }); }}
+            onCancel={phoneSession.cancel} onEnd={phoneSession.end} />
           <label>Lens · mm<input type="number" min="8" max="300" value={lens.focalLengthMm} disabled={!canEdit} onChange={(event) => updateLens("focalLengthMm", event.target.valueAsNumber)} /></label>
           <label>Focus · m<input type="number" min="0.1" step="0.1" value={lens.focusDistanceM ?? 3} disabled={!canEdit} onChange={(event) => updateLens("focusDistanceM", event.target.valueAsNumber)} /></label>
           <label>Aperture<input type="number" min="0.7" max="32" step="0.1" value={lens.aperture ?? 2.8} disabled={!canEdit} onChange={(event) => updateLens("aperture", event.target.valueAsNumber)} /></label>

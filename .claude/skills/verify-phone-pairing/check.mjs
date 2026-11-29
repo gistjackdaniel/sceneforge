@@ -17,15 +17,20 @@ const model = join(skill, "model");
 const tools = join(repo, ".local/tla");
 const ALL = ["expiry", "tunnel", "restart", "pollError", "phoneNetwork"];
 
-// Each finding is a fault that breaks delivery on its own. A check that changes from its expectation fails the run.
+// Each environment fault once broke delivery on its own (F1-F4). A check that changes from its expectation fails the run.
+// `phone` is the client: "web" is the phone page, "ios" the installed app on the legacy route.
 const checks = [
-  { name: "guards", faults: ALL, invariants: ["TypeOK", "NoTakeAfterYouCancel", "TakeSentOnlyForLivePairing"], expect: "pass" },
+  { name: "guards", faults: ALL, invariants: ["TypeOK", "NoTakeAfterYouCancel", "ReceivedOnlyAfterAck", "AckOnlyAfterCommit", "TakeLandsOnce"], expect: "pass" },
   { name: "delivery-without-faults", faults: [], invariants: ["TypeOK", "TakeSentReachesEditor"], expect: "pass" },
   { name: "delivery-phone-network", faults: ["phoneNetwork"], invariants: ["TakeSentReachesEditor"], expect: "pass" },
-  { name: "delivery-expiry", faults: ["expiry"], invariants: ["TakeSentReachesEditor"], expect: "TakeSentReachesEditor", finding: "F1" },
-  { name: "delivery-tunnel", faults: ["tunnel"], invariants: ["TakeSentReachesEditor"], expect: "TakeSentReachesEditor", finding: "F2" },
-  { name: "delivery-restart", faults: ["restart"], invariants: ["TakeSentReachesEditor"], expect: "TakeSentReachesEditor", finding: "F3" },
-  { name: "delivery-poll-error", faults: ["pollError"], invariants: ["TakeSentReachesEditor"], expect: "TakeSentReachesEditor", finding: "F4" },
+  { name: "delivery-expiry", faults: ["expiry"], invariants: ["TakeSentReachesEditor"], expect: "pass", finding: "F1 fixed" },
+  { name: "delivery-tunnel", faults: ["tunnel"], invariants: ["TakeSentReachesEditor"], expect: "pass", finding: "F2 fixed" },
+  { name: "delivery-restart", faults: ["restart"], invariants: ["TakeSentReachesEditor"], expect: "pass", finding: "F3 fixed" },
+  { name: "delivery-poll-error", faults: ["pollError"], invariants: ["TakeSentReachesEditor"], expect: "pass", finding: "F4 fixed" },
+  { name: "delivery-all-faults", faults: ALL, invariants: ["TakeSentReachesEditor"], expect: "pass" },
+  { name: "commit-needs-capture-id", faults: ["pollError", "repeatCommit"], invariants: ["TakeLandsOnce"], expect: "TakeLandsOnce", finding: "why COMMIT_CAMERA_TAKE dedupes" },
+  { name: "ios-delivery", phone: "ios", faults: ["expiry", "tunnel", "pollError", "phoneNetwork"], invariants: ["TakeSentReachesEditor"], expect: "pass" },
+  { name: "ios-delivery-restart", phone: "ios", faults: ["restart"], invariants: ["TakeSentReachesEditor"], expect: "TakeSentReachesEditor", finding: "F3 iOS" },
 ];
 
 const TLA = { url: "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar", sha256: "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88" };
@@ -80,6 +85,7 @@ for (const check of checks.filter((item) => !only || item.name === only)) {
   writeFileSync(join(dir, "PhonePairing.cfg"), [
     "SPECIFICATION Spec",
     `CONSTANT Faults = {${check.faults.map((fault) => `"${fault}"`).join(", ")}}`,
+    `CONSTANT Phone = "${check.phone ?? "web"}"`,
     `INVARIANTS ${check.invariants.join(" ")}`,
     "",
   ].join("\n"));
@@ -90,7 +96,7 @@ for (const check of checks.filter((item) => !only || item.name === only)) {
   const deadlock = /Error: Deadlock reached/.test(text);
   const got = violated ?? (deadlock ? "deadlock" : /Model checking completed\. No error has been found/.test(text) ? "pass" : "tool-error");
   const states = text.match(/(\d+) distinct states found/)?.[1];
-  rows.push({ check: check.name, faults: check.faults.length === ALL.length ? "all" : check.faults.join(",") || "none", expected: check.expect, got, states, finding: check.finding ?? "", verdict: got === check.expect ? "ok" : "CHANGED", output: join(dir, "tlc.out") });
+  rows.push({ check: check.name, phone: check.phone ?? "web", faults: check.faults.length === ALL.length ? "all" : check.faults.join(",") || "none", expected: check.expect, got, states, finding: check.finding ?? "", verdict: got === check.expect ? "ok" : "CHANGED", output: join(dir, "tlc.out") });
 }
 
 console.table(rows.map(({ output, ...row }) => row));

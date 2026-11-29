@@ -7,12 +7,26 @@
     <style>
       :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101713; color: #edf4ee; }
       body { margin: 0; }
-      main { min-height: 100dvh; display: grid; align-items: end; }
+      main { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
       video { position: fixed; inset: 0; width: 100%; height: 100%; background: #101713; object-fit: contain; }
-      section { position: relative; box-sizing: border-box; width: min(100%, 32rem); margin: 0 auto; padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); background: #17231eea; border-top: 1px solid #426352; border-radius: 16px 16px 0 0; }
+      header { position: relative; display: flex; align-items: center; gap: .6rem; padding: max(.75rem, env(safe-area-inset-top)) 1rem .75rem; background: #101713d9; border-bottom: 2px solid transparent; }
+      main[data-state="rolling"] header { border-bottom-color: #ff5a4f; }
+      #camera-slate { flex: 1; min-width: 0; display: flex; gap: .55rem; align-items: baseline; font-variant-numeric: tabular-nums; }
+      #camera-slate strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #camera-slate span { color: #c3d3c9; white-space: nowrap; }
+      #camera-slate .take { color: #edf4ee; font-weight: 700; }
+      #camera-tracking { padding: .2rem .55rem; border-radius: 999px; font-size: .8rem; font-weight: 650; background: #26332c; color: #c3d3c9; white-space: nowrap; }
+      #camera-tracking[data-tracking="normal"] { background: #1f5a3a; color: #c9f5d9; }
+      #camera-tracking[data-tracking="limited"] { background: #5a4a1f; color: #f5e3b0; }
+      #camera-tracking[data-tracking="not_available"] { background: #5a221f; color: #ffc9c4; }
+      section { position: relative; grid-row: 3; box-sizing: border-box; width: min(100%, 32rem); margin: 0 auto; padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); background: #17231eea; border-top: 1px solid #426352; border-radius: 16px 16px 0 0; }
       h1 { font-size: 1.25rem; margin: 0; }
+      main:not([data-state="connecting"]):not([data-state="standby"]):not([data-state="ended"]) h1 { display: none; }
       p { min-height: 2.8em; line-height: 1.4; color: #c3d3c9; }
       button, #camera-native { width: 100%; min-height: 48px; border: 0; border-radius: 8px; font: inherit; font-weight: 650; color: #102017; background: #a0efbf; }
+      #camera-action { min-height: 64px; font-size: 1.2rem; }
+      main[data-state="ready"] #camera-action { background: #ff5a4f; color: #fff; }
+      main[data-state="rolling"] #camera-action { background: #edf4ee; color: #101713; }
       button:disabled { opacity: .55; }
       #camera-native { display: grid; place-items: center; text-decoration: none; }
       #camera-copy { margin-top: 8px; border: 1px solid #426352; background: transparent; color: #edf4ee; }
@@ -23,8 +37,12 @@
     </style>
   </head>
   <body>
-    <main id="camera-overlay">
+    <main id="camera-overlay" data-state="connecting">
       <video id="camera-preview" hidden muted playsinline aria-label="Rear camera preview"></video>
+      <header>
+        <div id="camera-slate" aria-label="Slate" hidden></div>
+        <span id="camera-tracking" role="status" aria-label="Tracking" hidden></span>
+      </header>
       <section>
         <h1>SceneForge phone camera</h1>
         <p id="camera-status" role="status">Connecting to the editor…</p>

@@ -239,6 +239,18 @@ export type CameraTake = {
   legacyRefs: readonly CameraTakeLegacyRef[];
   /** Present after the one-time ZYX → XYZ quaternion migration. */
   rotationStorage: "quaternion_xyzw";
+  /** The phone's id for this take. Delivering the same capture again does not add a second take. */
+  captureId?: string;
+  /** Scratch audio recorded with the take. The bytes live in the browser's IndexedDB under `hash`. */
+  audio?: TakeAudio;
+};
+
+/** `preRollMs` is the recording time before action, which is frame 0. */
+export type TakeAudio = {
+  hash: string;
+  mime: string;
+  preRollMs: number;
+  durationMs: number;
 };
 
 export type CameraInterpolation = "linear" | "catmull_rom";
@@ -452,6 +464,8 @@ export type ShotCommand =
       calibration?: DeviceCalibration;
       trackingEvents?: readonly TrackingEvent[];
       mapping?: CameraMotionMapping;
+      captureId?: string;
+      audio?: TakeAudio;
     }
   | {
       type: "SET_CAMERA_TRACK_MAPPING";

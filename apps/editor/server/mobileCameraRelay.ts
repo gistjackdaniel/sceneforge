@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { build } from "vite";
 import { z } from "zod";
-import { MOBILE_CAMERA_API, MOBILE_CAMERA_PAGE } from "../src/domain/shot/mobileCaptureProtocol";
+import { MOBILE_CAMERA_API, MOBILE_CAMERA_PAGE, type MobileLinkStage } from "../src/domain/shot/mobileCaptureProtocol";
 import { arucoModule } from "./arucoModule";
 
 const phoneScript = "/mobile-camera.js";
@@ -14,7 +14,7 @@ const dnsAnswerSchema = z.object({ Status: z.literal(0), Answer: z.array(z.objec
 const phoneHeaders = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
-  "Permissions-Policy": "camera=(self), xr-spatial-tracking=(self)",
+  "Permissions-Policy": "camera=(self), microphone=(self), xr-spatial-tracking=(self)",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
@@ -44,7 +44,9 @@ const cloudflaredPath = (root: string) => {
   return process.env.SCENEFORGE_CLOUDFLARED_PATH || (existsSync(local) ? local : name);
 };
 
-function launchTunnel(root: string, port: number, signal: AbortSignal, onDisconnect: () => void) {
+type RelayEvents = { onStage: (stage: MobileLinkStage) => void; onDisconnect: () => void };
+
+function launchTunnel(root: string, port: number, signal: AbortSignal, { onStage, onDisconnect }: RelayEvents) {
   const child = spawn(cloudflaredPath(root), [
     "tunnel", "--config", join(root, "server/mobileCameraRelay.yml"),
     "--no-autoupdate", "--protocol", "http2", "--url", `http://127.0.0.1:${port}`,
@@ -63,8 +65,11 @@ function launchTunnel(root: string, port: number, signal: AbortSignal, onDisconn
     const read = (chunk: string) => {
       if (ready) return;
       recent = (recent + chunk).slice(-8192);
-      origin ??= recent.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b/)?.[0];
-      if (origin && recent.includes("Registered tunnel connection")) {
+      if (!origin) {
+        origin = recent.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b/)?.[0];
+        if (origin) onStage("register");
+      }
+      if (origin &&recent.includes("Registered tunnel connection")) {
         ready = true;
         clearTimeout(timeout);
         resolve(origin);
@@ -114,13 +119,14 @@ async function waitForPhonePage(origin: string, signal: AbortSignal) {
 
 export const createMobileCameraRelay = (root: string) => {
   let bundling: ReturnType<typeof bundlePhone> | undefined;
-  return async (handleTake: RequestListener, signal: AbortSignal, onDisconnect: () => void): Promise<string> => {
+  return async (handlePhone: RequestListener, signal: AbortSignal, events: RelayEvents): Promise<string> => {
+    events.onStage("tunnel");
     bundling ??= bundlePhone(root).finally(() => { bundling = undefined; });
     const { html, script } = await bundling;
     signal.throwIfAborted();
     const server = createServer((request, response) => {
       const path = request.url?.split("?")[0];
-      if (path === `${MOBILE_CAMERA_API}/take`) return handleTake(request, response);
+      if (path?.startsWith(`${MOBILE_CAMERA_API}/`)) return handlePhone(request, response);
       const asset = path === MOBILE_CAMERA_PAGE ? { type: "text/html", content: html }
         : path === phoneScript ? { type: "text/javascript", content: script }
         : undefined;
@@ -143,7 +149,8 @@ export const createMobileCameraRelay = (root: string) => {
       });
       signal.addEventListener("abort", () => server.closeAllConnections(), { once: true });
       signal.throwIfAborted();
-      const origin = await launchTunnel(root, port, signal, onDisconnect);
+      const origin = await launchTunnel(root, port, signal, events);
+      events.onStage("publish");
       await waitForPhonePage(origin, signal);
       return origin;
     } catch (error) {

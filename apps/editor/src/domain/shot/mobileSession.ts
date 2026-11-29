@@ -121,24 +121,22 @@ const poseOf = (framework: DeviceFramework, pose: MobileCameraSession["frames"][
   return devicePoseToScenePose(framework, device, cameraLocal);
 };
 
-type MobileSessionClock = { shot: Pick<Shot, "time"> } & (
-  | { originTimestampNs?: number; startAtFirstTracked?: never }
-  | { originTimestampNs?: never; startAtFirstTracked: true }
-);
+type MobileSessionClock = { shot: Pick<Shot, "time">; originTimestampNs?: number };
 
 /**
  * Read a recorded ARKit, ARCore, or WebXR session as a `CameraTrackCapture`.
  * Axis conversion happens here. World calibration, loss fill, and drift stay layers.
- * The clock is the shot's integer frame rate.
- * Elapsed device seconds go through `secondsToFrame` (nearest frame, half up).
- * Samples before the origin are dropped.
+ * The clock is the shot's integer frame rate at the time of the call, so a take recorded
+ * against an older clock still lands on the current one.
+ * Elapsed device seconds go through `secondsToFrame` (nearest frame, half up); when several samples
+ * land on one frame, the one nearest the frame time wins. Samples before the origin are dropped.
+ * The origin defaults to the first sample.
  */
 export const captureMobileSession = (session: MobileCameraSession, clock: MobileSessionClock): CameraTrackCapture => {
   const fps = clock.shot.time?.fps;
   if (!isPositiveIntegerFps(fps)) throw new CameraTrackInputError("Mobile session needs Shot.time.fps.");
   const ordered = [...session.frames].sort((left, right) => left.timestampNs - right.timestampNs);
-  const first = clock.startAtFirstTracked ? ordered.find((frame) => TRACKING_STATE[frame.trackingState] === "normal") : ordered[0];
-  if (clock.startAtFirstTracked && !first) throw new CameraTrackInputError("The phone take has no tracked 6DoF pose.");
+  const first = ordered[0];
   const origin = clock.originTimestampNs ?? first?.timestampNs ?? 0;
   type SessionSample = CameraTrackCapture["samples"][number] & { trackingState: TrackingState };
   const byFrame = new Map<number, SessionSample>();
@@ -146,7 +144,9 @@ export const captureMobileSession = (session: MobileCameraSession, clock: Mobile
     const elapsedNs = frame.timestampNs - origin;
     if (elapsedNs < 0) continue;
     const index = secondsToFrame(elapsedNs / 1e9, fps);
-    if (clock.startAtFirstTracked && index === 0 && frame !== first) continue;
+    const kept = byFrame.get(index);
+    const offset = (timestampNs: number) => Math.abs(timestampNs - origin - index * 1e9 / fps);
+    if (kept?.deviceTimestampNs !== undefined && offset(kept.deviceTimestampNs) <= offset(frame.timestampNs)) continue;
     const scene = poseOf(session.framework, frame.pose, session.cameraLocal ?? "gl");
     byFrame.set(index, {
       frame: index,
