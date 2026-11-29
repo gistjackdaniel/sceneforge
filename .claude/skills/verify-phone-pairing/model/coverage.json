@@ -1,5 +1,5 @@
 {
-  "syncCommit": "9068b205fc250c559a1bcad7e1eff932e5804381",
+  "syncCommit": "7697ae55c495e8ada904d33582bfd35525f10da2",
   "covered": [
     {
       "file": "apps/editor/server/mobileCamera.ts",
