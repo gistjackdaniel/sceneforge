@@ -4,6 +4,7 @@ import { devicePoseToScenePose, poseFromColumnMajor } from "../domain/shot/devic
 import { COUNTDOWN_MS, createCueSounds } from "./cueSounds";
 import { createPhoneLink, SessionEndedError, type FinishedTake, type PhoneLink } from "./link";
 import { startMarkerCamera } from "./markerCapture";
+import { createScratchAudio, type ScratchTake } from "./scratchAudio";
 import { createTakeRecorder, type PhoneReading } from "./takeRecorder";
 
 type Intrinsics = NonNullable<MobileCameraSession["intrinsics"]>;
@@ -14,7 +15,10 @@ type Source = { framework: "webxr" | "marker"; intrinsics?: Intrinsics; stop: ()
 type Operator =
   | { kind: "standby" }
   | { kind: "ready" }
-  | { kind: "countdown" | "rolling"; slate: Slate; source: Source; actionMs: number; lengthMs: number; recorder: ReturnType<typeof createTakeRecorder> }
+  | {
+    kind: "countdown" | "rolling"; slate: Slate; source: Source; actionMs: number; lengthMs: number;
+    recorder: ReturnType<typeof createTakeRecorder>; audio?: ScratchTake;
+  }
   | { kind: "sending"; take: FinishedTake }
   | { kind: "received"; take: FinishedTake }
   | { kind: "unconfirmed"; take: FinishedTake; reason: string };
@@ -62,6 +66,7 @@ let offerStart: () => void = () => undefined;
 let lastCue = 0;
 let ticker: number | undefined;
 const sounds = createCueSounds();
+const microphone = createScratchAudio();
 
 const message = (text: string) => { if (status.textContent !== text) status.textContent = text; };
 const button = (label: string, run?: () => void) => {
@@ -152,7 +157,7 @@ function render() {
         message(notice ?? "Waiting for the editor to open a shot.");
         return button("Roll");
       }
-      message(notice ?? `Ready · ${seconds(shotLength())} take. Roll when you are.`);
+      message(notice ?? `Ready · ${seconds(shotLength())} take. Roll when you are.${microphone.state() === "denied" ? " Scratch audio is off: allow the microphone and reload to record it." : ""}`);
       return button("Roll", roll);
     case "countdown":
       message(`Rolling ${takeName(operator.slate)} in…`);
@@ -193,21 +198,35 @@ function roll() {
   if (operator.kind !== "ready" || !view?.slate || !source) return;
   const lengthMs = shotLength();
   const actionMs = performance.now() + COUNTDOWN_MS;
+  // Audio starts with the countdown, so the beeps and the pop at action are in it.
+  const audio = microphone.start();
   sounds.countdown(actionMs);
   const recorder = createTakeRecorder({ actionMs, lengthMs, before: reading?.value });
-  transition({ kind: "countdown", slate: view.slate, source, actionMs, lengthMs, recorder });
+  transition({ kind: "countdown", slate: view.slate, source, actionMs, lengthMs, recorder, audio });
 }
 
 function cut() {
-  if (operator.kind === "countdown") return transition(source ? { kind: "ready" } : { kind: "standby" }, "Countdown cancelled.");
+  if (operator.kind === "countdown") {
+    operator.audio?.discard();
+    return transition(source ? { kind: "ready" } : { kind: "standby" }, "Countdown cancelled.");
+  }
   if (operator.kind !== "rolling") return;
   sounds.end();
   navigator.vibrate?.([80, 60, 80]);
-  const { recorder, slate, source: camera } = operator;
+  const { recorder, slate, source: camera, audio, actionMs } = operator;
   if (!recorder.tracked()) {
+    audio?.discard();
     return transition(source ? { kind: "ready" } : { kind: "standby" }, "No tracked pose in that take. Aim at a well-lit, textured area and roll again.");
   }
-  void send({ upload: { takeId: crypto.randomUUID(), slate, session: { framework: camera.framework, frames: recorder.frames(), intrinsics: camera.intrinsics } } });
+  const upload = { takeId: crypto.randomUUID(), slate, session: { framework: camera.framework, frames: recorder.frames(), intrinsics: camera.intrinsics } };
+  const finishing = audio?.finish(actionMs);
+  transition({ kind: "sending", take: { upload } });
+  void (async () => {
+    const recorded = await finishing;
+    void send(recorded
+      ? { upload: { ...upload, audio: { mime: recorded.blob.type, preRollMs: recorded.preRollMs, durationMs: recorded.durationMs } }, audio: recorded.blob }
+      : { upload });
+  })();
 }
 
 function received(take: FinishedTake) {
@@ -439,6 +458,8 @@ async function connect() {
   }
   transition({ kind: "standby" });
   void report();
+  await microphone.open();
+  if (operator.kind === "ready" || operator.kind === "standby") render();
 }
 
 void connect();

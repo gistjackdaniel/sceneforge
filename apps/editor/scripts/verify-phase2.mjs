@@ -27,7 +27,11 @@ function unpackTar(archive) {
   return files;
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: [
+  "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+  // Chrome's fake microphone plays a tone, so the phone's scratch audio has real bytes.
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+] });
 try {
   const desktop = await browser.newContext({ viewport: { width: 1496, height: 900 }, acceptDownloads: true });
   const editor = await desktop.newPage();
@@ -74,6 +78,7 @@ try {
     viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true,
     ...(ios ? { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" } : {}),
   });
+  await mobile.grantPermissions(["microphone"]);
   // Seconds since the phone started rolling, so each take sees the same simulated camera move.
   await mobile.addInitScript(() => {
     let rolledAt;
@@ -92,7 +97,9 @@ try {
     await dialog.getByRole("button", { name: "Close marker" }).click();
     await mobile.addInitScript(({ image }) => {
       let requested = false;
-      Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
+      const microphone = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async (constraints) => {
+        if (constraints?.audio && !constraints.video) return microphone(constraints);
         if (!requested) {
           requested = true;
           throw new DOMException("User declined", "NotAllowedError");
@@ -297,6 +304,11 @@ try {
   await stage.getByRole("button", { name: "Close panel" }).click();
   await stage.getByRole("button", { name: "재생", exact: true }).click();
   await editor.waitForFunction(() => Number(document.querySelector(".scene-shot-transport input")?.value) > 0);
+  // The take's scratch audio plays in step: frame f is preRollMs + f / fps into the recording.
+  const playback = ios ? undefined : await editor.evaluate(() => {
+    const audio = document.querySelector("audio[aria-label='Take audio']");
+    return audio && { paused: audio.paused, seconds: audio.currentTime, frame: Number(document.querySelector(".scene-shot-transport input")?.value) };
+  });
   await stage.getByRole("button", { name: "일시정지", exact: true }).click();
   await editor.screenshot({ path: resolve(output, "desktop-phone-take.png") });
 
@@ -354,13 +366,49 @@ try {
     assert.equal(buffer.length, pixels * bytes);
     assert(buffer.some((byte) => byte !== 0), `${pass} contains no geometry`);
   }
+  let audio;
+  if (!ios) {
+    for (const item of phoneTakes) {
+      assert.match(item.audio?.mime ?? "", /^audio\//, `${item.name} should carry scratch audio.`);
+      assert(item.audio.preRollMs > 2_500 && item.audio.preRollMs < 3_500, `${item.name} pre-roll ${item.audio.preRollMs} ms should be the countdown.`);
+      assert(item.audio.durationMs > item.audio.preRollMs + 1_000);
+    }
+    // The bytes live in this browser's IndexedDB under their SHA-256, and only there.
+    const stored = await editor.evaluate(async (hashes) => {
+      const database = await new Promise((done, fail) => {
+        const request = indexedDB.open("sceneforge-take-audio");
+        request.onsuccess = () => done(request.result);
+        request.onerror = () => fail(request.error);
+      });
+      const read = (hash) => new Promise((done) => {
+        const request = database.transaction("audio").objectStore("audio").get(hash);
+        request.onsuccess = () => done(request.result);
+      });
+      const results = [];
+      for (const hash of hashes) {
+        const bytes = await read(hash);
+        const digest = bytes && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        results.push({ hash, bytes: bytes?.byteLength ?? 0, matches: digest === hash });
+      }
+      database.close();
+      const state = localStorage.getItem("sceneforge-editor-state-v3") ?? "";
+      return { results, referenced: hashes.every((hash) => state.includes(hash)), stateBytes: state.length };
+    }, phoneTakes.map((item) => item.audio.hash));
+    for (const entry of stored.results) assert(entry.bytes > 1_000 && entry.matches, `IndexedDB audio ${entry.hash} is missing or corrupt.`);
+    assert(stored.referenced, "The saved shot should reference each take's audio by hash.");
+    assert(playback && !playback.paused, "The take audio should play with the shot.");
+    const expected = take.audio.preRollMs / 1000 + playback.frame / shot.time.fps;
+    assert(Math.abs(playback.seconds - expected) < 0.5, `Audio at ${playback.seconds} s, shot clock says ${expected} s.`);
+    audio = { takes: stored.results, savedShotReferencesHashes: stored.referenced, savedShotStateBytes: stored.stateBytes, playback: { ...playback, expectedSeconds: expected }, selected: take.audio };
+  }
   assert.deepEqual(errors, []);
   const summary = {
     device: marker ? "Camera marker frames in Chromium with iPhone user agent"
       : ios ? "iPhone browser handoff and synthetic ARKit poses" : "Simulated WebXR poses in Android-sized Chromium viewport",
     pairing: qr ? "QR over Cloudflare HTTPS" : "USB localhost",
     pairings: 1,
-    takes: phoneTakes.map((item) => ({ name: item.name, captureId: item.captureId, samples: item.samples.length })),
+    takes: phoneTakes.map((item) => ({ name: item.name, captureId: item.captureId, samples: item.samples.length, audio: item.audio })),
+    audio,
     steps,
     cameraTake: take.id,
     fps: manifest.fps,

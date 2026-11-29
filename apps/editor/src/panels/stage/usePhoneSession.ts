@@ -12,6 +12,8 @@ import {
   type MobilePairTransport,
   type SessionPlan,
 } from "../../domain/shot/mobileCaptureProtocol";
+import type { TakeAudio } from "../../domain/shot/types";
+import { takeAudioSha256, writeTakeAudio } from "../../infrastructure/persistence/takeAudioStore";
 
 const route = `${MOBILE_CAMERA_API}/pair`;
 const POLL_MS = 150;
@@ -88,7 +90,7 @@ const messageOf = async (response: Response) => {
  */
 export function usePhoneSession({ plan, commit }: {
   plan: SessionPlan | undefined;
-  commit: (take: HeldTake) => TakeResult;
+  commit: (take: HeldTake, audio: TakeAudio | undefined) => TakeResult;
 }) {
   const [state, dispatch] = useReducer(step, { kind: "idle" });
   const linking = useRef<AbortController | undefined>(undefined);
@@ -165,8 +167,18 @@ export function usePhoneSession({ plan, commit }: {
       if (response.status === 404) return;
       if (!response.ok) throw new Error("Couldn't read the phone take.");
       const take = heldTakeSchema.parse(await response.json());
+      // The audio bytes are saved in this browser before the take is committed, so "received" covers them too.
+      let audio: TakeAudio | undefined;
+      if (take.audio) {
+        const bytes = await fetch(`${route}/takes/${takeId}/audio`, { headers, signal: abort.signal });
+        if (!bytes.ok) throw new Error("Couldn't read the take audio.");
+        const buffer = await bytes.arrayBuffer();
+        const hash = await takeAudioSha256(buffer);
+        await writeTakeAudio(hash, buffer);
+        audio = { hash, ...take.audio };
+      }
       if (abort.signal.aborted) return;
-      const result = commitTake(take);
+      const result = commitTake(take, audio);
       dispatch({ type: "took", result });
       // A take that can't go in a shot stays held, so the phone never reads "received" for it.
       if (!result.ok) return void refused.add(takeId);

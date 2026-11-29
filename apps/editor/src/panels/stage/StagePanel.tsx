@@ -9,6 +9,7 @@ import { usePhoneSession, type TakeResult } from "./usePhoneSession";
 import { mobileCameraTakeCommand } from "../../application/services/mobileCameraTake";
 import type { HeldTake, Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { RenderPassExport } from "./RenderPassExport";
+import { TakeAudioPlayer } from "./TakeAudioPlayer";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
 import { buildRigPreset, CAMERA_RIG_PRESETS, type CameraRigPreset } from "../../domain/graph/cameraRig";
@@ -39,6 +40,7 @@ import {
   TRACKING_PATH_COLOR,
   type Lens,
   type ShotCommand,
+  type TakeAudio,
 } from "../../domain/shot";
 import type { SceneObject } from "../../domain/worlds/sceneObjects";
 import { subjectDraftFromObject } from "./subjectDraft";
@@ -189,11 +191,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const slate: Slate | undefined = shot && clip && !previewOnly
     ? { shotId: shot.id, shotName: clip.name || shot.name, takeNumber: nextTakeNumber(shot.camera), focalLengthMm: lens.focalLengthMm }
     : undefined;
-  const commitPhoneTake = (held: HeldTake): TakeResult => {
+  const commitPhoneTake = (held: HeldTake, audio: TakeAudio | undefined): TakeResult => {
     const target = (held.slate && project.shots?.[held.slate.shotId]) || (slate ? shot : undefined);
     if (!target) return { ok: false, takeId: held.takeId, message: "Open a shot in Scene to receive it." };
     try {
-      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString() });
+      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString(), audio });
       const edit = applyShotCommand(target, command);
       if (!edit.ok) throw new Error(edit.reason);
       dispatch({ type: "shot", command });
@@ -945,6 +947,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       onDelete={deletePose}
       disabled={!canEdit || Boolean(selected?.locked)}
     />}
+    <TakeAudioPlayer audio={take?.audio} playing={playing && !takeRecording} frame={frame} fps={fps} />
     <footer className="scene-status"><span>{previewOnly ? "Preview only · editing disabled" : notice || (draft ? "Unsaved object pose · K to save" : worldName ? `${worldName} · shared world / local shot` : "Persistent world · editable shot")}</span><span>{cameraParams.activeTakeId ? `${cameraParams.takes.find((take) => take.id === cameraParams.activeTakeId)?.name ?? "Take"} · ${cameraParams.keyframes.length} keys` : "No take"}{fps !== undefined ? ` · ${fps} fps` : ""} · {ui.outputAspect}</span></footer>
   </section>;
 };
