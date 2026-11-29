@@ -1,0 +1,35 @@
+{
+  "syncCommit": "9068b205fc250c559a1bcad7e1eff932e5804381",
+  "covered": [
+    {
+      "file": "apps/editor/server/mobileCamera.ts",
+      "functions": ["closePair", "closePairs", "handlePhone", "createPair", "middleware", "configureServer"],
+      "actions": ["YouConnectPhone", "ServerAnswersPoll", "ServerHandlesDelete", "PairExpires", "DevServerRestarts", "ServerStartsTake", "ServerFinishesTake"]
+    },
+    {
+      "file": "apps/editor/server/mobileCameraRelay.ts",
+      "functions": ["launchTunnel", "createMobileCameraRelay"],
+      "actions": ["TunnelExits"]
+    },
+    {
+      "file": "apps/editor/src/panels/stage/PhoneCameraControls.tsx",
+      "functions": ["closePair", "acceptTake", "poll effect", "createLink", "cancel"],
+      "actions": ["YouConnectPhone", "EditorPolls", "EditorHandlesPoll", "YouCancelOrClosePanel", "YouChangeShotClock", "PollFailsInNetwork"]
+    },
+    {
+      "file": "apps/editor/src/mobile-camera/main.ts",
+      "functions": ["connect", "uploadTake"],
+      "actions": ["PhoneOpensLink", "PhoneRecordsAndSends", "PhoneRetries", "PhoneUploadLost", "PhoneGetsAnswer"]
+    },
+    {
+      "file": "apps/ios/SceneForgeCamera/PhoneTake.swift",
+      "functions": ["send(_:expecting:)"],
+      "actions": ["PhoneGetsAnswer"]
+    },
+    {
+      "file": "apps/ios/SceneForgeCamera/CameraRecorder.swift",
+      "functions": ["send(_:)"],
+      "actions": ["PhoneRetries", "PhoneUploadLost"]
+    }
+  ]
+}
