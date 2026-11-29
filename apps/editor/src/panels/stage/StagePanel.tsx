@@ -5,8 +5,8 @@ import { SceneIcon, type SceneIconName } from "./SceneIcon";
 import { SceneTimeline } from "./SceneTimeline";
 import { SceneAssets } from "./SceneAssets";
 import { PhoneCameraControls, PhoneSessionChip } from "./PhoneCameraControls";
-import { usePhoneSession, type TakeResult } from "./usePhoneSession";
-import { mobileCameraTakeCommand } from "../../application/services/mobileCameraTake";
+import { PHONE_SILENT_MS, usePhoneSession, type TakeResult } from "./usePhoneSession";
+import { liveCameraPose, markAnchor, markCalibration, mobileCameraTakeCommand } from "../../application/services/mobileCameraTake";
 import type { HeldTake, Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { RenderPassExport } from "./RenderPassExport";
 import { TakeAudioPlayer } from "./TakeAudioPlayer";
@@ -195,7 +195,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     const target = (held.slate && project.shots?.[held.slate.shotId]) || (slate ? shot : undefined);
     if (!target) return { ok: false, takeId: held.takeId, message: "Open a shot in Scene to receive it." };
     try {
-      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString(), audio });
+      const mark = phoneSession.state.kind === "live" ? phoneSession.state.mark : undefined;
+      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString(), audio, mark });
       const edit = applyShotCommand(target, command);
       if (!edit.ok) throw new Error(edit.reason);
       dispatch({ type: "shot", command });
@@ -212,10 +213,23 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       return { ok: false, takeId: held.takeId, message: error instanceof Error ? error.message : "The take didn't fit the shot." };
     }
   };
+  const anchor = useMemo(() => shot && !previewOnly ? markAnchor(shot) : undefined, [shot, previewOnly]);
   const phoneSession = usePhoneSession({
     plan: slate && shot ? { settings: { fps: shot.time.fps, durationFrames: shot.time.durationFrames }, slate } : undefined,
+    anchor,
     commit: commitPhoneTake,
   });
+  // Live view: the shot camera follows the phone through the session mark, the same map its takes get.
+  const [liveView, setLiveView] = useState(false);
+  const phoneMark = phoneSession.state.kind === "live" ? phoneSession.state.mark : undefined;
+  const phoneStatus = phoneSession.state.kind === "live" ? phoneSession.state.view?.phone : undefined;
+  const markMap = useMemo(() => phoneMark && markCalibration(phoneMark, "other", "live"), [phoneMark]);
+  const livePose = useMemo((): StageCameraPose | undefined => {
+    if (!liveView || !markMap || !phoneStatus?.pose || phoneStatus.ageMs > PHONE_SILENT_MS) return undefined;
+    const pose = liveCameraPose(markMap, { position: phoneStatus.pose.position, rotation: phoneStatus.pose.quaternion });
+    const rotation = tuple4(pose.rotation);
+    return { position: tuple3(pose.position), quaternion: rotation, rotation: quaternionToEulerApprox(rotation), focalLength: lens.focalLengthMm };
+  }, [liveView, markMap, phoneStatus, lens.focalLengthMm]);
   takeRecordingRef.current = takeRecording;
   const cameraPose = useMemo((): StageCameraPose | undefined => {
     if (!shot || !take || shot.camera.status !== "ready") return undefined;
@@ -285,6 +299,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     });
   }, [kimodoActor, duration]);
   const cameraView = sceneShotCamera || recording && !freeView && selectedId === "camera";
+  // Playback shows the take, so the live view steps aside while a take plays or records.
+  const following = takeRecording || playing ? undefined : livePose;
   const sceneControlsReady = (!world || load.state === "ready") && (!demo || [PHASE1_ACTORS.a, PHASE1_ACTORS.b].every((id) => actorSupport.get(id)?.body));
   const pinnedWorld = !previewOnly && shot?.environment?.revisionId ? resolveShotWorldRevision(world, shot.environment.revisionId) : undefined;
   const worldName = pinnedWorld?.name ?? world?.name;
@@ -687,11 +703,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         <StageViewport world={world} worldName={worldName} previewPlan={previewPlan} fallbackImageUri={fallbackImageUri}
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
           onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
-          overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView ? "record" : "build"}
-          actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={sceneShotCamera || cameraView && playing && !takeRecording}
+          overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView || following ? "record" : "build"}
+          actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
           cameraViz={recording ? ui.cameraViz : { frustum: false, path: false, lookAtLine: false, keyframeMarkers: false }}
-          cameraPose={takeRecording ? undefined : cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
+          cameraPose={takeRecording ? undefined : following ?? cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
           showCameraPreview={showPreview && !cameraView} readOnly={!canEdit || playing || takeRecording} lighting={lighting}
           keyframes={cameraParams.keyframes} pathSamples={pathSamples} pathColors={pathColors} fovDegrees={verticalFovFromLens({ focalLengthMm: cameraPose?.focalLength ?? lens.focalLengthMm, sensorPreset: lens.sensorPreset === "super35" || lens.sensorPreset === "micro-four-thirds" ? lens.sensorPreset : "full-frame" })}
           playheadFrame={frame} lookAtTargetId={cameraParams.lookAtTargetElementId}
@@ -744,6 +760,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {recording && <button onClick={() => { setFreeView((value) => !value); setSelectedId("camera"); }} aria-pressed={freeView}><SceneIcon name={cameraView ? "camera" : "orbit"} />{cameraView ? "Camera view" : "Free view"}</button>}
         {!recording && <button onClick={() => setSceneCameraView(!sceneCameraView)} disabled={!take || previewOnly} aria-pressed={sceneShotCamera}><SceneIcon name="camera" />샷 카메라</button>}
         {!recording && <button onClick={() => setShowShotControls(!showShotControls)} disabled={!canEdit} aria-expanded={showShotControls && canEdit}><SceneIcon name="settings" />샷 편집</button>}
+        {phoneSession.state.kind === "live" && <button aria-pressed={liveView} disabled={!phoneMark} title={phoneMark ? "Follow the phone" : "Waiting for the phone to track"} onClick={() => setLiveView((value) => !value)}><SceneIcon name="camera" />Live view</button>}
         {!sceneShotCamera && <button aria-label="Toggle camera preview" title="Camera preview" aria-pressed={showPreview} onClick={() => { setShowPreview((value) => !value); if (cameraView) setFreeView(true); }}><SceneIcon name="eye" /></button>}
       </div>
       {showEmpty && <div className="scene-empty"><SceneIcon name="layers" /><h3>{!world ? "A scene, not a screenshot." : "World preview"}</h3><p>{emptyMessage}</p>
@@ -793,7 +810,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "camera" && <>
           <PhoneCameraControls session={phoneSession.state} slate={slate} disabled={!slate || playing || takeRecording}
             onConnect={(transport) => { if (shot) void phoneSession.connect(transport, { fps: shot.time.fps, durationFrames: shot.time.durationFrames }); }}
-            onCancel={phoneSession.cancel} onEnd={phoneSession.end} onCue={phoneSession.cue} />
+            onCancel={phoneSession.cancel} onEnd={phoneSession.end} onCue={phoneSession.cue} onSetMark={phoneSession.setMark} />
           <label>Lens · mm<input type="number" min="8" max="300" value={lens.focalLengthMm} disabled={!canEdit} onChange={(event) => updateLens("focalLengthMm", event.target.valueAsNumber)} /></label>
           <label>Focus · m<input type="number" min="0.1" step="0.1" value={lens.focusDistanceM ?? 3} disabled={!canEdit} onChange={(event) => updateLens("focusDistanceM", event.target.valueAsNumber)} /></label>
           <label>Aperture<input type="number" min="0.7" max="32" step="0.1" value={lens.aperture ?? 2.8} disabled={!canEdit} onChange={(event) => updateLens("aperture", event.target.valueAsNumber)} /></label>

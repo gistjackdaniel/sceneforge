@@ -13,10 +13,11 @@ import {
   type SessionPlan,
 } from "../../domain/shot/mobileCaptureProtocol";
 import type { TakeAudio } from "../../domain/shot/types";
+import type { SessionMark } from "../../application/services/mobileCameraTake";
 import { takeAudioSha256, writeTakeAudio } from "../../infrastructure/persistence/takeAudioStore";
 
 const route = `${MOBILE_CAMERA_API}/pair`;
-const POLL_MS = 150;
+const POLL_MS = 100;
 /** A phone that has not reported for this long is out of reach. */
 export const PHONE_SILENT_MS = 2_500;
 
@@ -26,7 +27,7 @@ export type TakeResult = { ok: true; takeId: string; name: string; shotName: str
 export type PhoneSession =
   | { kind: "idle" }
   | { kind: "linking"; transport: MobilePairTransport; stage: "request" | MobileLinkStage }
-  | { kind: "live"; pair: MobilePair; view?: EditorSessionView; failedPolls: number; lastTake?: TakeResult }
+  | { kind: "live"; pair: MobilePair; view?: EditorSessionView; failedPolls: number; lastTake?: TakeResult; mark?: SessionMark }
   | { kind: "ended"; reason: string };
 
 type Event =
@@ -34,9 +35,17 @@ type Event =
   | { type: "stage"; stage: MobileLinkStage }
   | { type: "linked"; pair: MobilePair }
   | { type: "end"; reason: string }
-  | { type: "polled"; view: EditorSessionView }
+  | { type: "polled"; view: EditorSessionView; anchor: SessionMark["scene"] | undefined }
+  | { type: "set-mark"; anchor: SessionMark["scene"] | undefined }
   | { type: "poll-failed" }
   | { type: "took"; result: TakeResult };
+
+/** The phone's current tracked pose, standing for the shot camera at frame 0. */
+const markFrom = (view: EditorSessionView, anchor: SessionMark["scene"] | undefined): SessionMark | undefined => {
+  const phone = view.phone;
+  if (!anchor || !phone?.pose || phone.tracking !== "normal" || phone.ageMs > PHONE_SILENT_MS) return undefined;
+  return { device: { position: phone.pose.position, rotation: phone.pose.quaternion }, scene: anchor };
+};
 
 const step = (state: PhoneSession, event: Event): PhoneSession => {
   switch (event.type) {
@@ -44,7 +53,13 @@ const step = (state: PhoneSession, event: Event): PhoneSession => {
     case "stage": return state.kind === "linking" ? { ...state, stage: event.stage } : state;
     case "linked": return state.kind === "linking" ? { kind: "live", pair: event.pair, failedPolls: 0 } : state;
     case "end": return state.kind === "idle" ? state : { kind: "ended", reason: event.reason };
-    case "polled": return state.kind === "live" ? { ...state, view: event.view, failedPolls: 0 } : state;
+    case "polled": {
+      if (state.kind !== "live") return state;
+      // A phone back in standby has restarted its camera, so its tracking world, and the old mark, are gone.
+      const mark = event.view.phone?.state === "standby" ? undefined : state.mark ?? markFrom(event.view, event.anchor);
+      return { ...state, view: event.view, failedPolls: 0, mark };
+    }
+    case "set-mark": return state.kind === "live" ? { ...state, mark: (state.view && markFrom(state.view, event.anchor)) ?? state.mark } : state;
     case "poll-failed": return state.kind === "live" ? { ...state, failedPolls: state.failedPolls + 1 } : state;
     case "took": return state.kind === "live" ? { ...state, lastTake: event.result } : state;
   }
@@ -68,7 +83,8 @@ export const phoneSummary = (state: PhoneSession, takeNumber: number | undefined
     case "ready": return { label: `Phone · Ready${take}`, tone: "ready" };
     case "countdown": return { label: `Phone · Rolling in…${take}`, tone: "rolling" };
     case "rolling": return { label: `Phone · Rolling${take}`, tone: "rolling" };
-    case "sending": return { label: `Phone · Receiving${take}`, tone: "busy" };
+    // The slate may already name the next take while the phone still reports the one it sent.
+    case "sending": return { label: "Phone · Receiving take", tone: "busy" };
     case "received": return { label: state.lastTake?.ok ? `Phone · ${state.lastTake.name} received` : "Phone · Take received", tone: "ready" };
     case "unconfirmed": return { label: "Phone · Take not confirmed", tone: "warn" };
   }
@@ -88,8 +104,10 @@ const messageOf = async (response: Response) => {
  * A take is acknowledged only after `commit` put it in a shot, so the phone shows "received" only then.
  * A failed poll is retried; only the user or the server ends the session.
  */
-export function usePhoneSession({ plan, commit }: {
+export function usePhoneSession({ plan, anchor, commit }: {
   plan: SessionPlan | undefined;
+  /** Where a new mark lands: the shot camera at frame 0. */
+  anchor: SessionMark["scene"] | undefined;
   commit: (take: HeldTake, audio: TakeAudio | undefined) => TakeResult;
 }) {
   const [state, dispatch] = useReducer(step, { kind: "idle" });
@@ -98,6 +116,8 @@ export function usePhoneSession({ plan, commit }: {
   const pair = state.kind === "live" ? state.pair : undefined;
   livePair.current = pair;
   const commitTake = useEffectEvent(commit);
+  const anchorNow = useRef(anchor);
+  anchorNow.current = anchor;
 
   const connect = async (transport: MobilePairTransport, settings: MobilePairSettings) => {
     linking.current?.abort();
@@ -192,7 +212,7 @@ export function usePhoneSession({ plan, commit }: {
         if (!response.ok) throw new Error("Couldn't reach the phone session.");
         const view = editorSessionViewSchema.parse(await response.json());
         if (abort.signal.aborted) return;
-        dispatch({ type: "polled", view });
+        dispatch({ type: "polled", view, anchor: anchorNow.current });
         for (const takeId of view.pending) {
           if (!refused.has(takeId) && !abort.signal.aborted) await deliver(takeId);
         }
@@ -220,5 +240,7 @@ export function usePhoneSession({ plan, commit }: {
     };
   }, []);
 
-  return { state, connect, cancel, end, cue };
+  const setMark = () => dispatch({ type: "set-mark", anchor: anchorNow.current });
+
+  return { state, connect, cancel, end, cue, setMark };
 }

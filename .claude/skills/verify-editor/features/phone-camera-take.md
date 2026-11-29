@@ -10,6 +10,7 @@
 - `session-chip`: 헤더의 `Phone session: …` 버튼이 `Ready · Take N`, `Rolling`, `Receiving`, `Lost` 같은 상태를 보이고, 누르면 Camera trajectory 패널을 연다. 패널을 닫아도 남는다.
 - `take-webxr`: Android Chrome에서 `Start AR` 뒤 `Roll`, 3-2-1 카운트다운(삑 소리, 진동), 액션에서 1 kHz 팝과 녹화 시작, `REC` 막대(`Recording` 타이머: 경과·남은 시간), `Cut` 또는 샷 길이에서 자동 컷과 끝 신호음, `Take N received by the editor.`까지 간다. AR 세션은 테이크 사이에도 이어진다.
 - `scratch-audio`: 휴대폰 마이크(에코 제거·자동 게인·잡음 억제 끔)가 카운트다운 시작부터 컷까지 녹음한다. 테이크 JSON의 `audio`(mime, `preRollMs` = 액션까지의 녹음 시간, `durationMs`)와 별도 PUT의 바이트가 함께 도착해야 서버가 테이크를 editor에 내놓는다. editor는 바이트를 IndexedDB `sceneforge-take-audio`에 SHA-256 키로 저장한 뒤 커밋하고, 샷 상태에는 해시만 남긴다. `재생`은 `preRollMs + frame / fps` 지점의 소리를 함께 튼다.
+- `live-monitor`: 세션 중 뷰 컨트롤의 `Live view`를 켜면 에디터 카메라가 휴대폰의 실시간 자세를 따라간다. 세션 마크(첫 추적 자세, 또는 패널의 `Set mark here`)가 그 자세를 샷 카메라의 프레임 0에 놓고, 그 세션의 테이크도 같은 마크로 놓인다. 휴대폰이 카메라를 다시 켜면(standby) 마크는 다음 첫 추적 자세로 다시 잡힌다. 재생과 Motion 녹화 중에는 라이브 뷰가 비켜선다.
 - `editor-cues`: 패널의 `Roll`/`Cut`이 휴대폰에 큐를 보낸다. 휴대폰은 준비 상태에서만 롤하고, 카운트다운 중의 컷은 취소다.
 - `take-marker`: iPhone Safari에서 `Show tracking marker`의 마커를 찍어 같은 흐름으로 녹화한다.
 - `take-ios-app`: iPhone에서 `Use installed iPhone app`이 `sceneforge-camera://pair` 링크와 `Copy pairing link`를 준다. 앱은 옛 경로(`POST /take`, 204)로 올린다.
@@ -33,6 +34,7 @@ Preconditions:
 - **USB와 Android WebXR(기본).** `node .claude/skills/verify-editor/scripts/drive.mjs feature phone-camera-take`. 약 1분 걸린다. 한 페어링으로 테이크 둘을 찍는다. `verification.json`의 `pairings: 1`, `takes`가 `Take 1`, `Take 2`, 선택 테이크 기준 `frames: 120`, `trackingLosses: 2`, `driftCorrections: 2`, 패스 6개. `archiveSha256BeforeAndAfterReload`는 리로드 전후 tar가 같다는 뜻이다.
 - **received는 커밋 뒤에만.** Take 1 동안 여정이 에디터의 `GET /pair` 폴링을 붙잡는다. 휴대폰은 `Sending Take 1…`에 머물고 에디터 하단은 아직 `Classroom wide`다. 폴링을 풀면 휴대폰이 received를 보이는 순간 에디터 하단은 이미 `Take 1 · N keys`다.
 - **롤 순서.** Take 1은 휴대폰 `Roll`로 찍고 카운트다운 숫자(`#camera-countdown`)와 `Recording` 타이머를 확인한다. Take 2는 패널의 `Roll`로 롤하고 칩이 `Rolling · Take 2`가 된 뒤 패널의 `Cut`으로 끊는다.
+- **라이브 뷰와 마크.** Take 2 전에 패널이 `Mark set:`을 보이는지 확인하고 `Set mark here`를 누른 뒤 `Live view`를 켠다. 롤 전과 롤 중의 캔버스 스크린샷이 달라야 한다(카메라가 휴대폰을 따라 움직임). 라이브 뷰와 테이크가 같은 지도를 쓰는지는 vitest `mobileCameraTake.test.ts`의 "places every take in a session where the live view showed the phone"이 숫자로 증명한다.
 - **스크래치 오디오.** 여정은 Chrome의 가짜 마이크(`--use-fake-device-for-media-stream`)로 녹음한다. `verification.json`의 `audio`에 테이크마다 IndexedDB 바이트 수와 해시 일치(`matches: true`), 저장된 샷 상태가 해시를 가리키는지, `재생` 중 오디오 위치(`seconds`)와 샷 시계의 기대값(`expectedSeconds`)이 있다. `preRollMs`는 카운트다운(약 3000 ms)이다.
 - **패널을 닫아도 세션 유지.** Take 1 전에 패널을 닫고 칩이 `Ready · Take 1`로 남는지, Take 1 뒤 다시 열어 같은 세션이 `Take 1 saved to`를 보이는지 확인한다.
 - **끝낸 링크.** 첫 링크를 `End session`으로 끝낸 뒤 그 코드로 `GET /api/mobile-camera/session`을 보내 404를 확인한다.

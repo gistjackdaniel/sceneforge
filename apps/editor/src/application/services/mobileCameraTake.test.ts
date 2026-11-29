@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mobileCameraTakeCommand } from "./mobileCameraTake";
+import { liveCameraPose, markCalibration, mobileCameraTakeCommand, type SessionMark } from "./mobileCameraTake";
+import { devicePoseToScenePose, poseFromColumnMajor } from "../../domain/shot/deviceFrame";
+import { resolveCameraTakeFrames } from "../../domain/shot/queries";
 import { applyShotCommand, nextTakeNumber } from "../../domain/shot/evolve";
 import { heldTakeSchema, type HeldTake, type Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { parseShot } from "../../domain/shot/schema";
@@ -19,6 +21,13 @@ const shotWith = (fps: number, durationFrames: number): Shot => parseShot({
 
 const slate = (takeNumber: number): Slate => ({ shotId: "clip-phone", shotName: "Phone", takeNumber, focalLengthMm: 35 });
 
+/** The phone's pose at `seconds`: 1 m/s along x, turning 0.3 rad/s about y. */
+const phoneMatrix = (seconds: number) => {
+  const c = Math.cos(seconds * 0.3);
+  const s = Math.sin(seconds * 0.3);
+  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, seconds, 1.5, 0, 1];
+};
+
 /** A phone take sampled at 60 Hz for `seconds`, moving 1 m/s along x. Timestamps count from action. */
 const phoneTake = (takeId: string, seconds: number, takeNumber = 1): HeldTake => heldTakeSchema.parse({
   takeId,
@@ -28,7 +37,7 @@ const phoneTake = (takeId: string, seconds: number, takeNumber = 1): HeldTake =>
     frames: Array.from({ length: Math.round(seconds * 60) }, (_, index) => ({
       timestampNs: Math.round(index * 1e9 / 60),
       trackingState: "tracked",
-      pose: { kind: "matrix", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, index / 60, 1.5, 0, 1] },
+      pose: { kind: "matrix", transform: phoneMatrix(index / 60) },
     })),
   },
 });
@@ -66,7 +75,7 @@ describe("phone take commit", () => {
     const shot = commit(shotWith(24, 48), phoneTake("take-aaaaaaaa", 4));
     const [take] = takes(shot);
     expect(take?.samples.map((sample) => sample.frame)).toEqual(Array.from({ length: 48 }, (_, frame) => frame));
-    // 1 m/s along x: frame 12 at 24 fps is half a second after action.
+    // Frame 12 at 24 fps is half a second after action.
     const at = (frame: number) => take?.samples.find((sample) => sample.frame === frame)?.deviceTimestampNs;
     expect(at(0)).toBe(0);
     expect(at(12)).toBe(500_000_000);
@@ -99,5 +108,29 @@ describe("phone take commit", () => {
     if (!withAudio.ok) throw new Error(withAudio.reason);
     const reloaded = parseShot(JSON.parse(JSON.stringify(withAudio.shot)));
     expect(takes(reloaded).map((take) => [take.captureId, take.audio])).toEqual([["take-aaaaaaaa", undefined], ["take-bbbbbbbb", audio]]);
+  });
+
+  it("places every take in a session where the live view showed the phone", () => {
+    // The phone status carries the pose on scene axes, the way the phone page sends it.
+    const statusPose = (seconds: number) => {
+      const scene = devicePoseToScenePose("webxr", poseFromColumnMajor(phoneMatrix(seconds)));
+      return { position: scene.position, rotation: scene.rotation };
+    };
+    const mark: SessionMark = { device: statusPose(0.25), scene: { position: [2, 1.2, 5], rotation: [0, 0.3826834, 0, 0.9238795] } };
+    const live = (seconds: number) => liveCameraPose(markCalibration(mark, "other", now), statusPose(seconds));
+    let shot = shotWith(30, 120);
+    for (const takeId of ["take-aaaaaaaa", "take-bbbbbbbb"]) {
+      const edit = applyShotCommand(shot, mobileCameraTakeCommand({ take: phoneTake(takeId, 2), shot, capturedAt: now, mark }), now);
+      if (!edit.ok) throw new Error(edit.reason);
+      shot = edit.shot;
+    }
+    for (const take of takes(shot)) {
+      // Frame 30 at 30 fps is one second after action.
+      const [frame] = resolveCameraTakeFrames(take, shot, { frames: [30] });
+      const expected = live(1);
+      frame?.position.forEach((value, axis) => expect(value).toBeCloseTo(expected.position[axis] ?? NaN, 6));
+      frame?.rotation.forEach((value, axis) => expect(Math.abs(value)).toBeCloseTo(Math.abs(expected.rotation[axis] ?? NaN), 6));
+    }
+    expect(live(0.25).position).toEqual([2, 1.2, 5].map((value) => expect.closeTo(value, 9)));
   });
 });

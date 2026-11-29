@@ -13,7 +13,7 @@ const QR_STAGES: Array<[MobileLinkStage, string]> = [
 const TRACKING = { normal: "Tracking", limited: "Tracking limited", not_available: "Tracking lost" } as const;
 
 /** The Camera trajectory drawer's view of the phone session. The session itself lives in the stage. */
-export function PhoneCameraControls({ session, slate, disabled, onConnect, onCancel, onEnd, onCue }: {
+export function PhoneCameraControls({ session, slate, disabled, onConnect, onCancel, onEnd, onCue, onSetMark }: {
   session: PhoneSession;
   slate: Slate | undefined;
   disabled: boolean;
@@ -21,6 +21,7 @@ export function PhoneCameraControls({ session, slate, disabled, onConnect, onCan
   onCancel: () => void;
   onEnd: () => void;
   onCue: (kind: "roll" | "cut") => void;
+  onSetMark: () => void;
 }) {
   const markerDialog = useRef<HTMLDialogElement>(null);
   const markerCanvas = useRef<HTMLCanvasElement>(null);
@@ -91,6 +92,12 @@ export function PhoneCameraControls({ session, slate, disabled, onConnect, onCan
     </p>
     {reachable && status.state === "ready" && slate && <button className="scene-phone-roll" onClick={() => onCue("roll")}>Roll</button>}
     {reachable && (status.state === "countdown" || status.state === "rolling") && <button className="scene-phone-cut" onClick={() => onCue("cut")}>Cut</button>}
+    {status && <div className="scene-phone-mark">
+      <p className="scene-note">{session.mark
+        ? "Mark set: that phone pose is the shot camera at frame 0. Live view and the takes in this session use it."
+        : "Mark: set when the phone first tracks."}</p>
+      <button disabled={!reachable || status.tracking !== "normal"} onClick={onSetMark}>Set mark here</button>
+    </div>}
     {status ? <details><summary>Phone link</summary>{link}</details> : link}
     {session.lastTake && <p className="scene-note" role="status">{session.lastTake.ok
       ? `${session.lastTake.name} saved to ${session.lastTake.shotName}. The shot camera is selected.`

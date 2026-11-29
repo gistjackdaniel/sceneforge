@@ -240,6 +240,7 @@ try {
     steps.push("two legacy uploads arrived as Take 1 and Take 2");
   } else {
     await roll.waitFor({ timeout: 15_000 });
+    await phone.locator("#camera-tracking[data-tracking='normal']").waitFor();
     await phone.screenshot({ path: resolve(output, "phone-ready.png") });
     await chip("Ready · Take 1").waitFor();
     await editor.screenshot({ path: resolve(output, "desktop-session-live.png") });
@@ -288,14 +289,26 @@ try {
     await stage.getByText("Take 1 saved to", { exact: false }).waitFor();
     await chip("Ready · Take 2").waitFor();
     await editor.screenshot({ path: resolve(output, "desktop-panel-after-take-1.png") });
-    // Take 2 is rolled and cut from the editor, the way a director calls it from video village.
+    // The session mark ties the phone's tracking world to the shot camera at frame 0.
     const panel = stage.getByRole("region", { name: "Phone camera" });
+    await panel.getByText("Mark set:", { exact: false }).waitFor();
+    await panel.getByRole("button", { name: "Set mark here" }).click();
+    const liveView = stage.getByRole("button", { name: "Live view" });
+    await liveView.click();
+    assert.equal(await liveView.getAttribute("aria-pressed"), "true");
+    const canvas = stage.getByLabel("편집 가능한 3D 샷", { exact: true });
+    await sleep(500);
+    const standing = await canvas.screenshot();
+    // Take 2 is rolled and cut from the editor, the way a director calls it from video village.
     await panel.getByRole("button", { name: "Roll" }).click();
     await phone.getByRole("timer", { name: "Recording" }).waitFor({ timeout: 8_000 });
     await chip("Rolling · Take 2").waitFor();
-    await sleep(1_500);
-    await editor.screenshot({ path: resolve(output, "desktop-rolling.png") });
+    await sleep(400);
+    const moving = await canvas.screenshot();
     await panel.getByRole("button", { name: "Cut" }).click();
+    assert(!standing.equals(moving), "Live view should follow the phone while it rolls.");
+    await editor.screenshot({ path: resolve(output, "desktop-rolling.png") });
+    steps.push("live view followed the phone while Take 2 rolled");
     await phone.getByText("Take 2 received by the editor.").waitFor({ timeout: 25_000 });
     steps.push("Take 2 on the same pairing, rolled and cut from the editor");
   }
@@ -368,6 +381,7 @@ try {
   }
   let audio;
   if (!ios) {
+    assert(phoneTakes[1].samples.length < phoneTakes[0].samples.length, "The editor's Cut should end Take 2 before the shot length.");
     for (const item of phoneTakes) {
       assert.match(item.audio?.mime ?? "", /^audio\//, `${item.name} should carry scratch audio.`);
       assert(item.audio.preRollMs > 2_500 && item.audio.preRollMs < 3_500, `${item.name} pre-roll ${item.audio.preRollMs} ms should be the countdown.`);

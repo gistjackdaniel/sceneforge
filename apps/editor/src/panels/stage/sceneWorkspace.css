@@ -83,6 +83,8 @@
 .scene-workspace .scene-phone-roll:hover { background: #e8574e; }
 .scene-workspace .scene-phone-cut { background: #e5e9e6; color: #111615; }
 .scene-workspace .scene-phone-cut:hover { background: #fff; }
+.scene-phone-mark { margin-bottom: 10px; }
+.scene-phone-mark .scene-note { margin: 0 0 6px; }
 .scene-phone-state { margin: 0 0 10px; color: #e5e9e6; font-size: 12px; }
 .scene-phone-camera[data-tone="rolling"] .scene-phone-state { color: #ff8a80; }
 .scene-phone-camera[data-tone="warn"] .scene-phone-state { color: #ffb59e; }

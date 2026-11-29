@@ -102,7 +102,7 @@ function renderSlate() {
 
 function renderTracking() {
   const tracking = trackingNow();
-  trackingView.hidden = !source;
+  trackingView.hidden = !source || !reading;
   trackingView.dataset.tracking = tracking;
   trackingView.textContent = { normal: "Tracking", limited: "Tracking limited", not_available: "Tracking lost" }[tracking];
 }
@@ -373,6 +373,7 @@ async function startAR(xr: XRSystem) {
       active.requestAnimationFrame(capture);
     };
     source = started;
+    reading = undefined;
     active.requestAnimationFrame(capture);
     transition({ kind: "ready" });
   } catch (error) {
@@ -400,6 +401,7 @@ function offerMarkerCamera() {
     }).then(({ intrinsics, stop }) => {
       started = { framework: "marker", intrinsics, stop };
       source = started;
+      reading = undefined;
       transition({ kind: "ready" }, "Keep all four marker corners in view. Roll when you are.");
     }).catch((error: unknown) => {
       const permissionDenied = error instanceof DOMException && error.name === "NotAllowedError";
