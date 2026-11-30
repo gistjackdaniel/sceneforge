@@ -1,0 +1,102 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { addTarFile } from "../../application/services/shotPassArchive";
+import { CONDITION_CHANNELS, CONDITION_ENCODING, CONDITION_FPS, conditionFrameSchedule, conditionSize, instanceColor } from "../../domain/render/conditionPasses";
+import { generateHash, selectedTake, type Shot } from "../../domain/shot";
+import type { OpenConditionCapture } from "./StageViewport";
+
+const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+const png = async (rgb: Uint8Array, width: number, height: number): Promise<Uint8Array<ArrayBuffer>> => {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Couldn't encode condition frames.");
+  const image = context.createImageData(width, height);
+  for (let source = 0, target = 0; source < rgb.length; source += 3, target += 4) {
+    image.data[target] = rgb[source];
+    image.data[target + 1] = rgb[source + 1];
+    image.data[target + 2] = rgb[source + 2];
+    image.data[target + 3] = 255;
+  }
+  context.putImageData(image, 0, 0);
+  return new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+};
+
+/**
+ * Scrubs the shot one model frame at a time and renders the condition channels from the live viewport.
+ * `busy` must make the panel evaluate pose keys, so props move with the playhead.
+ */
+export function useConditionExport({ shot, aspect, capture, scrub }: {
+  shot: Shot | undefined;
+  aspect: number;
+  capture: { current: OpenConditionCapture | null };
+  /** Moves the playhead to a shot-local frame. */
+  scrub: (frame: number) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const cancelled = useRef(false);
+  useEffect(() => {
+    cancelled.current = false;
+    return () => { cancelled.current = true; };
+  }, []);
+
+  const run = useCallback(async () => {
+    const open = capture.current;
+    if (!shot || !open || !selectedTake(shot)) return;
+    setBusy(true);
+    const size = conditionSize(aspect);
+    const schedule = conditionFrameSchedule(shot.time);
+    const session = open(size);
+    try {
+      const parts: BlobPart[] = [];
+      const cameras = [];
+      for (const [index, frame] of schedule.entries()) {
+        setNotice(`Rendering condition frame ${index + 1} of ${schedule.length}…`);
+        scrub(frame);
+        let rendered = session.frame(frame);
+        for (let attempt = 0; !rendered && attempt < 120; attempt += 1) {
+          await nextPaint();
+          if (cancelled.current) return;
+          rendered = session.frame(frame);
+        }
+        if (!rendered) throw new Error(`The viewport did not reach frame ${frame}.`);
+        cameras.push({ frame, ...rendered.camera });
+        for (const channel of CONDITION_CHANNELS) {
+          addTarFile(parts, `${channel}/${String(index).padStart(4, "0")}.png`, [await png(rendered.channels[channel], size.width, size.height)]);
+        }
+      }
+      const json = (name: string, value: unknown) => addTarFile(parts, name, [new TextEncoder().encode(JSON.stringify(value))]);
+      json("manifest.json", {
+        formatVersion: 1,
+        geometry: "stage-meshes",
+        shotId: shot.id,
+        generateHash: generateHash(shot),
+        ...size,
+        fps: CONDITION_FPS,
+        shotFps: shot.time.fps,
+        shotFrames: schedule,
+        channels: CONDITION_ENCODING,
+        bounds: session.bounds,
+        instances: session.instances.map((instance, index) => ({ ...instance, index: index + 1, color: instanceColor(index + 1) })),
+        cameraConvention: "opencv_c2w",
+        cameras,
+      });
+      json("scene.json", shot);
+      parts.push(new Uint8Array(1024));
+      const url = URL.createObjectURL(new Blob(parts, { type: "application/x-tar" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${shot.id}-conditions.tar`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setNotice(`Condition bundle downloaded · ${schedule.length} frames at ${size.width}×${size.height}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Couldn't export the condition bundle.");
+    } finally {
+      session.dispose();
+      setBusy(false);
+    }
+  }, [shot, aspect, capture, scrub]);
+
+  return { busy, notice, run };
+}

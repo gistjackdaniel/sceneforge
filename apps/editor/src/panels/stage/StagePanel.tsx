@@ -6,6 +6,8 @@ import { SceneTimeline } from "./SceneTimeline";
 import { SceneAssets } from "./SceneAssets";
 import { PhoneCameraControls } from "./PhoneCameraControls";
 import { RenderPassExport } from "./RenderPassExport";
+import { useConditionExport } from "./ConditionExport";
+import type { OpenConditionCapture } from "./StageViewport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
 import { buildRigPreset, CAMERA_RIG_PRESETS, type CameraRigPreset } from "../../domain/graph/cameraRig";
@@ -132,7 +134,10 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const take = shot ? selectedTake(shot) : undefined;
   const aspect = outputAspectRatio(ui.outputAspect);
   const sceneShotCamera = Boolean(!recording && !previewOnly && sceneCameraView && take);
-  const evaluatePoseKeys = recording || sceneShotCamera || playing;
+  const conditionCapture = useRef<OpenConditionCapture | null>(null);
+  const scrubShot = useCallback((value: number) => dispatch({ type: "scrub-playhead", playhead: start + value }), [dispatch, start]);
+  const conditions = useConditionExport({ shot, aspect, capture: conditionCapture, scrub: scrubShot });
+  const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   const motion = useShotMotion(shot);
   const actorMotion = useMemo(() => {
@@ -652,7 +657,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
           onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
           overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView ? "record" : "build"}
-          actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={sceneShotCamera || cameraView && playing && !takeRecording}
+          actorMotion={actorMotion} liveMotion={liveMotion} conditionCapture={conditionCapture} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
           cameraViz={recording ? ui.cameraViz : { frustum: false, path: false, lookAtLine: false, keyframeMarkers: false }}
           cameraPose={takeRecording ? undefined : cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
@@ -783,6 +788,9 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "settings" && <>
           <label>Output ratio<select value={ui.outputAspect} onChange={(event) => dispatch({ type: "set-output-aspect", aspect: event.target.value as OutputAspectPreset })}>{OUTPUT_ASPECT_PRESETS.map((aspect) => <option key={aspect.id} value={aspect.id}>{aspect.label}</option>)}</select></label>
           {shot && <RenderPassExport key={shot.id} shot={shot} aspect={aspect} disabled={!canEdit || takeRecording} />}
+          <button disabled={!take || conditions.busy || playing || takeRecording} onClick={() => void conditions.run()}>Export video conditions</button>
+          <p className="scene-note">Stage meshes from the shot camera · RGB, depth, normals, world position, instance, and surface tracking at the video model's size.</p>
+          {conditions.notice && <p role="status" className="scene-note">{conditions.notice}</p>}
           <div className="scene-pipeline"><span>Editable world</span><span>Camera + object tracks</span><span>3D encoder → video model</span></div>
           <p className="scene-note">키프레임은 이미지가 아닌 3D 포즈입니다. 프리뷰 픽셀은 생성 입력에 포함되지 않습니다.</p>
           <button disabled={!canEdit} onClick={exportScene}><SceneIcon name="export" />Export scene recipe</button>

@@ -32,6 +32,16 @@ import { JointPickPriority } from "../../presentation/pose/pickPriority";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { bindViewportActorMotion, type ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { readGlbRig, type GlbRigRead } from "./readSkinnedMesh";
+import { ConditionPassRenderer, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
+
+export type ConditionCaptureSession = {
+  instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role">>;
+  bounds: ConditionBounds;
+  /** Renders the shot camera's view. Undefined until the viewport shows `frame`. */
+  frame(frame: number): ConditionFrame | undefined;
+  dispose(): void;
+};
+export type OpenConditionCapture = (size: { width: number; height: number }) => ConditionCaptureSession;
 
 export interface StageObjectTransform {
   id: string;
@@ -177,6 +187,8 @@ interface StageViewportProps {
   onGroundPick?: (point: Vec3) => void;
   /** The pose of an actor steered live, read every animation frame without re-rendering the panel. */
   liveMotion?: RefObject<{ subjectId: string; pose: ViewportActorMotion } | null>;
+  /** Filled while the viewport is mounted. Opens a condition render of the shot camera's view. */
+  conditionCapture?: { current: OpenConditionCapture | null };
 }
 
 const disposeObject = (object: THREE.Object3D) => object.traverse((child) => {
@@ -352,6 +364,7 @@ export const StageViewport = ({
   onKimodoTarget,
   onGroundPick,
   liveMotion,
+  conditionCapture,
 }: StageViewportProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef(showCameraPreview);
@@ -829,6 +842,31 @@ export const StageViewport = ({
     renderer.domElement.addEventListener("pointerup", onPointerUpLook);
     renderer.domElement.addEventListener("pointermove", onPointerMoveLook);
 
+    const shotHelpers = () => [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(),
+      kimodoTransform.getHelper(), grid,
+      ...Array.from(objects.values()).filter((object) => object.userData.marker)];
+    const openConditionCapture: OpenConditionCapture = ({ width, height }) => {
+      const subjects = [...objects.entries()]
+        .filter(([id, object]) => object.visible && !object.userData.marker && objectKinds.get(id) !== "camera")
+        .sort(([left], [right]) => (left < right ? -1 : 1))
+        .map(([id, root]): ConditionInstance => ({ persistentId: id, role: objectKinds.get(id) === "actor" ? "actor" : "object", root }));
+      const instances: ConditionInstance[] = [{ persistentId: "room", role: "room", root: api.worldRoot ?? floor }, ...subjects];
+      const passes = new ConditionPassRenderer(renderer, width, height);
+      const bounds = ConditionPassRenderer.bounds(instances);
+      return {
+        instances: instances.map(({ persistentId, role }) => ({ persistentId, role })),
+        bounds,
+        frame: (frame) => {
+          if (lastPlayheadRef.current !== frame) return undefined;
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), null);
+          const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])];
+          return passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+        },
+        dispose: () => passes.dispose(),
+      };
+    };
+    if (conditionCapture) conditionCapture.current = openConditionCapture;
+
     let lastFrame = performance.now();
     let frameId = 0;
     const animate = () => {
@@ -871,9 +909,7 @@ export const StageViewport = ({
       if (previewRef.current && workspaceRef.current === "build") {
         const previewWidth = Math.min(280, size.x * 0.32);
         const previewHeight = previewWidth / outputAspectRef.current;
-        const helpers = [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(),
-          kimodoTransform.getHelper(), grid,
-          ...Array.from(objects.values()).filter((object) => object.userData.marker)];
+        const helpers = shotHelpers();
         const visibility = helpers.map((helper) => helper.visible);
         helpers.forEach((helper) => { helper.visible = false; });
         renderer.setViewport(size.x - previewWidth - 16, 16, previewWidth, previewHeight);
@@ -903,6 +939,7 @@ export const StageViewport = ({
     resizeObserver.observe(container);
 
     return () => {
+      if (conditionCapture) conditionCapture.current = null;
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("keydown", onKeyDown);
