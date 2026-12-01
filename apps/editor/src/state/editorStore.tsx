@@ -12,7 +12,6 @@ import {
 import {
   loadAndMigrateProject,
   migrateLoadedProject,
-  linkWorldToClip,
 } from "../application/services";
 import { serializeProject, writeAtomicLocalStorage } from "../infrastructure/persistence";
 import { invalidateCachesForNodeChange } from "../core/cache/invalidation";
@@ -705,20 +704,14 @@ const reducer = (state: EditorState, action: EditorAction): EditorState => {
 
   switch (action.type) {
     case "open-phase1-demo": {
-      const demo = action.type === "open-phase1-demo";
-      const clipId = demo ? PHASE1_SHOT_ID : makeId("clip");
-      if (demo && project.clips[clipId]) return reducer(state, { type: "select-stage-shot", clipId });
-      const installed = demo ? applyCommand(project, { type: "INSTALL_PHASE1_DEMO" }, { timestamp: now() }) : undefined;
-      if (installed && !installed.result.ok) return { ...state, ui: appendWorkflowLog(state.ui, "검증 샷을 열 수 없습니다.") };
-      const base = installed?.project ?? project;
-      const demoShot = demo ? base.shots?.[clipId] : undefined;
+      const clipId = PHASE1_SHOT_ID;
+      if (project.clips[clipId]) return reducer(state, { type: "select-stage-shot", clipId });
+      const installed = applyCommand(project, { type: "INSTALL_PHASE1_DEMO" }, { timestamp: now() });
+      if (!installed.result.ok) return { ...state, ui: appendWorkflowLog(state.ui, "검증 샷을 열 수 없습니다.") };
+      const base = installed.project;
+      const demoShot = base.shots?.[clipId];
       const graphId = makeId("graph");
-      const sourceClip = project.clips[state.ui.selectedClipId];
-      const inheritedWorldId =
-        sourceClip?.linkedWorldId && project.worlds[sourceClip.linkedWorldId]
-          ? sourceClip.linkedWorldId
-          : undefined;
-      const linkedWorldId = demo ? demoShot?.environment?.worldId : inheritedWorldId;
+      const linkedWorldId = demoShot?.environment?.worldId;
       const clipNodes = createClipNodes(clipId, linkedWorldId);
       const nodes = { ...base.nodes };
       clipNodes.forEach((node) => {
@@ -758,12 +751,12 @@ const reducer = (state: EditorState, action: EditorAction): EditorState => {
           rootNodeId: `node-${clipId}-clip`,
           nodeIds: clipNodes.map((node) => node.id),
           edges: createClipEdges(clipId),
-          previewFrames: demo ? [] : ["Empty clip ready"],
+          previewFrames: [],
           finalFrames: [],
           keyframeNodeIds: [],
         },
       };
-      let nextProject: Project = {
+      const nextProject = updateProjectMetadata({
         ...base,
         clips: { ...base.clips, [clipId]: clip },
         clipGraphs,
@@ -776,26 +769,8 @@ const reducer = (state: EditorState, action: EditorAction): EditorState => {
             visibleRange: [activeSequence.visibleRange[0], clip.end + 24],
           },
         },
-      };
-      if (!demo && inheritedWorldId) {
-        nextProject = linkWorldToClip(nextProject, {
-          clipId,
-          worldId: inheritedWorldId,
-          timestamp: now(),
-        }).project;
-      }
-      nextProject = updateProjectMetadata(nextProject);
-      if (demo) return reducer({ ...state, project: nextProject }, { type: "select-stage-shot", clipId });
-      const worldName = inheritedWorldId ? nextProject.worlds[inheritedWorldId]?.name : undefined;
-      return {
-        project: nextProject,
-        ui: appendWorkflowLog(
-          { ...state.ui, selectedClipId: clipId, selectedNodeId: `node-${clipId}-clip` },
-          inheritedWorldId
-            ? `${clip.name} created and linked to shared world ${worldName ?? inheritedWorldId}.`
-            : `${clip.name} created with local ClipGraph stub.`,
-        ),
-      };
+      });
+      return reducer({ ...state, project: nextProject }, { type: "select-stage-shot", clipId });
     }
     case "select-stage-shot": {
       const clip = project.clips[action.clipId];
