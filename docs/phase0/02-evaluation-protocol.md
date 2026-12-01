@@ -175,8 +175,8 @@ hard 잠금 영역의 픽셀 일치는 locality와 별도다. 방처럼 hard인 
 | 조건 | 입력 | 학습 | 역할 |
 | --- | --- | --- | --- |
 | `1-ref` | 배우별 정면·측면 스틸과 컵 스틸(H3 Ref2VA 참조 이미지, 9장 이하), 텍스트 프롬프트 | 없음 | 기성 reference-to-video 기준선. |
-| `2-depth` | `1-ref`의 입력, 메시에서 렌더한 depth 영상 | 입력 어댑터와 LoRA | G1의 비교 대상. depth만 더했을 때의 효과. |
-| `3-dar` | `1-ref`의 입력, Plücker 광선, tracking, world position, normal | `2-depth`와 같은 어댑터 구조, 데이터, 스텝 수, LoRA rank | DAR식 구조화 조건. G1의 후보. |
+| `2-depth` | `1-ref`의 입력, 메시에서 렌더한 depth 영상 | 입력 어댑터. 구조는 로드맵 §5.4 | G1의 비교 대상. depth만 더했을 때의 효과. |
+| `3-dar` | `1-ref`의 입력, Plücker 광선, tracking, world position, normal | `2-depth`와 같은 어댑터 구조, 데이터, 스텝 수 | DAR식 구조화 조건. G1의 후보. |
 | `4-code` | 3D 상태 전체를 three.js로 실사 렌더. PBR 재질, 환경 조명, 그림자를 쓴다. | 없음 | 생성 없는 최종 렌더. G2의 비교 대상. |
 
 `3-dar` 채널의 의미:
@@ -199,8 +199,9 @@ D의 부분 재생성은 `M`과 무효화 범위의 교집합이다. 기존 `Dir
 
 - 조건 수출을 H3 규격으로 바꾼다. `apps/editor/src/domain/render/conditionPasses.ts`의 `CONDITION_FPS = 16`, `CONDITION_MAX_FRAMES = 81`, 해상도 목록은 Wan 기준이다. 24 fps, 8초 이상의 프레임 수, 1344×768이 필요하다. `conditionFrameSchedule`은 샷 프레임으로 반올림하므로 24 fps에서는 같은 프레임이 반복된다. 시각 보간으로 바꾼다.
 - `4-code`의 실사 렌더 경로를 만든다. 지금 번들의 rgb 채널은 뷰포트 렌더이고 실사 렌더가 아니다.
-- H3 Ref2VA의 입력 어댑터 학습 코드를 짠다. 공식 저장소는 추론만 제공한다. LoRA 학습은 ostris/ai-toolkit이 H3 Ref2V를 지원한다.
-- 실험군 1–3을 돌릴 서버 GPU를 마련한다. 실험은 BF16 원본으로 한다. 공식 서빙 예시는 GPU 4장이고, BF16 원본은 이 PC(RTX 5080 16GB)에서 돌지 않는다.
+- H3 Ref2VA의 입력 어댑터 학습 코드를 짠다. 공식 저장소는 추론만 제공한다. LoRA 학습은 ostris/ai-toolkit이 H3 Ref2V를 지원한다. 어댑터는 백본을 얼리는 구조로 짜서 양자화본에도 붙게 한다(로드맵 §5.4).
+- 어댑터 학습용 GPU를 빌린다. BF16 원본은 이 PC(RTX 5080 16GB)에서 돌지 않는다. 공식 서빙 예시는 GPU 4장이다.
+- 실험군 1–3의 평가는 제품이 쓰는 H3 양자화본으로 한다. 같은 샷을 BF16 원본으로도 돌려 두 결과의 차이를 양자화 오차로 따로 적는다.
 
 Plücker 광선은 새 채널로 수출하지 않아도 된다. 번들 `manifest.json`의 `cameras[]`에 프레임별 `K`와 `c2w`가 있으므로 학습 시점에 계산한다.
 

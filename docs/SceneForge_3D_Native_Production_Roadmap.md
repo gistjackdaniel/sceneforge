@@ -301,40 +301,53 @@ flowchart TD
 
 ### 5.4 Video backbone (2026-12-01 결정)
 
-실험군 1–3의 백본은 **MiniMax H3 Base Ref2VA**다. MiniMax H3 Community License는 적용 지역에서 한국을 빼지만, 팀은 한국 사용에 대한 별도 라이선스 허가를 받았다(2026-12-01 팀 확인). [참고 18, 20]
+실험군 1–3의 백본은 **MiniMax H3 Base Ref2VA**다. MiniMax H3 Community License는 적용 지역에서 한국을 빼지만, 팀은 한국 사용에 대한 별도 라이선스 허가를 받았다. 허가는 사용자 PC에서 도는 양자화본까지 덮는다(2026-12-01 팀 확인). [참고 18, 20]
 
-제품은 백본을 GPU 등급 두 개로 나눠 제공한다. 실험은 서버 등급 H3로 한다. 카메라 열의 값은 에디터의 `DirectionSupportMode`(`prompt`, `reference`, `exact`)다. 정의는 `apps/editor/src/domain/rendering/capabilities.ts`에 있다.
+제품은 백본을 GPU 등급 두 개로 나눠 제공한다. 실험 백본은 H3이고, 카메라 어댑터는 양자화본에서 돌게 만든다. 카메라 열의 값은 에디터의 `DirectionSupportMode`(`prompt`, `reference`, `exact`)다. 정의는 `apps/editor/src/domain/rendering/capabilities.ts`에 있다. 이 값은 입력의 형태다. 출력이 궤적을 얼마나 따르는지는 camera 가족 지표로 따로 잰다.
 
 | 등급 | 백본 | 라이선스 | 카메라 궤적 | 메모 |
 |---|---|---|---|---|
-| 로컬 (소비자 GPU) | **Wan2.2-TI2V-5B** | Apache 2.0 | `exact`. `Wan2.2-Fun-5B-Control-Camera`가 Plücker 광선을 받는다. | 24 fps, 720p. RTX 4090 한 장에서 돈다. Wan 2.2에 6B는 없고 5B가 경량판이다. [참고 19] |
-| 로컬 (소비자 GPU) | **LTX-2.5 (22B)** | LTX-2.x Community License | `reference`. 카메라 궤적 렌더를 참조 영상으로 주는 IC-LoRA가 LTX-2.3용으로만 있고, 연구용이라 제품에 넣을 수 없다. | fp8 양자화와 CPU 오프로드 옵션이 있다. 연 매출 1천만 달러 이하 무료. [참고 22, 23] |
-| 로컬 (소비자 GPU) | **MiniMax H3 양자화본** | H3 라이선스 | `prompt`. 아래 경로 3, 4를 열어야 올라간다. | NVFP4 pruned가 RTX 5090 32GB에서 10초 864×480 클립에 약 175초라는 2차 자료가 있다. Q4 GGUF는 11–15GB다. [참고 24] |
-| 서버 | **MiniMax H3 Base Ref2VA (BF16)** | H3 라이선스, 한국 별도 허가 | `prompt`. 실험군 `2-depth`와 `3-dar`가 `reference`와 `exact`를 연다. | 공식 서빙 예시는 GPU 4장이다. 참조 이미지 9장, 참조 영상 3개(합계 15초 이하)까지 받는다. 24 fps, 짧은 변 768px, 4–15초. [참고 20] |
+| 로컬 (소비자 GPU) | **Wan2.2-TI2V-5B** (`Wan2.2-Fun-5B-Control-Camera`) | Apache 2.0 | `exact`. Plücker 광선을 받는다. 학습이 필요 없다. | 24 fps, 720p. RTX 4090 한 장에서 돈다. Wan 2.2에 6B는 없고 5B가 경량판이다. [참고 19] |
+| 로컬 (소비자 GPU) | **MiniMax H3 양자화본** | H3 라이선스, 한국 별도 허가(로컬 포함) | 지금은 `prompt`. 카메라 어댑터를 양자화본에서 돌게 개발해 `exact`로 올린다. | NVFP4 pruned가 RTX 5090 32GB에서 10초 864×480 클립에 약 175초라는 2차 자료가 있다. Q4 GGUF는 11–15GB다. [참고 24] |
+| 서버 (API) | **Seedance 2.5** (ByteDance) | API만 있다. 가중치가 없다. | `reference`. 참조 영상이 카메라 경로를 옮긴다. 3D 화이트 모델 블록아웃으로 카메라 위치를 고정하는 기능이 있다는 보도가 있다. 어댑터를 붙일 수 없다. | 참조 영상 10개(합계 30초), 참조 이미지 30장. 30초 생성. 출시일과 미국 제공 여부는 출처마다 다르다. [참고 26] |
+| 서버 (API) | **MAGI-2** (Sand AI, 480B MoE, 활성 약 28B) | Higgsfield API만 있다. 가중치는 공개 약속만 있고 날짜가 없다. | `reference`(미검증). 참조 영상 5개를 받지만 카메라를 옮기는지 문서가 없다. 가중치가 나오면 어댑터 후보다. | 2026-11-24 공개. 30초, 1080p, 25 fps. 공개 가중치는 MAGI-2-preview(114B, Apache 2.0, Hopper GPU 8장)뿐이다. [참고 27] |
 
-보류는 Cosmos 3(OpenMDW-1.1)다. [참고 17] HunyuanVideo 1.5는 이전 Hunyuan 라이선스가 한국, EU, 영국을 빼므로 제외한다. 1.5 원문은 재확인 필요.
+보류는 Cosmos 3(OpenMDW-1.1)다. [참고 17] HunyuanVideo 1.5는 이전 Hunyuan 라이선스가 한국, EU, 영국을 빼므로 제외한다. 1.5 원문은 재확인 필요. LTX-2.5는 상업용 카메라 제어가 없어 뺐다. [참고 22, 23]
 
-로컬 등급의 H3는 사용자 PC에서 돈다. 팀이 받은 한국 허가가 그 사용자에게도 미치는지 확인해야 한다. 미치지 않으면 한국, 미국, EU, 영국 사용자에게 로컬 H3를 줄 수 없다.
+서버 등급의 두 모델은 API뿐이라 카메라가 `reference`에서 멈춘다. 숫자 궤적이 그대로 들어가는 것은 로컬 등급뿐이다. 두 API의 한국 제공 여부와 출력 이용 약관은 확인하지 않았다.
 
 #### 카메라 궤적을 H3에 넣는 경로
 
-에디터는 카메라 궤적을 숫자로 갖는다. 프레임별 `K`와 `c2w`가 조건 번들 `manifest.json`의 `cameras[]`에 있다. H3 공개 체크포인트에는 이 값을 받는 입력이 없다. 숫자 카메라 값을 받는 H3용 LoRA와 LTX-2.5용 LoRA도 2026-12-01 기준으로 찾지 못했다. 경로는 넷이다.
+에디터는 카메라 궤적을 숫자로 갖는다. 프레임별 `K`와 `c2w`가 조건 번들 `manifest.json`의 `cameras[]`에 있다. H3 공개 체크포인트, Seedance 2.5, MAGI-2 모두 이 값을 받는 입력이 없다. 숫자 카메라 값을 받는 H3용 LoRA도 2026-12-01 기준으로 찾지 못했다. 경로는 넷이다.
 
 | 경로 | 방법 | 수준 | 학습 | 상태 |
 |---|---|---|---|---|
 | 1. 프롬프트 | 궤적을 "오른쪽으로 천천히 돌며 다가간다" 같은 문장으로 바꾼다. | `prompt` | 없음 | 지금 된다. 속도와 각도는 맞지 않는다. 실험군 `1-ref`. |
 | 2. 기성 카메라 LoRA | 360° Orbit LoRA(FL2VA), 3인칭 카메라 LoRA(Ref2VA), H3-World의 방향키 LoRA. | `prompt` | 없음 | 궤도가 고정이거나 방향키뿐이다. 에디터 궤적을 재현하지 못한다. [참고 25] |
 | 3. 궤적 렌더를 참조 영상으로 | 에디터가 궤적대로 렌더한 depth 영상이나 회색 프리비즈를 Ref2VA의 `<Video 1>`로 준다. | `reference` | 없음, 또는 카메라 전용 LoRA | 학습 없이 따르는지는 미검증이다. 따르지 않으면 LTX Cameraman IC-LoRA처럼 궤적 렌더와 목표 영상의 쌍으로 LoRA를 학습한다. |
-| 4. Plücker 어댑터 | 프레임별 `K`와 `c2w`에서 Plücker 광선을 계산해 새 입력 어댑터로 넣는다. 실험군 `3-dar`. | `exact` | 어댑터와 LoRA | 숫자 궤적을 그대로 쓰는 경로는 이것 하나다. 어댑터 코드는 직접 짠다. |
+| 4. 기하 렌더 + Plücker 어댑터 | depth, world position, normal 렌더와 프레임별 `K`, `c2w`에서 계산한 Plücker 광선을 학습한 입력 어댑터로 넣는다. 실험군 `3-dar`. | `exact` | 어댑터 | 궤적을 공간 정렬된 입력으로 넣는 경로는 이것 하나다. 가중치가 공개된 백본에만 붙는다. 어댑터 코드는 직접 짠다. |
 
-**[설계 제안]** 경로 3을 먼저 학습 없이 시험한다. 쓰는 depth 영상은 실험군 `2-depth`의 입력과 같다. camera 가족의 `cam_trans_m`을 `3-dar`와 비교하면 무거운 어댑터가 카메라 정확도에서 값을 하는지 알 수 있다.
+카메라 정확도를 싣는 것은 행렬보다 기하 렌더다. Uni3C는 Wan2.1-I2V 위에서 같은 컨트롤러에 입력만 바꿔 비교했다. ATE는 Plücker만 넣으면 0.402, 점구름 렌더만 넣으면 0.091, 둘 다 넣으면 0.102다. [참고 28] Uni3C의 점구름은 첫 프레임의 단안 depth에서 만든다. 에디터는 실제 메시를 렌더하므로 가림과 빈 곳이 없는 더 정확한 렌더를 낸다. 그래서 경로 3과 4는 같은 렌더를 쓴다. 차이는 렌더가 모델에 들어가는 방식이다. 경로 3은 모델이 참조 영상을 흉내 내고, 경로 4는 학습한 어댑터가 픽셀 단위로 정렬해 넣는다.
+
+이 결과는 입력이 숫자로 정확해도 출력 카메라가 정확하다는 보장이 없다는 뜻이다. `Wan2.2-Fun-5B-Control-Camera`도 Plücker만 받으므로 `exact`라고 가정하지 않고 같은 지표로 잰다. Uni3C 컨트롤러 자체는 Wan2.2-5B에 붙지 않는다. Uni3C는 Wan2.1-14B(hidden 5120)용이고 Wan2.2-TI2V-5B는 hidden 3072, latent 48채널이다. ComfyUI의 Uni3C 노드는 차원이 다르면 오류를 낸다. [참고 28]
+
+| 백본 | 지금 경로 | 목표 경로 |
+|---|---|---|
+| Wan2.2-5B Fun-Control-Camera | 4 (Plücker만, 학습 없음) | 같음 |
+| H3 양자화본 | 1, 3 | 4 |
+| Seedance 2.5 | 3 (회색 프리비즈를 참조 영상으로) | 같음 |
+| MAGI-2 | 3 (미검증) | 가중치가 나오면 4를 검토 |
+
+**[설계 제안]** 경로 3을 먼저 학습 없이 시험한다. 대상은 H3 양자화본, Seedance 2.5, MAGI-2다. 같은 평가 샷에 Wan Fun-Control-Camera도 돌린다. 넷의 camera 가족 `cam_trans_m`을 한 표에 적는다. 이 표로 서버 등급의 카메라가 쓸 만한지 판단한다. H3 어댑터가 넘어야 할 기준선도 이 표에서 정한다. 쓰는 depth 영상과 회색 프리비즈는 조건 번들에 이미 있다. 어댑터가 경로 3보다 `cam_trans_m`을 뚜렷이 줄이지 못하면 어댑터를 내지 않는다.
+
+**[설계 제안]** H3 어댑터는 백본을 얼리고 옆에 붙이는 Uni3C식 컨트롤러로 짠다. 백본 가중치를 바꾸지 않으므로 NVFP4나 GGUF처럼 양자화 형식이 달라도 어댑터 파일 하나를 같이 쓴다. Uni3C는 얼린 백본에서 학습한 컨트롤러가 미세조정한 다른 Wan 백본에서도 재학습 없이 카메라 제어를 유지한다고 보고한다. [참고 28] 양자화도 가중치를 흔드는 것이라 같은 성질을 기대하지만 추정이다. 그래서 학습은 BF16에서 하고, 평가는 제품이 쓰는 양자화본과 BF16 둘 다에서 한다. 두 `cam_trans_m`의 차이가 양자화 오차다. 차이가 크면 양자화본을 통과시키며 컨트롤러만 짧게 더 학습한다. 비용 참고로 Uni3C 컨트롤러(0.95B)는 Wan2.1-14B 위에서 H100 64장으로 약 40시간 학습했다(논문 요약 기준). DAR는 카메라 제어가 이미 학습된 모델 위라서 H100 2장으로 약 36시간이었다. H3에는 카메라 사전 학습이 없다.
 
 H3를 쓰면 바뀌는 것:
 
 - **카메라 입력이 없다.** 위 경로 1–4로 넣는다. `1-ref`는 경로 1, `2-depth`는 학습한 어댑터로 넣는 depth 영상, `3-dar`는 경로 4다.
 - **공식 학습 코드가 없다.** 공식 저장소는 추론만 제공한다. LoRA는 ostris/ai-toolkit이 H3와 H3 Ref2V를 지원한다. 360° Orbit LoRA는 이 도구로 A100 80GB 한 장에서 rank 16, 3000스텝, 약 10시간에 학습됐다. 새 입력 어댑터는 이 도구 밖이라 직접 짠다. AnyGameRenderer는 Ref2VA에 LoRA(rank 128)를 H200 16장으로 약 48시간 학습했다. [참고 21, 25]
 - **어댑터 구조는 옮길 수 있다.** H3 VAE는 공간 16배, 시간 4배 축소에 patch 1×2×2다. 토큰 격자가 Wan2.2-5B와 같은 공간 32배, 시간 4배 축소라 DAR 어댑터의 다운샘플 구조를 그대로 쓴다.
-- **BF16 원본은 이 PC에서 돌지 않는다.** 공식 서빙 예시는 GPU 4장이다. 트랜스포머 33B는 BF16 가중치만 약 66GB이고, 텍스트 인코더 Qwen3-VL-32B가 따로 있다(계산값). 실험은 서버 등급 BF16으로 해서 양자화 오차를 실험 결과에 섞지 않는다.
+- **BF16 원본은 이 PC에서 돌지 않는다.** 공식 서빙 예시는 GPU 4장이다. 트랜스포머 33B는 BF16 가중치만 약 66GB이고, 텍스트 인코더 Qwen3-VL-32B가 따로 있다(계산값). 어댑터 학습은 빌린 GPU에서 한다. 제품은 양자화본으로 돌므로 평가도 양자화본으로 하고 BF16은 대조로 둔다.
 - **출력 규격이 고정이다.** 24 fps, 짧은 변 768px다. 실험군 4도 같은 규격으로 렌더한다.
 
 라이선스 조건 중 설계에 걸리는 것(커뮤니티 라이선스 기준이며, 별도 허가서의 조건이 우선한다):
@@ -343,7 +356,7 @@ H3를 쓰면 바뀌는 것:
 - 상용 제품은 UI에 "MiniMax H3"를 표시한다(IV.2).
 - 연 매출 2천만 달러를 넘으면 별도 서면 허가가 필요하다(IV.1).
 
-**[설계 제안]** `1-ref`를 먼저 돈다. 학습이 없어 가장 싸다. `2-depth`와 `3-dar`는 같은 학습 데이터, 같은 스텝 수, 같은 LoRA rank로 학습하고 입력 채널만 바꾼다. 3이 2를 이겨도 Plücker와 G-buffer 중 무엇이 이겼는지는 이 실험으로 가르지 못한다. 가르려면 2에 Plücker만 더한 절제를 따로 돈다. 재질 변경이 필요하면 RGBX-Next식 재질 채널을, 가림이나 orbit 뒤 identity가 무너지면 WorldCast식 다시점 참조 메모리를 다음 실험으로 더한다.
+**[설계 제안]** `1-ref`를 먼저 돈다. 학습이 없어 가장 싸다. `2-depth`와 `3-dar`는 같은 학습 데이터, 같은 스텝 수, 같은 어댑터 구조로 학습하고 입력 채널만 바꾼다. 3이 2를 이겨도 Plücker와 G-buffer 중 무엇이 이겼는지는 이 실험으로 가르지 못한다. 가르려면 2에 Plücker만 더한 절제를 따로 돈다. 재질 변경이 필요하면 RGBX-Next식 재질 채널을, 가림이나 orbit 뒤 identity가 무너지면 WorldCast식 다시점 참조 메모리를 다음 실험으로 더한다.
 
 ---
 
@@ -453,7 +466,7 @@ H3를 쓰면 바뀌는 것:
 
 - Canonical representation으로 OpenUSD 계열을 사용할지, 더 가벼운 scene graph와 병행할지.
 - MVP preview를 Blender/Unreal 중 어디에 구현할지.
-- Video backbone을 무엇으로 할지, fine-tuning 가능한 라이선스/환경이 확보되는지. 제품은 로컬과 서버 두 등급으로 백본을 제공하고, Phase 3은 서버 등급 MiniMax H3 Base Ref2VA로 한다(§5.4). 남은 질문은 입력 어댑터 학습 코드, 서버 GPU, 로컬 H3의 사용자 라이선스다.
+- Video backbone을 무엇으로 할지, fine-tuning 가능한 라이선스/환경이 확보되는지. 제품은 로컬 등급(Wan2.2-5B Fun-Control-Camera, H3 양자화본)과 서버 등급(Seedance 2.5, MAGI-2)으로 백본을 제공한다. Phase 3은 H3로 하고 어댑터는 양자화본에서 돌게 만든다(§5.4). 남은 질문은 어댑터 학습 코드와 학습 GPU, 제품이 쓸 양자화 형식, 서버 두 API의 한국 제공 여부와 출력 약관이다.
 - G-buffer만으로 충분한지, direct 3D feature tokens 또는 surface memory가 필수인지.
 - object별 hard-lock 적용 범위와 compositing 방법.
 - 생성 영상의 시간 길이, 레이턴시, 해상도 목표를 어디에 둘지.
@@ -544,6 +557,18 @@ SceneForge의 첫 핵심 데모는 다음을 모두 보여줄 때 성공으로 �
    https://huggingface.co/WarmBloodAban/Minimax_H3_LoRAs  
    https://hackernoon.com/h3-world-a-33b-parameter-model-for-controllable-video-worlds  
    https://github.com/ostris/ai-toolkit
+26. **Seedance 2.5** (ByteDance, API): 참조 영상의 카메라 경로 전달, 참조 입력 한도, 3D 화이트 모델 블록아웃 보도. 출시일은 출처마다 다르다(2026-07 또는 2026-08).  
+   https://runware.ai/docs/models/bytedance-seedance-2-5/guides/motion-control  
+   https://www.cined.com/bytedance-seedance-2-5-api-goes-live-30-second-single-shot-clips-50-reference-inputs-and-3d-camera-blockouts/
+27. **MAGI-2** (Sand AI, 2026-11-24): 480B MoE, Higgsfield API. 가중치는 공개 약속만 있다. 공개 가중치는 MAGI-2-preview(114B, Apache 2.0)다.  
+   https://higgsfield.ai/announcing-magi-2  
+   https://chinaaidispatch.substack.com/p/sandais-video-model-leads-by-four  
+   https://huggingface.co/sand-ai/MAGI-2-preview
+28. **Uni3C** (Alibaba DAMO, arXiv 2504.14899): 점구름 렌더와 Plücker를 받는 PCDController(0.95B), 얼린 Wan2.1-I2V-14B, 입력 절제(Table 1). 코드 Apache 2.0. Wan2.2-TI2V-5B의 차원은 공식 config 기준.  
+   https://arxiv.org/abs/2504.14899  
+   https://github.com/alibaba-damo-academy/Uni3C  
+   https://docs.comfy.org/built-in-nodes/WanUni3CControlnetApply  
+   https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B/blob/main/config.json
 
 ---
 
@@ -562,6 +587,7 @@ SceneForge의 첫 핵심 데모는 다음을 모두 보여줄 때 성공으로 �
 | 2026-12-01 | **방향 확정** | Phase 3 실험군을 `1-ref`, `2-depth`, `3-dar`, `4-code`로 바꾼다. 이전 C와 D는 Phase 3에서 뺀다. | §5.1. H2는 Phase 3에서 검정하지 않는다. |
 | 2026-12-01 | **방향 확정** | 실험군 1–3의 백본은 MiniMax H3 Base Ref2VA다. 위 11-24 행의 H3 제외를 대체한다. | 한국 사용 별도 라이선스 허가를 받았다. §5.4 |
 | 2026-12-01 | **방향 확정** | 백본을 로컬 등급(Wan2.2-TI2V-5B, LTX-2.5, H3 양자화본)과 서버 등급(H3 BF16)으로 나눠 제공한다. 실험은 서버 등급 H3로 한다. | §5.4. 로컬 H3는 사용자 지역의 라이선스를 확인해야 한다. |
+| 2026-12-01 | **방향 확정** | 백본 등급을 다시 정한다. 로컬은 Wan2.2-5B Fun-Control-Camera와 H3 양자화본, 서버는 Seedance 2.5와 MAGI-2다. LTX-2.5와 서버 H3는 뺀다. 카메라 어댑터는 H3 양자화본에서 돌게 만든다. 위 행을 대체한다. | 로컬 양자화본까지 라이선스 허가를 받았다. 서버 두 모델은 API뿐이라 카메라가 `reference`에서 멈춘다. §5.4 |
 
 ---
 
