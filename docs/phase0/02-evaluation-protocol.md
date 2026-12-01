@@ -199,8 +199,8 @@ D의 부분 재생성은 `M`과 무효화 범위의 교집합이다. 기존 `Dir
 
 - 조건 수출을 H3 규격으로 바꾼다. `apps/editor/src/domain/render/conditionPasses.ts`의 `CONDITION_FPS = 16`, `CONDITION_MAX_FRAMES = 81`, 해상도 목록은 Wan 기준이다. 24 fps, 8초 이상의 프레임 수, 1344×768이 필요하다. `conditionFrameSchedule`은 샷 프레임으로 반올림하므로 24 fps에서는 같은 프레임이 반복된다. 시각 보간으로 바꾼다.
 - `4-code`의 실사 렌더 경로를 만든다. 지금 번들의 rgb 채널은 뷰포트 렌더이고 실사 렌더가 아니다.
-- H3 Ref2VA의 어댑터와 LoRA 학습 코드를 마련한다. 공식 저장소는 추론만 제공한다.
-- 실험군 1–3을 돌릴 GPU를 마련한다. 공식 서빙 예시는 GPU 4장이고, 이 PC(RTX 5080 16GB)에서는 돌지 않는다.
+- H3 Ref2VA의 입력 어댑터 학습 코드를 짠다. 공식 저장소는 추론만 제공한다. LoRA 학습은 ostris/ai-toolkit이 H3 Ref2V를 지원한다.
+- 실험군 1–3을 돌릴 서버 GPU를 마련한다. 실험은 BF16 원본으로 한다. 공식 서빙 예시는 GPU 4장이고, BF16 원본은 이 PC(RTX 5080 16GB)에서 돌지 않는다.
 
 Plücker 광선은 새 채널로 수출하지 않아도 된다. 번들 `manifest.json`의 `cameras[]`에 프레임별 `K`와 `c2w`가 있으므로 학습 시점에 계산한다.
 
