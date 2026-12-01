@@ -106,12 +106,10 @@ export {
   CAMERA_RIG_PRESETS,
   buildRigPreset,
   cameraRigNodeIdForClip,
-  normalizeLegacyRig,
   type CameraRigParams,
   type CameraRigPreset,
 } from "./cameraRig";
 export {
-  defaultLensParams,
   lensNodeIdForClip,
   lensParamsFromNode,
   verticalFovFromLens,

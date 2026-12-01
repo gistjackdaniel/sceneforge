@@ -14,11 +14,6 @@ export interface LensParams {
   sensorPreset?: SensorPreset;
 }
 
-export const defaultLensParams = (): LensParams => ({
-  focalLengthMm: 35,
-  sensorPreset: "full-frame",
-});
-
 export const lensNodeIdForClip = (clipId: string): string => `node-${clipId}-lens`;
 
 export const isLensParams = (value: unknown): value is LensParams => {

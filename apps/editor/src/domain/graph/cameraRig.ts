@@ -44,13 +44,6 @@ export const CAMERA_RIG_PRESETS: Array<{ id: CameraRigPreset; label: string }> =
 
 export const cameraRigNodeIdForClip = (clipId: string): string => `node-${clipId}-camera`;
 
-export const normalizeLegacyRig = (rig: string): CameraRigPreset => {
-  if (rig === "dolly" || rig === "shoulder") {
-    return rig === "dolly" ? "dolly_in" : "handheld";
-  }
-  return CAMERA_RIG_PRESETS.some((item) => item.id === rig) ? (rig as CameraRigPreset) : "static";
-};
-
 const keyframe = (
   frame: number,
   position: [number, number, number],

@@ -1,9 +1,4 @@
 export {
-  attemptConnectNodes,
-  attemptDeleteNode,
-  resolveNodesToRemoveWithClip,
-} from "./graphMutation";
-export {
   loadAndMigrateProject,
   migrateLoadedProject,
   saveProjectAtomically,
