@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addTarFile } from "../../application/services/shotPassArchive";
-import { CONDITION_CHANNELS, CONDITION_ENCODING, CONDITION_FPS, conditionFrameSchedule, conditionSize, instanceColor } from "../../domain/render/conditionPasses";
-import { generateHash, selectedTake, type Shot } from "../../domain/shot";
+import {
+  CONDITION_CHANNELS, CONDITION_ENCODING, CONDITION_SPECS, conditionFrameSchedule, conditionSize, instanceColor, type ConditionSpecId,
+} from "../../domain/render/conditionPasses";
+import { generateHash, resolveCameraTakeFrames, selectedTake, type Shot } from "../../domain/shot";
 import type { OpenConditionCapture } from "./StageViewport";
 
 const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -22,18 +24,19 @@ const png = async (rgb: Uint8Array, width: number, height: number): Promise<Uint
 };
 
 /**
- * Scrubs the shot one model frame at a time and renders the condition channels from the live viewport.
- * `busy` must make the panel evaluate pose keys, so props move with the playhead.
+ * Steps the shot one model frame at a time and renders the condition channels from the live viewport.
+ * `seek` sets a fractional shot-local time the panel evaluates instead of the playhead; `undefined` hands back to the playhead.
+ * `busy` must make the panel evaluate pose keys, so props move with the time.
  */
-export function useConditionExport({ shot, aspect, capture, scrub }: {
+export function useConditionExport({ shot, aspect, capture, seek }: {
   shot: Shot | undefined;
   aspect: number;
   capture: { current: OpenConditionCapture | null };
-  /** Moves the playhead to a shot-local frame. */
-  scrub: (frame: number) => void;
+  seek: (time: number | undefined) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [specId, setSpecId] = useState<ConditionSpecId>("wan2.2-fun-5b-camera");
   const cancelled = useRef(false);
   useEffect(() => {
     cancelled.current = false;
@@ -42,39 +45,50 @@ export function useConditionExport({ shot, aspect, capture, scrub }: {
 
   const run = useCallback(async () => {
     const open = capture.current;
-    if (!shot || !open || !selectedTake(shot)) return;
+    const take = shot && selectedTake(shot);
+    if (!shot || !take || !open) return;
+    const spec = CONDITION_SPECS[specId];
+    const size = conditionSize(spec, aspect);
+    let times: number[];
+    try {
+      times = conditionFrameSchedule(spec, shot.time);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "This shot doesn't fit the video model.");
+      return;
+    }
+    const cameraTruth = resolveCameraTakeFrames(take, shot, { frames: times, imageSize: [size.width, size.height] });
     setBusy(true);
-    const size = conditionSize(aspect);
-    const schedule = conditionFrameSchedule(shot.time);
     const session = open(size);
     try {
       const parts: BlobPart[] = [];
       const cameras = [];
-      for (const [index, frame] of schedule.entries()) {
-        setNotice(`Rendering condition frame ${index + 1} of ${schedule.length}…`);
-        scrub(frame);
-        let rendered = session.frame(frame);
+      for (const [index, time] of times.entries()) {
+        setNotice(`Rendering condition frame ${index + 1} of ${times.length}…`);
+        seek(time);
+        const { fx, fy, cx, cy } = cameraTruth[index].intrinsics;
+        let rendered = session.frame(time, { fx, fy, cx, cy });
         for (let attempt = 0; !rendered && attempt < 120; attempt += 1) {
           await nextPaint();
           if (cancelled.current) return;
-          rendered = session.frame(frame);
+          rendered = session.frame(time, { fx, fy, cx, cy });
         }
-        if (!rendered) throw new Error(`The viewport did not reach frame ${frame}.`);
-        cameras.push({ frame, ...rendered.camera });
+        if (!rendered) throw new Error(`The viewport did not reach shot frame ${time.toFixed(2)}.`);
+        cameras.push({ index, shotFrame: time, seconds: time / shot.time.fps, ...rendered.camera });
         for (const channel of CONDITION_CHANNELS) {
           addTarFile(parts, `${channel}/${String(index).padStart(4, "0")}.png`, [await png(rendered.channels[channel], size.width, size.height)]);
         }
       }
       const json = (name: string, value: unknown) => addTarFile(parts, name, [new TextEncoder().encode(JSON.stringify(value))]);
       json("manifest.json", {
-        formatVersion: 1,
+        formatVersion: 2,
         geometry: "stage-meshes",
+        spec: specId,
         shotId: shot.id,
         generateHash: generateHash(shot),
         ...size,
-        fps: CONDITION_FPS,
+        fps: spec.fps,
         shotFps: shot.time.fps,
-        shotFrames: schedule,
+        shotDurationFrames: shot.time.durationFrames,
         channels: CONDITION_ENCODING,
         bounds: session.bounds,
         instances: session.instances.map((instance, index) => ({ ...instance, index: index + 1, color: instanceColor(index + 1) })),
@@ -86,17 +100,18 @@ export function useConditionExport({ shot, aspect, capture, scrub }: {
       const url = URL.createObjectURL(new Blob(parts, { type: "application/x-tar" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${shot.id}-conditions.tar`;
+      link.download = `${shot.id}-${specId}-conditions.tar`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setNotice(`Condition bundle downloaded · ${schedule.length} frames at ${size.width}×${size.height}.`);
+      setNotice(`Condition bundle downloaded · ${spec.label} · ${times.length} frames at ${size.width}×${size.height}, ${spec.fps} fps.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Couldn't export the condition bundle.");
     } finally {
       session.dispose();
+      seek(undefined);
       setBusy(false);
     }
-  }, [shot, aspect, capture, scrub]);
+  }, [shot, aspect, capture, seek, specId]);
 
-  return { busy, notice, run };
+  return { busy, notice, run, specId, setSpecId };
 }

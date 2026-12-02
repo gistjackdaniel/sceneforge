@@ -37,8 +37,11 @@ import { ConditionPassRenderer, type ConditionBounds, type ConditionFrame, type 
 export type ConditionCaptureSession = {
   instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role">>;
   bounds: ConditionBounds;
-  /** Renders the shot camera's view. Undefined until the viewport shows `frame`. */
-  frame(frame: number): ConditionFrame | undefined;
+  /**
+   * Renders the shot camera's view through `intrinsics`, pixels at the session size.
+   * Undefined until the viewport shows shot-local `time`.
+   */
+  frame(time: number, intrinsics: { fx: number; fy: number; cx: number; cy: number }): ConditionFrame | undefined;
   dispose(): void;
 };
 export type OpenConditionCapture = (size: { width: number; height: number }) => ConditionCaptureSession;
@@ -856,11 +859,16 @@ export const StageViewport = ({
       return {
         instances: instances.map(({ persistentId, role }) => ({ persistentId, role })),
         bounds,
-        frame: (frame) => {
-          if (lastPlayheadRef.current !== frame) return undefined;
+        frame: (time, intrinsics) => {
+          if (lastPlayheadRef.current !== time) return undefined;
           for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), null);
           const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])];
-          return passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+          updateCameraProjection(helperCam, { width, height, ...intrinsics });
+          try {
+            return passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+          } finally {
+            updateCameraProjection(helperCam, shotProjectionRef.current);
+          }
         },
         dispose: () => passes.dispose(),
       };

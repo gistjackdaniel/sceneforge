@@ -7,6 +7,7 @@ import { SceneAssets } from "./SceneAssets";
 import { PhoneCameraControls } from "./PhoneCameraControls";
 import { RenderPassExport } from "./RenderPassExport";
 import { useConditionExport } from "./ConditionExport";
+import { CONDITION_SPECS, type ConditionSpecId } from "../../domain/render/conditionPasses";
 import type { OpenConditionCapture } from "./StageViewport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
@@ -122,21 +123,22 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   shotRef.current = shot;
   const duration = shot?.time.durationFrames ?? 1;
   const start = clip ? clipStartFrame(clip) : 0;
-  const frame = shot
+  // A condition export renders between shot frames; the playhead stays on whole frames.
+  const [conditionTime, setConditionTime] = useState<number>();
+  const frame = conditionTime ?? (shot
     ? shotLocalFrame({
         playhead: sequence?.playhead ?? start,
         clipStartFrame: start,
         durationFrames: shot.time.durationFrames,
       })
-    : 0;
+    : 0);
   const fps = shot ? readShotTimeFps(shot) : undefined;
   playbackRef.current = { duration, start, fps: fps ?? 0, clipId: clip?.id ?? "", firstFrame: recording ? 0 : frame };
   const take = shot ? selectedTake(shot) : undefined;
   const aspect = outputAspectRatio(ui.outputAspect);
   const sceneShotCamera = Boolean(!recording && !previewOnly && sceneCameraView && take);
   const conditionCapture = useRef<OpenConditionCapture | null>(null);
-  const scrubShot = useCallback((value: number) => dispatch({ type: "scrub-playhead", playhead: start + value }), [dispatch, start]);
-  const conditions = useConditionExport({ shot, aspect, capture: conditionCapture, scrub: scrubShot });
+  const conditions = useConditionExport({ shot, aspect, capture: conditionCapture, seek: setConditionTime });
   const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   const motion = useShotMotion(shot);
@@ -788,8 +790,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "settings" && <>
           <label>Output ratio<select value={ui.outputAspect} onChange={(event) => dispatch({ type: "set-output-aspect", aspect: event.target.value as OutputAspectPreset })}>{OUTPUT_ASPECT_PRESETS.map((aspect) => <option key={aspect.id} value={aspect.id}>{aspect.label}</option>)}</select></label>
           {shot && <RenderPassExport key={shot.id} shot={shot} aspect={aspect} disabled={!canEdit || takeRecording} />}
+          <label>Video model<select aria-label="Condition video model" value={conditions.specId} disabled={conditions.busy} onChange={(event) => conditions.setSpecId(event.target.value as ConditionSpecId)}>
+            {Object.entries(CONDITION_SPECS).map(([id, spec]) => <option key={id} value={id}>{spec.label}</option>)}
+          </select></label>
           <button disabled={!take || conditions.busy || playing || takeRecording} onClick={() => void conditions.run()}>Export video conditions</button>
-          <p className="scene-note">Stage meshes from the shot camera · RGB, depth, normals, world position, instance, and surface tracking at the video model's size.</p>
+          <p className="scene-note">Stage meshes from the shot camera at {CONDITION_SPECS[conditions.specId].fps} fps · RGB, depth, normals, world position, instance, and surface tracking at the model's size.</p>
           {conditions.notice && <p role="status" className="scene-note">{conditions.notice}</p>}
           <div className="scene-pipeline"><span>Editable world</span><span>Camera + object tracks</span><span>3D encoder → video model</span></div>
           <p className="scene-note">키프레임은 이미지가 아닌 3D 포즈입니다. 프리뷰 픽셀은 생성 입력에 포함되지 않습니다.</p>

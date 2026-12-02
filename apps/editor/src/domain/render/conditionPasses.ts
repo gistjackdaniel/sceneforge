@@ -16,27 +16,63 @@ export const CONDITION_ENCODING = {
   tracking: "Rest-pose position inside the mesh's rest bounding box. Follows the surface through skinning. Miss is black.",
 } as const satisfies Record<ConditionChannel, string>;
 
-export const CONDITION_FPS = 16;
-export const CONDITION_MAX_FRAMES = 81;
+/** The input format one video backbone was trained on. */
+export type ConditionSpec = {
+  label: string;
+  fps: number;
+  /** Legal frame counts are `frameStep * k + frameOffset`, set by the video VAE's temporal packing. */
+  frameStep: number;
+  frameOffset: number;
+  minFrames: number;
+  maxFrames: number;
+  /** Width × height buckets. The export picks the one closest to the output aspect. */
+  sizes: ReadonlyArray<readonly [number, number]>;
+};
 
-const SIZES: ReadonlyArray<readonly [number, number]> = [[832, 480], [480, 832], [624, 624], [704, 544], [544, 704]];
+export const CONDITION_SPECS = {
+  "wan2.2-fun-5b-camera": {
+    label: "Wan2.2 Fun 5B Control-Camera",
+    fps: 24, frameStep: 4, frameOffset: 1, minFrames: 1, maxFrames: 121,
+    sizes: [[1280, 704], [704, 1280]],
+  },
+  // ComfyUI's MiniMax H3 nodes snap lengths to 17k + 5. The model card allows 4–15 s.
+  "h3-ref2va": {
+    label: "MiniMax H3 Ref2VA",
+    fps: 24, frameStep: 17, frameOffset: 5, minFrames: 107, maxFrames: 362,
+    sizes: [[1344, 768], [768, 1344]],
+  },
+  "wan2.1-vace-1.3b": {
+    label: "Wan2.1 VACE 1.3B",
+    fps: 16, frameStep: 4, frameOffset: 1, minFrames: 1, maxFrames: 81,
+    sizes: [[832, 480], [480, 832], [624, 624], [704, 544], [544, 704]],
+  },
+} as const satisfies Record<string, ConditionSpec>;
 
-/** The 480p-class bucket closest to the output aspect. */
-export const conditionSize = (aspect: number): { width: number; height: number } => {
-  const [width, height] = SIZES.reduce((best, size) =>
+export type ConditionSpecId = keyof typeof CONDITION_SPECS;
+
+/** The spec's bucket closest to the output aspect. */
+export const conditionSize = (spec: ConditionSpec, aspect: number): { width: number; height: number } => {
+  const [width, height] = spec.sizes.reduce((best, size) =>
     Math.abs(Math.log(size[0] / size[1] / aspect)) < Math.abs(Math.log(best[0] / best[1] / aspect)) ? size : best);
   return { width, height };
 };
 
 /**
- * Shot frames to render, one per model frame at 16 fps.
- * The count is `4k + 1` (the video VAE's temporal stride) and at most 81.
+ * Shot-local times to render, one per model frame: `n * shotFps / spec.fps` shot frames.
+ * Times stay fractional, so no shot frame repeats when the model runs faster than the shot.
+ * Every time stays inside the shot, before `durationFrames`. Past the last frame the camera and clips hold.
+ * Throws `RangeError` when the shot is shorter than the spec's minimum.
  */
-export const conditionFrameSchedule = (time: { fps: number; durationFrames: number }): number[] => {
-  const available = Math.floor(((time.durationFrames - 1) / time.fps) * CONDITION_FPS) + 1;
-  const capped = Math.max(1, Math.min(CONDITION_MAX_FRAMES, available));
-  const count = capped - ((capped - 1) % 4);
-  return Array.from({ length: count }, (_, index) => Math.min(time.durationFrames - 1, Math.round((index * time.fps) / CONDITION_FPS)));
+export const conditionFrameSchedule = (spec: ConditionSpec, time: { fps: number; durationFrames: number }): number[] => {
+  const step = time.fps / spec.fps;
+  const available = Math.ceil(time.durationFrames / step - 1e-9);
+  const capped = Math.min(spec.maxFrames, available);
+  const count = Math.max(0, capped - (((capped - spec.frameOffset) % spec.frameStep) + spec.frameStep) % spec.frameStep);
+  if (count < spec.minFrames) {
+    const seconds = (time.durationFrames / time.fps).toFixed(2);
+    throw new RangeError(`${spec.label} needs at least ${spec.minFrames} frames at ${spec.fps} fps. This ${seconds} s shot gives ${count}.`);
+  }
+  return Array.from({ length: count }, (_, index) => index * step);
 };
 
 /** Distinct, never-black color for a 1-based instance index. */
