@@ -60,7 +60,6 @@ import { runGenerativeRefinementStub } from "../core/render/refinementStub";
 import type { WorldAsset, WorldMode } from "../core/world/types";
 import { assetFromWorld } from "../domain/assets";
 import { projectWithShots } from "../domain/project/migrateToShot";
-import { PHASE1_SHOT_ID } from "../domain/sceneAuthoring/phase1Demo";
 import { applyCommand } from "../application/commands/apply";
 import type { ShotCommand } from "../domain/shot";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
@@ -251,7 +250,7 @@ type EditorAction =
   | { type: "key-object"; clipId: string; elementId: string; pose: ObjectPose; frame: number }
   | { type: "delete-object-key"; clipId: string; elementId: string; frame: number }
   | { type: "add-empty-clip" }
-  | { type: "open-phase1-demo" }
+  | { type: "open-demo-shot"; shotId: string }
   | { type: "select-stage-shot"; clipId: string }
   | { type: "delete-clip"; clipId: string }
   | { type: "delete-node"; nodeId: string }
@@ -927,12 +926,12 @@ const reducer = (state: EditorState, action: EditorAction): EditorState => {
         parameters: updated, timestamp: now(), downstreamNodeIds: [`node-${clip.id}-render`] });
       return runDomainCommand(state, { type: "CREATE_NODE", node, clipGraphId: clip.clipGraphId }, `Object track created at ${action.frame}f.`);
     }
-    case "open-phase1-demo":
+    case "open-demo-shot":
     case "add-empty-clip": {
-      const demo = action.type === "open-phase1-demo";
-      const clipId = demo ? PHASE1_SHOT_ID : makeId("clip");
+      const demo = action.type === "open-demo-shot";
+      const clipId = demo ? action.shotId : makeId("clip");
       if (demo && project.clips[clipId]) return reducer(state, { type: "select-stage-shot", clipId });
-      const installed = demo ? applyCommand(project, { type: "INSTALL_PHASE1_DEMO" }, { timestamp: now() }) : undefined;
+      const installed = demo ? applyCommand(project, { type: "INSTALL_DEMO_SHOT", shotId: clipId }, { timestamp: now() }) : undefined;
       if (installed && !installed.result.ok) return { ...state, ui: appendWorkflowLog(state.ui, "검증 샷을 열 수 없습니다.") };
       const base = installed?.project ?? project;
       const demoShot = demo ? base.shots?.[clipId] : undefined;

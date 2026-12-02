@@ -43,6 +43,7 @@ import { subjectDraftFromObject } from "./subjectDraft";
 import { SceneShotControls, useShotMotion } from "../../presentation/scene/SceneShotControls";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
+import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
@@ -632,11 +633,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         <select aria-label="샷 선택" value={clip?.id ?? ""} onChange={(event) => {
           const clipId = event.target.value;
           if (takeRecording) finishTakeRecording("stop");
-          dispatch(clipId === PHASE1_SHOT_ID ? { type: "open-phase1-demo" } : { type: "select-stage-shot", clipId });
+          dispatch(isDemoShotId(clipId) ? { type: "open-demo-shot", shotId: clipId } : { type: "select-stage-shot", clipId });
         }}>
           {!clip && <option value="" disabled>No shot selected</option>}
-          {sequence?.clipIds.filter((id) => id !== PHASE1_SHOT_ID && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
-          <option value={PHASE1_SHOT_ID}>Phase 1 검증 샷</option>
+          {sequence?.clipIds.filter((id) => !isDemoShotId(id) && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
+          {Object.entries(DEMO_SHOTS).map(([id, demoShot]) => <option key={id} value={id}>{demoShot.label}</option>)}
         </select>
         {previewOnly && <span>Preview only</span>}
       </div>
