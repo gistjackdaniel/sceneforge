@@ -396,6 +396,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       });
     }
   };
+  const deleteSubject = (object: SceneObject) => {
+    if (!shot || !canEdit || object.locked || playing || takeRecording) return;
+    send({ type: "REMOVE_SUBJECT", shotId: shot.id, subjectId: subjectId(object.id) });
+    if (selectedId === object.id) select("camera");
+    setNotice(`${object.name} deleted · Undo restores it`);
+  };
   const commitPose = (object: SceneObject, pose: ObjectPose) => {
     if (!shot || !canEdit || object.locked) return;
     if (recording) setDraft({ id: object.id, pose });
@@ -589,6 +595,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         deletePose();
         return;
       }
+      if (deleting && !recording && selected) {
+        event.preventDefault();
+        deleteSubject(selected);
+        return;
+      }
       if (key === "escape") {
         if (takeRecording) {
           event.preventDefault();
@@ -741,6 +752,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
             <button onClick={() => select(object.id)}><SceneIcon name={object.kind === "light" ? "light" : "layers"} /><span>{object.name}</span></button>
             <button aria-label={`${object.visible ? "Hide" : "Show"} ${object.name}`} disabled={!canEdit || object.locked} aria-pressed={object.visible} onClick={() => patchObject(object, { visible: !object.visible })}><SceneIcon name="eye" /></button>
             <button aria-label={`${object.locked ? "Unlock" : "Lock"} ${object.name}`} disabled={!canEdit} aria-pressed={object.locked} onClick={() => patchObject(object, { locked: !object.locked })}><SceneIcon name="lock" /></button>
+            <button aria-label={`Delete ${object.name}`} title={object.locked ? "Unlock to delete" : "Delete · Del"} disabled={!canEdit || object.locked || playing || takeRecording} onClick={() => deleteSubject(object)}><SceneIcon name="trash" /></button>
           </div>)}
           {selected && <><div className="scene-section-label">{selected.name} · {selected.representation === "marker" ? "placement marker" : "3D object"}</div>
             <button onClick={() => setFocusSignal((value) => value + 1)}>Focus selection <kbd>F</kbd></button>

@@ -75,6 +75,7 @@
 .scene-layer > button { padding: 4px; flex-shrink: 0; }
 .scene-layer > button:not(:first-child) { opacity: 0.45; }
 .scene-layer:hover > button, .scene-layer > button[aria-pressed="true"] { opacity: 1; }
+.scene-workspace .scene-layer > button:disabled { opacity: 0.2; }
 .scene-layer span { flex: 1; text-align: left; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .scene-layer small { color: var(--scene-muted); font-size: 9px; }
 .scene-drawer fieldset { border: 0; margin: 14px 0; padding: 0; min-width: 0; }

@@ -437,7 +437,8 @@ export type ShotCommand =
   | { type: "SET_TEXT_POSE"; shotId: ShotId; subjectId: SubjectId; prompt: string }
   | { type: "KEY_SUBJECT_POSE"; shotId: ShotId; subjectId: SubjectId; key: ObjectPoseKey }
   | { type: "DELETE_SUBJECT_POSE_KEY"; shotId: ShotId; subjectId: SubjectId; frame: number }
-  | { type: "REPLACE_SUBJECT"; shotId: ShotId; subject: Subject }
+  /** `index` places a subject that is not in the shot. The undo of a removal passes the old position. */
+  | { type: "REPLACE_SUBJECT"; shotId: ShotId; subject: Subject; index?: number }
   | { type: "REPLACE_CAMERA"; shotId: ShotId; camera: ShotCamera }
   | { type: "REPLACE_SHOT"; shotId: ShotId; shot: Shot }
   | { type: "DROP_RENDER"; shotId: ShotId; renderId: string }

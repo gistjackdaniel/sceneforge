@@ -256,19 +256,22 @@ export const applyShotCommand = (
       );
     }
     case "REMOVE_SUBJECT": {
-      const subject = subjectAt(command.subjectId);
-      if (!subject) return fail("Subject not found.");
+      const index = shot.subjects.findIndex((item) => item.id === command.subjectId);
+      if (index < 0) return fail("Subject not found.");
+      const subject = shot.subjects[index];
       return finish(
         { ...shot, subjects: shot.subjects.filter((item) => item.id !== subject.id) },
-        { type: "REPLACE_SUBJECT", shotId: shot.id, subject },
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject, index },
         true,
       );
     }
     case "REPLACE_SUBJECT": {
       const previous = subjectAt(command.subject.id);
       if (!previous) {
+        const subjects = [...shot.subjects];
+        subjects.splice(command.index ?? subjects.length, 0, command.subject);
         return finish(
-          { ...shot, subjects: [...shot.subjects, command.subject] },
+          { ...shot, subjects },
           { type: "REMOVE_SUBJECT", shotId: shot.id, subjectId: command.subject.id },
           true,
         );
