@@ -58,9 +58,12 @@ if (mode === "feature") {
   mkdirSync(evidence, { recursive: true });
   const { chromium } = createRequire(import.meta.url)(playwrightModule);
   const journey = (await import(pathToFileURL(resolve(target)).href)).default;
+  // VERIFY_EDITOR_GPU=1 draws WebGL on the local GPU through D3D11. Default is SwiftShader, which runs anywhere.
+  const gpu = process.env.VERIFY_EDITOR_GPU === "1";
   const browser = await chromium.launch({
     executablePath: chrome, headless: true,
-    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
+    args: [...(gpu ? ["--use-angle=d3d11", "--ignore-gpu-blocklist"] : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]),
+      "--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
   });
   const page = await browser.newPage({ viewport: { width: 1496, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
   const errors = [];
@@ -84,7 +87,7 @@ if (mode === "feature") {
   } finally {
     await browser.close();
   }
-  const summary = { feature, journey: resolve(target), origin, passed: !failure, error: failure?.message, pageErrors: errors, evidence };
+  const summary = { feature, journey: resolve(target), origin, webgl: gpu ? "d3d11" : "swiftshader", passed: !failure, error: failure?.message, pageErrors: errors, evidence };
   writeFileSync(join(evidence, "run.json"), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary, null, 2));
   if (failure) process.exitCode = 1;

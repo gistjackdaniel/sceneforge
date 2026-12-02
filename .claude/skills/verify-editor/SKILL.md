@@ -76,7 +76,7 @@ export default async ({ page, stage, origin, evidence, assert, shot, capture }) 
 node .claude/skills/verify-editor/scripts/drive.mjs journey <journey.mjs 경로> --feature <id>
 ```
 
-실행기는 SwiftShader 플래그로 Chrome을 띄운다. 실패하면 `failure.png`를 남기고, 페이지 예외(`pageerror`)가 하나라도 있으면 실패로 본다.
+실행기는 SwiftShader 플래그로 Chrome을 띄운다. `VERIFY_EDITOR_GPU=1`을 주면 D3D11로 로컬 GPU에서 WebGL을 그린다. 조건 번들 수출처럼 렌더가 많은 여정은 GPU로 몬다. `run.json`의 `webgl`에 어느 쪽으로 몰았는지 남는다. 실패하면 `failure.png`를 남기고, 페이지 예외(`pageerror`)가 하나라도 있으면 실패로 본다.
 
 안정 핸들(접근성 이름은 UI 문자열 그대로, 한국어 포함):
 
@@ -125,6 +125,7 @@ node .claude/skills/verify-editor/scripts/serve.mjs stop
 
 - `apps/editor/server/*.ts`와 `vite.config.ts`는 Vite 설정 의존성이다. 이 파일들을 저장하면 공유 4173 서버뿐 아니라 검증 서버도 재시작되고, 진행 중인 여정의 페이지가 리로드된다. 다른 세션이 이 파일들을 고치는 중이면 별도 git worktree에서 `npm ci --prefix apps/editor` 후 이 스킬을 실행한다.
 - 서버 재시작은 진행 중인 휴대폰 페어링(`pairs` 메모리)을 모두 잃는다. 페어링 여정 도중 서버 파일을 저장하지 않는다.
+- 여정이 도는 동안 `apps/editor/src`의 모듈을 저장하면 HMR이 실패하고 페이지가 통째로 리로드된다(`useEditorStore` export 때문에 Fast Refresh가 안 된다). 진행 중인 수출이나 다운로드 대기는 끝나지 않는다. 여정을 돌리는 동안에는 `src`를 고치지 않는다.
 - 사진 액터와 Kimodo 작업의 `busy` 잠금은 서버 프로세스마다 따로 있다. 4173과 4180이 같은 GPU와 WSL에서 Pixal3D를 동시에 돌릴 수 있으므로, 사용자가 4173에서 생성 중이면 기다린다.
 - SwiftShader 소프트웨어 WebGL은 초당 몇 프레임만 그린다. 카메라 감쇠나 애니메이션은 고정 대기 대신 화면 변화가 멈출 때까지 기다린다(`verify-photo-actor.mjs`의 `settle` 참고).
 - 뷰포트 위의 "리깅되지 않은 본 …" 경고는 캔버스가 아닌 DOM 텍스트다. 렌더 결과만 비교할 때는 `.viewport-rig-warnings`를 숨기고 찍는다.
