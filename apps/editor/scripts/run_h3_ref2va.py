@@ -6,6 +6,9 @@ the turbo LoRA: UNETLoader, CLIPLoader (minimax), MiniMaxH3ReferenceToVideo, res
 scheduler, BasicGuider (the checkpoints are CFG-distilled). Each seed writes `<shot>-h3-<channel>-s<seed>.mp4`
 and a run record. A clip whose video and record exist is skipped.
 
+`--pdd` samples with the 8-step PDD distillation instead. It needs the ComfyUI-MiniMax-H3-PDD-Acc node pack and
+writes `<shot>-h3-<channel>-pdd<steps>-s<seed>.mp4`. See h3_setup.md.
+
 The script starts ComfyUI from `--comfy-dir` unless a server already answers at `--server`. Run it with the
 Python that runs ComfyUI (it needs numpy, Pillow and PyAV, which ComfyUI already requires):
 
@@ -37,6 +40,17 @@ MODELS = {
     "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
     "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
 }
+# Model evaluations the PDD heads were trained for. Any other count evaluates them off their grid.
+PDD_STEPS = (8, 6, 4)
+ATTENTION = {"pytorch": [], "ck": ["--use-ck-attention"], "sage": ["--use-sage-attention"]}
+
+
+def model_override(pair: str) -> tuple[str, str]:
+    """One `--models` value, `KEY=FILE`."""
+    key, _, file = pair.partition("=")
+    if key not in MODELS or not file:
+        raise argparse.ArgumentTypeError(f"{pair!r} is not KEY=FILE with KEY one of {', '.join(MODELS)}.")
+    return key, file
 
 
 def reference_frames(bundle: Bundle, channel: str) -> np.ndarray:
@@ -68,29 +82,42 @@ def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:
         container.mux(stream.encode())
 
 
-def graph(reference: str, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str) -> dict:
-    """API-format prompt of the official R2V template, turbo LoRA off."""
-    return {
-        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": MODELS["unet"], "weight_dtype": "default"}},
-        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": MODELS["clip"], "type": "minimax", "device": "default"}},
-        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": MODELS["video_vae"]}},
-        "audio_vae": {"class_type": "VAELoader", "inputs": {"vae_name": MODELS["audio_vae"]}},
+def graph(models: dict, reference: str, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
+          pdd: str | None = None) -> dict:
+    """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe."""
+    gguf = {key: models[key].endswith(".gguf") for key in ("unet", "clip")}
+    nodes = {
+        "unet": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": models["unet"]}} if gguf["unet"]
+        else {"class_type": "UNETLoader", "inputs": {"unet_name": models["unet"], "weight_dtype": "default"}},
+        "clip": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": models["clip"], "type": "minimax"}} if gguf["clip"]
+        else {"class_type": "CLIPLoader", "inputs": {"clip_name": models["clip"], "type": "minimax", "device": "default"}},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": models["video_vae"]}},
+        "audio_vae": {"class_type": "VAELoader", "inputs": {"vae_name": models["audio_vae"]}},
         "load": {"class_type": "LoadVideo", "inputs": {"file": reference}},
         "frames": {"class_type": "GetVideoComponents", "inputs": {"video": ["load", 0]}},
         "r2v": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {
             "clip": ["clip", 0], "vae": ["vae", 0], "audio_vae": ["audio_vae", 0], "prompt": prompt,
             "width": width, "height": height, "length": length, "ref_image_size": "match", "ref_videos.ref_video_0": ["frames", 0]}},
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
-        "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}},
-        "sigmas": {"class_type": "BasicScheduler", "inputs": {"model": ["unet", 0], "scheduler": "simple", "steps": steps, "denoise": 1.0}},
-        "guider": {"class_type": "BasicGuider", "inputs": {"model": ["unet", 0], "conditioning": ["r2v", 0]}},
-        "sample": {"class_type": "SamplerCustomAdvanced", "inputs": {
-            "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0], "latent_image": ["r2v", 1]}},
         "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "decode_audio": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["sample", 0], "vae": ["audio_vae", 0]}},
         "video": {"class_type": "CreateVideo", "inputs": {"images": ["decode", 0], "audio": ["decode_audio", 0], "fps": 24}},
         "save": {"class_type": "SaveVideo", "inputs": {"video": ["video", 0], "filename_prefix": prefix, "format": "mp4"}},
     }
+    if pdd:
+        # The PDD heads are trained with the 12/3 sigma shift, euler steps and the node's own sigmas.
+        nodes["shift"] = {"class_type": "MiniMaxH3SigmaShift", "inputs": {"model": ["unet", 0], "shift_video": 12.0, "shift_audio": 3.0}}
+        nodes["pdd"] = {"class_type": "MiniMaxH3PDDAccApply", "inputs": {
+            "model": ["shift", 0], "pdd_file": pdd, "nfe": str(steps), "lora_strength": 1.0, "head_strength": 1.0, "on_off_grid": "error"}}
+        model, sigmas, sampler = ["pdd", 0], ["pdd", 1], "euler"
+    else:
+        nodes["sigmas"] = {"class_type": "BasicScheduler", "inputs": {"model": ["unet", 0], "scheduler": "simple", "steps": steps, "denoise": 1.0}}
+        model, sigmas, sampler = ["unet", 0], ["sigmas", 0], "res_multistep"
+    nodes["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": sampler}}
+    nodes["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["r2v", 0]}}
+    nodes["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": sigmas, "latent_image": ["r2v", 1]}}
+    return nodes
 
 
 def call(server: str, path: str, body: dict | None = None) -> dict:
@@ -135,12 +162,23 @@ def main() -> None:
     parser.add_argument("--bundle", type=Path, nargs="+", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seeds", default="0,1,2")
-    parser.add_argument("--steps", type=int, default=20)
+    parser.add_argument("--steps", type=int, help="Model evaluations. Default 20, or 8 with --pdd.")
+    parser.add_argument("--pdd", metavar="FILE", help=f"PDD acceleration file in ComfyUI's models/pdd_acc. Samples in {PDD_STEPS} steps.")
+    parser.add_argument("--models", nargs="*", default=[], type=model_override, metavar="KEY=FILE",
+                        help=f"Model files that replace the defaults. Keys: {', '.join(MODELS)}. A .gguf file loads through ComfyUI-GGUF.")
+    parser.add_argument("--attention", choices=list(ATTENTION), default="pytorch", help="Attention backend that ComfyUI starts with. ck is Comfy Kitchen INT8 attention.")
+    parser.add_argument("--reserve-vram", type=float, metavar="GB", help="VRAM that ComfyUI leaves to other programs.")
     parser.add_argument("--channel", choices=["gray", "depth"], default="gray")
     parser.add_argument("--server", default="http://127.0.0.1:8190")
     parser.add_argument("--comfy-dir", type=Path, default=Path(__file__).parents[3] / ".local/comfyui/ComfyUI")
     parser.add_argument("--prompt", default=f"{PROMPT} {REFERENCE}")
     args = parser.parse_args()
+
+    models = MODELS | dict(args.models)
+    steps = args.steps or (PDD_STEPS[0] if args.pdd else 20)
+    if args.pdd and steps not in PDD_STEPS:
+        raise SystemExit(f"--pdd samples in {PDD_STEPS} steps, not {steps}.")
+    recipe = f"{args.channel}-pdd{steps}" if args.pdd else args.channel
 
     shots = []
     for path in args.bundle:
@@ -152,7 +190,7 @@ def main() -> None:
             raise SystemExit(f"H3 takes 17k+5 frames; {path} has {len(manifest['cameras'])}.")
         shots.append((path, bundle, manifest))
     args.out.mkdir(parents=True, exist_ok=True)
-    name = lambda manifest, seed: f"{manifest['shotId']}-h3-{args.channel}-s{seed}"  # noqa: E731
+    name = lambda manifest, seed: f"{manifest['shotId']}-h3-{recipe}-s{seed}"  # noqa: E731
     seeds = [int(seed) for seed in args.seeds.split(",")]
     # Seed-major order: every shot gets seed 0 before any shot gets seed 1, so a stopped run still covers all shots.
     todo = [(seed, shot) for seed in seeds for shot in shots
@@ -162,10 +200,14 @@ def main() -> None:
         return
 
     server = None
-    if not alive(args.server):
+    launch_flags = ATTENTION[args.attention] + (["--reserve-vram", str(args.reserve_vram)] if args.reserve_vram is not None else [])
+    if alive(args.server):
+        if launch_flags:
+            raise SystemExit(f"ComfyUI already runs at {args.server}, so {' '.join(launch_flags)} cannot apply. Stop it, or drop the flags.")
+    else:
         port = args.server.rsplit(":", 1)[1]
         log = open(args.out / "comfyui.log", "a")
-        server = subprocess.Popen([sys.executable, "main.py", "--listen", "127.0.0.1", "--port", port, "--disable-auto-launch"],
+        server = subprocess.Popen([sys.executable, "main.py", "--listen", "127.0.0.1", "--port", port, "--disable-auto-launch", *launch_flags],
                                   cwd=args.comfy_dir, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.time() + 600
         while not alive(args.server):
@@ -180,9 +222,10 @@ def main() -> None:
             if not (args.comfy_dir / "input" / reference).exists():
                 write_mp4(args.comfy_dir / "input" / reference, reference_frames(bundle, args.channel), manifest["fps"])
             prefix = f"camera-baseline/{name(manifest, seed)}"
+            nodes = graph(models, reference, args.prompt, width, height, length, seed, steps, prefix, args.pdd)
             started = time.perf_counter()
             with GpuPeak() as gpu:
-                prompt_id = call(args.server, "/prompt", {"prompt": graph(reference, args.prompt, width, height, length, seed, args.steps, prefix)})["prompt_id"]
+                prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
                 while True:
                     history = call(args.server, f"/history/{prompt_id}").get(prompt_id)
                     if history and history["status"].get("completed") is not None and (history["status"]["completed"] or history["status"]["status_str"] == "error"):
@@ -197,9 +240,12 @@ def main() -> None:
             target = args.out / f"{name(manifest, seed)}.mp4"
             target.write_bytes(produced.read_bytes())
             record = {
-                "backbone": "MiniMax H3 Ref2VA", "models": MODELS, "comfyui_commit": commit, "graph": "video_minimax_h3_r2v template, turbo LoRA off",
-                "reference_channel": args.channel, "reference_video": reference, "seed": seed, "steps": args.steps, "sampler": "res_multistep",
-                "scheduler": "simple", "prompt": args.prompt, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
+                "backbone": "MiniMax H3 Ref2VA", "models": models, "comfyui_commit": commit,
+                "graph": "video_minimax_h3_r2v template, " + ("PDD recipe" if args.pdd else "turbo LoRA off"),
+                "pdd": args.pdd, "attention": args.attention if server else "set by the running server",
+                "reference_channel": args.channel, "reference_video": reference, "seed": seed, "steps": steps,
+                "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
+                "prompt": args.prompt, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
                 "frames": length, "size": [width, height], "fps": manifest["fps"], "seconds": seconds,
                 "peak_gpu_memory_gb_all_processes": gpu.peak_mib / 1024, "video": target.name,
             }
