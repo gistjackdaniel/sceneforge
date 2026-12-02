@@ -22,7 +22,7 @@ function bytes(data: Uint8Array | Float32Array | Uint32Array): Uint8Array<ArrayB
   return result;
 }
 
-function addFile(parts: BlobPart[], name: string, data: Uint8Array<ArrayBuffer>[]) {
+export function addTarFile(parts: BlobPart[], name: string, data: Uint8Array<ArrayBuffer>[]) {
   const size = data.reduce((total, chunk) => total + chunk.byteLength, 0);
   const header = new Uint8Array(BLOCK);
   const write = (offset: number, value: string) => header.set(encoder.encode(value), offset);
@@ -53,7 +53,7 @@ export function createShotPassArchive(shot: Shot, aspect: number): Blob {
   if (!result.ok) throw new Error(result.reason);
   const { frames, trajectory, table, hashes, assetRevision, frameRange, fps, cameraId, rendererVersion } = result.output;
   const parts: BlobPart[] = [];
-  const json = (name: string, value: unknown) => addFile(parts, name, [encoder.encode(JSON.stringify(value))]);
+  const json = (name: string, value: unknown) => addTarFile(parts, name, [encoder.encode(JSON.stringify(value))]);
   json("manifest.json", {
     formatVersion: 1, rendererVersion, geometry: "reference-proxies", spec, fps, frameRange, cameraId, assetRevision,
     byteOrder: "little-endian", layout: "frame-row-column-channel", table, hashes,
@@ -61,8 +61,8 @@ export function createShotPassArchive(shot: Shot, aspect: number): Blob {
   });
   json("scene.json", shot);
   json("camera.json", { trajectory, calibration: take.calibration, mapping: take.mapping, trackingEvents: take.trackingEvents });
-  for (const kind of RENDER_PASS_KINDS) addFile(parts, `${kind}.bin`, frames.map((frame) => bytes(frame[kind].data)));
-  addFile(parts, "surface_tracking.bin", frames.map((frame) => {
+  for (const kind of RENDER_PASS_KINDS) addTarFile(parts, `${kind}.bin`, frames.map((frame) => bytes(frame[kind].data)));
+  addTarFile(parts, "surface_tracking.bin", frames.map((frame) => {
     if (!frame.surfaceTracking) throw new Error("Surface tracking is missing from a reference frame.");
     return bytes(frame.surfaceTracking);
   }));

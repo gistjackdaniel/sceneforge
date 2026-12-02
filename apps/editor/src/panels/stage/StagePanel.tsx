@@ -10,6 +10,9 @@ import { liveCameraPose, markAnchor, markCalibration, mobileCameraTakeCommand } 
 import type { HeldTake, Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { RenderPassExport } from "./RenderPassExport";
 import { TakeAudioPlayer } from "./TakeAudioPlayer";
+import { useConditionExport } from "./ConditionExport";
+import { CONDITION_SPECS, type ConditionSpecId } from "../../domain/render/conditionPasses";
+import type { OpenConditionCapture } from "./StageViewport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
 import { buildRigPreset, CAMERA_RIG_PRESETS, type CameraRigPreset } from "../../domain/graph/cameraRig";
@@ -47,6 +50,7 @@ import { subjectDraftFromObject } from "./subjectDraft";
 import { SceneShotControls, useShotMotion } from "../../presentation/scene/SceneShotControls";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
+import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
@@ -127,19 +131,23 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   shotRef.current = shot;
   const duration = shot?.time.durationFrames ?? 1;
   const start = clip ? clipStartFrame(clip) : 0;
-  const frame = shot
+  // A condition export renders between shot frames; the playhead stays on whole frames.
+  const [conditionTime, setConditionTime] = useState<number>();
+  const frame = conditionTime ?? (shot
     ? shotLocalFrame({
         playhead: sequence?.playhead ?? start,
         clipStartFrame: start,
         durationFrames: shot.time.durationFrames,
       })
-    : 0;
+    : 0);
   const fps = shot ? readShotTimeFps(shot) : undefined;
   playbackRef.current = { duration, start, fps: fps ?? 0, clipId: clip?.id ?? "", firstFrame: recording ? 0 : frame };
   const take = shot ? selectedTake(shot) : undefined;
   const aspect = outputAspectRatio(ui.outputAspect);
   const sceneShotCamera = Boolean(!recording && !previewOnly && sceneCameraView && take);
-  const evaluatePoseKeys = recording || sceneShotCamera || playing;
+  const conditionCapture = useRef<OpenConditionCapture | null>(null);
+  const conditions = useConditionExport({ shot, aspect, capture: conditionCapture, seek: setConditionTime });
+  const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   const motion = useShotMotion(shot);
   const actorMotion = useMemo(() => {
@@ -299,8 +307,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     });
   }, [kimodoActor, duration]);
   const cameraView = sceneShotCamera || recording && !freeView && selectedId === "camera";
-  // Playback shows the take, so the live view steps aside while a take plays or records.
-  const following = takeRecording || playing ? undefined : livePose;
+  // Playback and condition export show the take, so the live view steps aside while a take plays, records, or exports.
+  const following = takeRecording || playing || conditions.busy ? undefined : livePose;
   const sceneControlsReady = (!world || load.state === "ready") && (!demo || [PHASE1_ACTORS.a, PHASE1_ACTORS.b].every((id) => actorSupport.get(id)?.body));
   const pinnedWorld = !previewOnly && shot?.environment?.revisionId ? resolveShotWorldRevision(world, shot.environment.revisionId) : undefined;
   const worldName = pinnedWorld?.name ?? world?.name;
@@ -438,6 +446,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         color: typeof patch.color === "string" ? patch.color : undefined,
       });
     }
+  };
+  const deleteSubject = (object: SceneObject) => {
+    if (!shot || !canEdit || object.locked || playing || takeRecording) return;
+    send({ type: "REMOVE_SUBJECT", shotId: shot.id, subjectId: subjectId(object.id) });
+    if (selectedId === object.id) select("camera");
+    setNotice(`${object.name} deleted · Undo restores it`);
   };
   const commitPose = (object: SceneObject, pose: ObjectPose) => {
     if (!shot || !canEdit || object.locked) return;
@@ -632,6 +646,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         deletePose();
         return;
       }
+      if (deleting && !recording && selected) {
+        event.preventDefault();
+        deleteSubject(selected);
+        return;
+      }
       if (key === "escape") {
         if (takeRecording) {
           event.preventDefault();
@@ -676,11 +695,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         <select aria-label="샷 선택" value={clip?.id ?? ""} onChange={(event) => {
           const clipId = event.target.value;
           if (takeRecording) finishTakeRecording("stop");
-          dispatch(clipId === PHASE1_SHOT_ID ? { type: "open-phase1-demo" } : { type: "select-stage-shot", clipId });
+          dispatch(isDemoShotId(clipId) ? { type: "open-demo-shot", shotId: clipId } : { type: "select-stage-shot", clipId });
         }}>
           {!clip && <option value="" disabled>No shot selected</option>}
-          {sequence?.clipIds.filter((id) => id !== PHASE1_SHOT_ID && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
-          <option value={PHASE1_SHOT_ID}>Phase 1 검증 샷</option>
+          {sequence?.clipIds.filter((id) => !isDemoShotId(id) && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
+          {Object.entries(DEMO_SHOTS).map(([id, demoShot]) => <option key={id} value={id}>{demoShot.label}</option>)}
         </select>
         <PhoneSessionChip session={phoneSession.state} takeNumber={slate?.takeNumber} onOpen={() => setDrawer("camera")} />
         {previewOnly && <span>Preview only</span>}
@@ -704,7 +723,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
           onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
           overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView || following ? "record" : "build"}
-          actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
+          actorMotion={actorMotion} liveMotion={liveMotion} conditionCapture={conditionCapture} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
           cameraViz={recording ? ui.cameraViz : { frustum: false, path: false, lookAtLine: false, keyframeMarkers: false }}
           cameraPose={takeRecording ? undefined : following ?? cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
@@ -786,6 +805,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
             <button onClick={() => select(object.id)}><SceneIcon name={object.kind === "light" ? "light" : "layers"} /><span>{object.name}</span></button>
             <button aria-label={`${object.visible ? "Hide" : "Show"} ${object.name}`} disabled={!canEdit || object.locked} aria-pressed={object.visible} onClick={() => patchObject(object, { visible: !object.visible })}><SceneIcon name="eye" /></button>
             <button aria-label={`${object.locked ? "Unlock" : "Lock"} ${object.name}`} disabled={!canEdit} aria-pressed={object.locked} onClick={() => patchObject(object, { locked: !object.locked })}><SceneIcon name="lock" /></button>
+            <button aria-label={`Delete ${object.name}`} title={object.locked ? "Unlock to delete" : "Delete · Del"} disabled={!canEdit || object.locked || playing || takeRecording} onClick={() => deleteSubject(object)}><SceneIcon name="trash" /></button>
           </div>)}
           {selected && <><div className="scene-section-label">{selected.name} · {selected.representation === "marker" ? "placement marker" : "3D object"}</div>
             <button onClick={() => setFocusSignal((value) => value + 1)}>Focus selection <kbd>F</kbd></button>
@@ -831,6 +851,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "settings" && <>
           <label>Output ratio<select value={ui.outputAspect} onChange={(event) => dispatch({ type: "set-output-aspect", aspect: event.target.value as OutputAspectPreset })}>{OUTPUT_ASPECT_PRESETS.map((aspect) => <option key={aspect.id} value={aspect.id}>{aspect.label}</option>)}</select></label>
           {shot && <RenderPassExport key={shot.id} shot={shot} aspect={aspect} disabled={!canEdit || takeRecording} />}
+          <label>Video model<select aria-label="Condition video model" value={conditions.specId} disabled={conditions.busy} onChange={(event) => conditions.setSpecId(event.target.value as ConditionSpecId)}>
+            {Object.entries(CONDITION_SPECS).map(([id, spec]) => <option key={id} value={id}>{spec.label}</option>)}
+          </select></label>
+          <button disabled={!take || conditions.busy || playing || takeRecording} onClick={() => void conditions.run()}>Export video conditions</button>
+          <p className="scene-note">Stage meshes from the shot camera at {CONDITION_SPECS[conditions.specId].fps} fps · RGB, depth, normals, world position, instance, and surface tracking at the model's size.</p>
+          {conditions.notice && <p role="status" className="scene-note">{conditions.notice}</p>}
           <div className="scene-pipeline"><span>Editable world</span><span>Camera + object tracks</span><span>3D encoder → video model</span></div>
           <p className="scene-note">키프레임은 이미지가 아닌 3D 포즈입니다. 프리뷰 픽셀은 생성 입력에 포함되지 않습니다.</p>
           <button disabled={!canEdit} onClick={exportScene}><SceneIcon name="export" />Export scene recipe</button>

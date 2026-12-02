@@ -15,9 +15,14 @@ const messages = {
 };
 
 const cameraError = (error: unknown): string => {
-  if (error instanceof DOMException && error.name === "NotAllowedError") return "카메라 권한을 확인해 주세요.";
-  if (error instanceof DOMException && error.name === "NotFoundError") return "연결된 카메라를 찾을 수 없습니다.";
-  return "카메라를 열지 못했습니다.";
+  if (!(error instanceof DOMException)) return "카메라를 열지 못했습니다.";
+  if (error.name === "NotAllowedError") return "카메라 권한을 확인해 주세요.";
+  if (error.name === "NotFoundError") return "연결된 카메라를 찾을 수 없습니다.";
+  if (error.name === "AbortError") {
+    const flags = navigator.userAgent.includes("Edg/") ? "edge://flags" : "chrome://flags";
+    return `카메라가 시작되지 않았습니다. 주소창에 ${flags}/#zero-copy-video-capture 를 입력해 Disabled로 바꾸고 브라우저를 다시 시작해 주세요.`;
+  }
+  return `카메라를 열지 못했습니다. (${error.name})`;
 };
 
 interface WebcamFaceControlProps {
