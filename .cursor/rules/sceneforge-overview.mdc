@@ -5,7 +5,7 @@ alwaysApply: true
 
 # SceneForge Overview
 
-현재 기준은 [docs/SceneForge_3D_Native_Production_Roadmap.md](../../docs/SceneForge_3D_Native_Production_Roadmap.md)다. 이 문서의 최소 기능이 기준이다. 이전 통합 계획(노드 그래프, 부분 재렌더, 멀티컷 IDE)은 `docs/archive/sceneforge_PRD_full.md`에 있다. 최소 기능이 되기 전에는 그 범위를 구현하지 않는다.
+현재 기준은 [docs/SceneForge_3D_Native_Production_Roadmap.md](../../docs/SceneForge_3D_Native_Production_Roadmap.md)다. 이 문서의 최소 기능이 기준이다. 에디터의 현재 상태와, 이전 통합 계획에서 보류한 범위(노드 그래프, 부분 재렌더, 멀티컷 IDE)는 `docs/sceneforge_PRD_full.md`에 있다. 최소 기능이 되기 전에는 그 범위를 구현하지 않는다.
 
 `docs/sceneforge_PRD.md`는 이전의 더 좁은 컷이다. Stage 하나, 텍스트 포즈 또는 키프레임 포즈, 앱 안에서 녹화한 카메라 Take를 현재 구현 기준으로 쓰지 않는다.
 
@@ -37,7 +37,7 @@ alwaysApply: true
 4. Phase 3. RGB 참조와 구조화 3D 조건의 차이를 측정한 뒤에 모델 구조를 고른다.
 5. Phase 4. 보호할 속성을 잠그고, 바뀐 범위만 다시 계산한다.
 
-§3.2가 끝나기 전에는 `docs/archive/sceneforge_PRD_full.md`의 노드 그래프 편집기, 그래프 런타임 부분 재렌더, 멀티컷 IDE를 구현하지 않는다. 로드맵 §7의 Phase 4는 그 아카이브를 다시 여는 작업이 아니다.
+§3.2가 끝나기 전에는 `docs/sceneforge_PRD_full.md`의 "보류한 범위"에 있는 노드 그래프 편집기, 그래프 런타임 부분 재렌더, 멀티컷 IDE를 구현하지 않는다. 로드맵 §7의 Phase 4는 그 범위를 다시 여는 작업이 아니다.
 
 ## 디렉터리
 
@@ -61,4 +61,4 @@ presentation/    viewport와 샷 조작
 - 생성된 비디오를 scene state 대신 저장하는 것
 - 화면 픽셀만으로 포즈를 만드는 것
 - 모델 내부의 토큰 배치를 UI나 샷 기록에 넣는 것
-- 최소 기능 전에 아카이브의 그래프 편집, 부분 재렌더 승인, 멀티컷 공유 UI를 여는 것
+- 최소 기능 전에 이전 통합 계획의 그래프 편집, 부분 재렌더 승인, 멀티컷 공유 UI를 여는 것

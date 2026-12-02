@@ -8,7 +8,7 @@ source: "2026-10-29~30 SceneForge 아키텍처 및 경쟁 제품에 관한 대�
 
 # SceneForge — 3D-Native Generative Production 최소 기능 PRD
 
-이 문서가 현재 기준이다. 이전 통합 계획(노드 그래프, 부분 재렌더, 멀티컷 IDE)은 [docs/archive/sceneforge_PRD_full.md](archive/sceneforge_PRD_full.md)에 보관한다. 최소 기능이 되기 전에는 그 범위를 구현하지 않는다.
+이 문서가 현재 기준이다. 에디터의 현재 상태와, 이전 통합 계획에서 보류한 범위(노드 그래프, 부분 재렌더, 멀티컷 IDE)는 [docs/sceneforge_PRD_full.md](sceneforge_PRD_full.md)에 있다. 최소 기능이 되기 전에는 그 범위를 구현하지 않는다.
 
 > **North Star**  
 > SceneForge는 **3D 제작 데이터의 편집 가능성과 수정 재현성을 유지하면서**, 음성으로 복수 인물·에셋의 행동을 연출하고 휴대폰으로 촬영한 카메라 움직임을 결합해, 생성형 모델로 최종 영상을 완성하는 **3D-native AI production system**을 지향한다.
