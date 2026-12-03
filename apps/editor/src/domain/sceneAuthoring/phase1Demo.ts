@@ -34,9 +34,31 @@ export const PHASE1_MOTIONS = {
   },
 } satisfies Record<string, MotionSource>;
 
-/** Actor A and B rigs in the classroom at 0.6 scale. */
-export const classroomActorPlacement = (position: Transform["position"], yaw = 0): Transform =>
-  ({ position, rotationEuler: [0, yaw, 0], scale: [0.60, 0.60, 0.60] });
+// Photo actor meshes are 0.876 m and 0.878 m tall; importPhotoActor scales photo actors to 1.72 m.
+const PHOTOREAL_SCALE_A = 1.72 / 0.876051;
+const PHOTOREAL_SCALE_B = 1.72 / 0.878107;
+
+/**
+ * Rigged meshes that can play actors A and B in the classroom. `scale` brings each mesh to its size in the room.
+ * `cartoon` is the Quaternius pair with fist hands. `photoreal` is two photo actors that the editor's photo actor
+ * pipeline rigged with the SOMA-77 skeleton, fingers included, from synthetic stills (public/meshes/photoreal/CREDITS.txt).
+ * Photo actors are scaled to 1.72 m like `importPhotoActor`.
+ */
+export const CLASSROOM_CASTS = {
+  cartoon: {
+    a: { uri: "/meshes/phase1/actor-a.glb", assetId: "ast_demo_a", revisionId: "rev_demo_a_v2", scale: 0.6 },
+    b: { uri: "/meshes/phase1/actor-b.glb", assetId: "ast_demo_b", revisionId: "rev_demo_b_v2", scale: 0.6 },
+  },
+  photoreal: {
+    a: { uri: "/meshes/photoreal/actor-a.glb", assetId: "ast_photoreal_a", revisionId: "rev_photoreal_a_v1", scale: PHOTOREAL_SCALE_A },
+    b: { uri: "/meshes/photoreal/actor-b.glb", assetId: "ast_photoreal_b", revisionId: "rev_photoreal_b_v1", scale: PHOTOREAL_SCALE_B },
+  },
+} as const;
+export type ClassroomCast = keyof typeof CLASSROOM_CASTS;
+
+/** One actor of a cast in the classroom. */
+export const classroomActorPlacement = (position: Transform["position"], yaw = 0, scale: number = CLASSROOM_CASTS.cartoon.a.scale): Transform =>
+  ({ position, rotationEuler: [0, yaw, 0], scale: [scale, scale, scale] });
 
 /**
  * The classroom set with actors A and B and one camera take.
@@ -51,6 +73,7 @@ export const createClassroomShot = (input: {
   focalLengthMm: number;
   motions: ReadonlyArray<{ actor: "a" | "b"; source: MotionSource; startFrame: number; endFrame: number }>;
   timestamp: string;
+  cast?: ClassroomCast;
 }): Shot => {
   const base = createHandshakeShot();
   if (base.camera.status !== "ready") throw new Error("Missing review camera");
@@ -64,11 +87,12 @@ export const createClassroomShot = (input: {
     subjects: base.subjects.flatMap((subject) => {
       if (subject.kind !== "human") return [];
       const label = subject.id === PHASE1_ACTORS.a ? "a" : "b";
+      const actor = CLASSROOM_CASTS[input.cast ?? "cartoon"][label];
       return [{
         ...subject,
         assetVersion: 2,
-        assetRef: { assetId: `ast_demo_${label}`, revisionId: `rev_demo_${label}_v2` },
-        uri: `/meshes/phase1/actor-${label}.glb`,
+        assetRef: { assetId: actor.assetId, revisionId: actor.revisionId },
+        uri: actor.uri,
         placement: input.placement[label],
         motion: { channel: "unset" },
       }];

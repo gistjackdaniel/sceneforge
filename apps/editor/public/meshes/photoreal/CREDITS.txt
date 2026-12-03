@@ -1,0 +1,9 @@
+actor-a.glb and actor-b.glb are photo actors of two people who do not exist.
+
+The stills are synthetic. Z-Image-Turbo (Apache 2.0, Comfy-Org/z_image_turbo, the ComfyUI image_z_image_turbo
+template, 768x1344, seed 2) drew them from text prompts. The prompts are kept with the stills in the camera
+baseline work folder and in docs/research/2026-12-03-h3-untrained-reruns.md.
+
+The editor's photo actor pipeline turned each still into the GLB (apps/editor/scripts/photo_avatar_setup.md):
+Pixal3D reconstructed the textured mesh, Make-It-Animatable located the joints, the rig stage posed Kimodo's SOMA
+body onto them for SOMA-77 bones with fingers, and the ICT-FaceKit template added 52 ARKit expressions.

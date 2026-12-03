@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Quat, Shot, Vec3 } from "../shot/types";
-import { classroomActorPlacement, createClassroomShot, PHASE1_MOTIONS } from "./phase1Demo";
+import { CLASSROOM_CASTS, classroomActorPlacement, createClassroomShot, PHASE1_MOTIONS } from "./phase1Demo";
 
 /**
  * Moving-camera shots of the Phase 0 evaluation set (`docs/phase0/02-evaluation-protocol.md` §9) in the classroom.
@@ -107,9 +107,10 @@ export const createEvalShot = (id: EvalShotId, timestamp = STAMP): Shot => {
     name: spec.name,
     time: { fps: EVAL_FPS, durationFrames: EVAL_DURATION_FRAMES, origin: "clip_local" },
     placement: {
-      a: classroomActorPlacement(spec.placement.a.at, spec.placement.a.yaw),
-      b: classroomActorPlacement(spec.placement.b.at, spec.placement.b.yaw),
+      a: classroomActorPlacement(spec.placement.a.at, spec.placement.a.yaw, CLASSROOM_CASTS.photoreal.a.scale),
+      b: classroomActorPlacement(spec.placement.b.at, spec.placement.b.yaw, CLASSROOM_CASTS.photoreal.b.scale),
     },
+    cast: "photoreal",
     take: { id: `cam_${id.replace(/-/g, "_")}`, name: spec.camera, source: "manual", keys: [first, ...rest] },
     focalLengthMm: FOCAL_MM,
     motions: spec.motions.map((motion) => ({ actor: motion.actor, source: PHASE1_MOTIONS[motion.clip], startFrame: motion.startFrame, endFrame: EVAL_DURATION_FRAMES })),
