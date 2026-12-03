@@ -178,7 +178,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 
 ### 랩 서버로 이어가기 (2026-12-03)
 
-2026-12-03 13:45에 5080에서 멈추고 랩 서버에서 잇는다. 이 PC에는 R3s2, R4, R3s1 나머지 세 샷을 차례로 도는 체인이 아직 돌고 있다. 그 결과는 이 PC의 `.local/`에만 남는다.
+2026-12-03 14:20에 5080에서 멈추고 랩 서버에서 잇는다. 이 PC에는 R4와 R3s1 나머지 세 샷을 도는 체인이 아직 돌고 있다. 그 결과는 이 PC의 `.local/`에만 남는다.
 
 1. 설치. `apps/editor/scripts/h3_setup.md`의 순서대로 ComfyUI 0.47.0(`2d06125c9`), 모델 네 개, PDD 파일, Union 2.0 int8(`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`)을 받는다. `check_h3_runtime.py`가 모두 PASS인지 본다.
 2. 번들. `node apps/editor/scripts/export_conditions.mjs --specs h3-ref2va --out <dir>`로 다섯 샷을 다시 수출한다. 사실적인 배우의 메시는 커밋돼 있다. 수출은 GPU 브라우저로 한 샷에 약 80초, 번들 하나에 약 1 GB다.
