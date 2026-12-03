@@ -1,7 +1,9 @@
 """Generate clips from condition bundles with MiniMax H3 Ref2VA through ComfyUI, one per shot and seed.
 
-The editor render goes in as `<Video 1>`: the bundle's `rgb` channel turned gray (the gray previz) or its
-depth, encoded at 24 fps. The graph is ComfyUI's official "MiniMax H3 Reference to Video" template without
+`--video` gives the editor render as `<Video 1>`: the bundle's `rgb` channel turned gray (the gray previz) or its
+depth, encoded at 24 fps, or nothing. `--cast` adds a `<Picture N>` per actor and the room and switches the prompt to
+H3's reference format, built from the shot record (`h3_prompt.py`). Each `--control CHANNEL:STRENGTH[:END]` feeds a
+bundle channel to the Fun ControlNet Union 2.0 control branch (`MiniMaxH3FunControlNetApply`). The graph is ComfyUI's official "MiniMax H3 Reference to Video" template without
 the turbo LoRA: UNETLoader, CLIPLoader (minimax), MiniMaxH3ReferenceToVideo, res_multistep with the simple
 scheduler, BasicGuider (the checkpoints are CFG-distilled). Each seed writes `<shot>-h3-<channel>-s<seed>.mp4`
 and a run record. A clip whose video and record exist is skipped.
@@ -18,6 +20,7 @@ Python that runs ComfyUI (it needs numpy, Pillow and PyAV, which ComfyUI already
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -30,6 +33,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
+from h3_prompt import CastPicture, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -43,6 +47,17 @@ MODELS = {
 # Model evaluations the PDD heads were trained for. Any other count evaluates them off their grid.
 PDD_STEPS = (8, 6, 4)
 ATTENTION = {"pytorch": [], "ck": ["--use-ck-attention"], "sage": ["--use-sage-attention"]}
+CONTROL_PATCH = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
+CONTROL_CHANNELS = ("depth", "depth_background", "pose", "pose_visible")
+
+
+def control_spec(value: str) -> tuple[str, float, float]:
+    """One `--control` value, `CHANNEL:STRENGTH[:END]`. END is the sampling percent where the control stops."""
+    channel, _, rest = value.partition(":")
+    strength, _, end = rest.partition(":")
+    if channel not in CONTROL_CHANNELS or not strength:
+        raise argparse.ArgumentTypeError(f"{value!r} is not CHANNEL:STRENGTH[:END] with CHANNEL one of {', '.join(CONTROL_CHANNELS)}.")
+    return channel, float(strength), float(end or 1.0)
 
 
 def model_override(pair: str) -> tuple[str, str]:
@@ -54,14 +69,16 @@ def model_override(pair: str) -> tuple[str, str]:
 
 
 def reference_frames(bundle: Bundle, channel: str) -> np.ndarray:
-    """(F, H, W, 3) uint8 frames of the editor render that `<Video 1>` carries."""
+    """(F, H, W, 3) uint8 frames of one editor channel: gray previz, inverse depth (near white, far and miss black), or a skeleton."""
     frames = []
     for index in range(len(bundle.manifest["cameras"])):
         if channel == "gray":
             luma = bundle.image("rgb", index).astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
             frames.append(np.repeat(np.round(luma).astype(np.uint8)[..., None], 3, -1))
+        elif channel in ("pose", "pose_visible"):
+            frames.append(bundle.image(channel, index))
         else:
-            z = bundle.depth(index)
+            z = bundle.depth(index, channel)
             hit = z > 0
             inverse = np.where(hit, 1 / np.maximum(z, 1e-3), 0)
             low, high = inverse[hit].min(), inverse[hit].max()
@@ -82,9 +99,13 @@ def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:
         container.mux(stream.encode())
 
 
-def graph(models: dict, reference: str, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
-          pdd: str | None = None) -> dict:
-    """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe."""
+def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
+          pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = ()) -> dict:
+    """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe.
+
+    `reference` and `pictures` are files in ComfyUI's input folder. Each control is (video file, strength, end percent). The
+    controls chain on the trunk after the sigma shift, so their end percent reads the sampling curve that the sampler uses.
+    """
     gguf = {key: models[key].endswith(".gguf") for key in ("unet", "clip")}
     nodes = {
         "unet": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": models["unet"]}} if gguf["unet"]
@@ -93,26 +114,43 @@ def graph(models: dict, reference: str, prompt: str, width: int, height: int, le
         else {"class_type": "CLIPLoader", "inputs": {"clip_name": models["clip"], "type": "minimax", "device": "default"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": models["video_vae"]}},
         "audio_vae": {"class_type": "VAELoader", "inputs": {"vae_name": models["audio_vae"]}},
-        "load": {"class_type": "LoadVideo", "inputs": {"file": reference}},
-        "frames": {"class_type": "GetVideoComponents", "inputs": {"video": ["load", 0]}},
         "r2v": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {
             "clip": ["clip", 0], "vae": ["vae", 0], "audio_vae": ["audio_vae", 0], "prompt": prompt,
-            "width": width, "height": height, "length": length, "ref_image_size": "match", "ref_videos.ref_video_0": ["frames", 0]}},
+            "width": width, "height": height, "length": length, "ref_image_size": "match"}},
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "decode_audio": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["sample", 0], "vae": ["audio_vae", 0]}},
         "video": {"class_type": "CreateVideo", "inputs": {"images": ["decode", 0], "audio": ["decode_audio", 0], "fps": 24}},
         "save": {"class_type": "SaveVideo", "inputs": {"video": ["video", 0], "filename_prefix": prefix, "format": "mp4"}},
     }
+    if reference:
+        nodes["load"] = {"class_type": "LoadVideo", "inputs": {"file": reference}}
+        nodes["frames"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["load", 0]}}
+        nodes["r2v"]["inputs"]["ref_videos.ref_video_0"] = ["frames", 0]
+    for index, picture in enumerate(pictures):
+        nodes[f"picture{index}"] = {"class_type": "LoadImage", "inputs": {"image": picture}}
+        nodes["r2v"]["inputs"][f"ref_images.ref_image_{index}"] = [f"picture{index}", 0]
+    trunk = ["unet", 0]
     if pdd:
         # The PDD heads are trained with the 12/3 sigma shift, euler steps and the node's own sigmas.
-        nodes["shift"] = {"class_type": "MiniMaxH3SigmaShift", "inputs": {"model": ["unet", 0], "shift_video": 12.0, "shift_audio": 3.0}}
+        nodes["shift"] = {"class_type": "MiniMaxH3SigmaShift", "inputs": {"model": trunk, "shift_video": 12.0, "shift_audio": 3.0}}
+        trunk = ["shift", 0]
+    if controls:
+        nodes["control_patch"] = {"class_type": "ModelPatchLoader", "inputs": {"name": CONTROL_PATCH}}
+    for index, (video, strength, end) in enumerate(controls):
+        nodes[f"control_load{index}"] = {"class_type": "LoadVideo", "inputs": {"file": video}}
+        nodes[f"control_frames{index}"] = {"class_type": "GetVideoComponents", "inputs": {"video": [f"control_load{index}", 0]}}
+        nodes[f"control{index}"] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {
+            "model": trunk, "model_patch": ["control_patch", 0], "vae": ["vae", 0], "strength": strength,
+            "start_percent": 0.0, "end_percent": end, "control_video": [f"control_frames{index}", 0]}}
+        trunk = [f"control{index}", 0]
+    if pdd:
         nodes["pdd"] = {"class_type": "MiniMaxH3PDDAccApply", "inputs": {
-            "model": ["shift", 0], "pdd_file": pdd, "nfe": str(steps), "lora_strength": 1.0, "head_strength": 1.0, "on_off_grid": "error"}}
+            "model": trunk, "pdd_file": pdd, "nfe": str(steps), "lora_strength": 1.0, "head_strength": 1.0, "on_off_grid": "error"}}
         model, sigmas, sampler = ["pdd", 0], ["pdd", 1], "euler"
     else:
         nodes["sigmas"] = {"class_type": "BasicScheduler", "inputs": {"model": ["unet", 0], "scheduler": "simple", "steps": steps, "denoise": 1.0}}
-        model, sigmas, sampler = ["unet", 0], ["sigmas", 0], "res_multistep"
+        model, sigmas, sampler = trunk, ["sigmas", 0], "res_multistep"
     nodes["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": sampler}}
     nodes["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["r2v", 0]}}
     nodes["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
@@ -168,7 +206,12 @@ def main() -> None:
                         help=f"Model files that replace the defaults. Keys: {', '.join(MODELS)}. A .gguf file loads through ComfyUI-GGUF.")
     parser.add_argument("--attention", choices=list(ATTENTION), default="pytorch", help="Attention backend that ComfyUI starts with. ck is Comfy Kitchen INT8 attention.")
     parser.add_argument("--reserve-vram", type=float, metavar="GB", help="VRAM that ComfyUI leaves to other programs.")
-    parser.add_argument("--channel", choices=["gray", "depth"], default="gray")
+    parser.add_argument("--video", choices=["gray", "depth", "none"], default="gray", help="What <Video 1> carries.")
+    parser.add_argument("--cast", type=Path,
+                        help="JSON list of {subject, file, description}: one <Picture N> per actor name and the room. Uses the reference-format prompt.")
+    parser.add_argument("--control", action="append", default=[], type=control_spec, metavar="CHANNEL:STRENGTH[:END]",
+                        help=f"Bundle channel fed to the control branch. Channels: {', '.join(CONTROL_CHANNELS)}.")
+    parser.add_argument("--tag", help="Recipe name in the output file names. Defaults to the video channel and sampler.")
     parser.add_argument("--server", default="http://127.0.0.1:8190")
     parser.add_argument("--comfy-dir", type=Path, default=Path(__file__).parents[3] / ".local/comfyui/ComfyUI")
     parser.add_argument("--prompt", default=f"{PROMPT} {REFERENCE}")
@@ -178,7 +221,8 @@ def main() -> None:
     steps = args.steps or (PDD_STEPS[0] if args.pdd else 20)
     if args.pdd and steps not in PDD_STEPS:
         raise SystemExit(f"--pdd samples in {PDD_STEPS} steps, not {steps}.")
-    recipe = f"{args.channel}-pdd{steps}" if args.pdd else args.channel
+    recipe = args.tag or (f"{args.video}-pdd{steps}" if args.pdd else args.video)
+    cast = [CastPicture(**entry) for entry in json.loads(args.cast.read_text())] if args.cast else []
 
     shots = []
     for path in args.bundle:
@@ -218,11 +262,25 @@ def main() -> None:
     try:
         for seed, (path, bundle, manifest) in todo:
             shot, width, height, length = manifest["shotId"], manifest["width"], manifest["height"], len(manifest["cameras"])
-            reference = f"cb-{shot}-{args.channel}.mp4"
-            if not (args.comfy_dir / "input" / reference).exists():
-                write_mp4(args.comfy_dir / "input" / reference, reference_frames(bundle, args.channel), manifest["fps"])
+            def staged(channel: str) -> str:
+                """The channel's video in ComfyUI's input folder, named by the bundle file and its time so a re-export never reuses old frames."""
+                key = hashlib.sha1(f"{path.resolve()}:{path.stat().st_mtime_ns}".encode()).hexdigest()[:8]
+                file = f"cb-{shot}-{channel}-{key}.mp4"
+                if not (args.comfy_dir / "input" / file).exists():
+                    write_mp4(args.comfy_dir / "input" / file, reference_frames(bundle, channel), manifest["fps"])
+                return file
+
+            reference = staged(args.video) if args.video != "none" else None
+            pictures = []
+            for picture in cast:
+                data = Path(picture.file).read_bytes()
+                file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{Path(picture.file).suffix}"
+                (args.comfy_dir / "input" / file).write_bytes(data)
+                pictures.append(file)
+            controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
+            prompt = reference_prompt(json.loads(bundle.read("scene.json")), cast, has_video=bool(reference)) if cast else args.prompt
             prefix = f"camera-baseline/{name(manifest, seed)}"
-            nodes = graph(models, reference, args.prompt, width, height, length, seed, steps, prefix, args.pdd)
+            nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls))
             started = time.perf_counter()
             with GpuPeak() as gpu:
                 prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
@@ -243,9 +301,13 @@ def main() -> None:
                 "backbone": "MiniMax H3 Ref2VA", "models": models, "comfyui_commit": commit,
                 "graph": "video_minimax_h3_r2v template, " + ("PDD recipe" if args.pdd else "turbo LoRA off"),
                 "pdd": args.pdd, "attention": args.attention if server else "set by the running server",
-                "reference_channel": args.channel, "reference_video": reference, "seed": seed, "steps": steps,
+                "reference_video": reference, "video_channel": args.video, "seed": seed, "steps": steps,
+                "pictures": [{"subject": picture.subject, "file": picture.file, "sha256": hashlib.sha256(Path(picture.file).read_bytes()).hexdigest()}
+                             for picture in cast],
+                "controls": [{"channel": channel, "strength": strength, "end_percent": end, "video": video}
+                             for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
-                "prompt": args.prompt, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
+                "prompt": prompt, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
                 "frames": length, "size": [width, height], "fps": manifest["fps"], "seconds": seconds,
                 "peak_gpu_memory_gb_all_processes": gpu.peak_mib / 1024, "video": target.name,
             }

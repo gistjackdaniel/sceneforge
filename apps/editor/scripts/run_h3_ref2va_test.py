@@ -26,6 +26,29 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(nodes["sample"]["inputs"]["sigmas"], ["pdd", 1])
         self.assertNotIn("sigmas", nodes)
 
+    def test_no_reference_video_leaves_the_video_input_out(self):
+        nodes = build(reference=None)
+        self.assertNotIn("load", nodes)
+        self.assertNotIn("ref_videos.ref_video_0", nodes["r2v"]["inputs"])
+
+    def test_pictures_become_numbered_reference_images(self):
+        nodes = build(pictures=("a.png", "b.png"))
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_images.ref_image_1"], ["picture1", 0])
+        self.assertEqual(nodes["picture1"], {"class_type": "LoadImage", "inputs": {"image": "b.png"}})
+
+    def test_controls_chain_after_the_shift_and_before_pdd(self):
+        nodes = build(pdd="pdd.safetensors", steps=8, controls=(("depth.mp4", 0.3, 1.0), ("pose.mp4", 0.7, 0.6)))
+        self.assertEqual(nodes["control0"]["inputs"]["model"], ["shift", 0])
+        self.assertEqual(nodes["control1"]["inputs"]["model"], ["control0", 0])
+        self.assertEqual((nodes["control1"]["inputs"]["strength"], nodes["control1"]["inputs"]["end_percent"]), (0.7, 0.6))
+        self.assertEqual(nodes["pdd"]["inputs"]["model"], ["control1", 0])
+        self.assertEqual(nodes["control_load1"]["inputs"]["file"], "pose.mp4")
+
+    def test_controls_without_pdd_feed_the_guider(self):
+        nodes = build(controls=(("depth.mp4", 1.0, 1.0),))
+        self.assertEqual(nodes["control0"]["inputs"]["model"], ["unet", 0])
+        self.assertEqual(nodes["guider"]["inputs"]["model"], ["control0", 0])
+
     def test_gguf_files_load_through_the_gguf_loaders(self):
         nodes = build(models=MODELS | {"unet": "trunk.gguf", "clip": "encoder.gguf"})
         self.assertEqual(nodes["unet"], {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "trunk.gguf"}})

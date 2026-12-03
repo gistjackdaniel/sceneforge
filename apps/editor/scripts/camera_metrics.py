@@ -143,9 +143,9 @@ class Bundle:
 
         return np.asarray(Image.open(io.BytesIO(self.read(f"{channel}/{index:04d}.png"))).convert("RGB"))
 
-    def depth(self, index: int) -> np.ndarray:
-        """Linear camera z in meters, 0 where the ray missed."""
-        rgb = self.image("depth", index).astype(np.float64)
+    def depth(self, index: int, channel: str = "depth") -> np.ndarray:
+        """Linear camera z in meters, 0 where the ray missed. `channel` is `depth` or `depth_background`."""
+        rgb = self.image(channel, index).astype(np.float64)
         far = self.manifest["cameras"][index]["depthFar"]
         z = far * (rgb[..., 0] + rgb[..., 1] / 255 + rgb[..., 2] / 65025) / 255
         z[(rgb == 255).all(-1)] = 0
