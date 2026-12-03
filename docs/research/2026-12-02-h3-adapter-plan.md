@@ -109,60 +109,86 @@ depth 제어 영상은 이 계약을 완전히 지키지 못한다. 번들의 `d
 
 A1과 A2는 서로 독립이다. A2는 수출 화면의 동작을 바꾸므로 병합 전에 사람 검토를 받는다.
 
+### 배우 교체 (2026-12-03)
+
+A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quaternius의 저폴리 캐릭터이고 손이 주먹 본 하나(`Fist.L/R`)라서 Kimodo 클립의 손가락 관절이 버려졌다.
+
+- 합성 스틸: Z-Image-Turbo(Apache 2.0, ComfyUI 공식 템플릿, 768×1344, 8스텝)가 전신 A-포즈 사진을 그렸다. 실존 인물이 아니다. 한 장에 5초다.
+- 메시: 에디터의 사진 액터 경로(`POST /api/photo-avatar`, Pixal3D, Make-It-Animatable, SOMA 몸, ICT-FaceKit)가 스틸마다 SOMA-77 골격(손가락 포함)과 ARKit 표정 52개를 가진 GLB를 냈다. 한 명에 139–146초다.
+- 에디터: `phase1Demo.ts`의 `CLASSROOM_CASTS`가 배우 묶음을 표로 갖는다. 평가 샷은 `photoreal`, Phase 1 데모 샷은 그대로 `cartoon`이다. 크기는 `importPhotoActor`처럼 키 1.72 m로 맞춘다. 메시는 `apps/editor/public/meshes/photoreal/`에 있다.
+- 실검증: GPU 브라우저로 평가 샷을 열어 손을 편 채 흔드는 손가락과 인사를 확인했다(`.local/verify-editor/runs/photoreal/eval-shots/`). 화면 위의 "매핑되지 않은 본" 경고는 리그 부위 매핑(`skinnedMeshBones`)에 SOMA 이름이 없어서 뜬다. 이전 배우에서도 뜨던 경고이고 조건 번들에는 들어가지 않는다.
+- 바뀌는 것: R0과 R0p는 이전 배우의 번들로 돈다. 그래야 R0p가 PDD 하나만 바꾼다. R1부터는 새 배우의 번들이다. 그래서 R0p와 R1 사이에는 배우와 참조가 함께 바뀐다.
+
 ### A0. 실행 환경
 
 - [x] 의존 없음.
 - [x] 파일: `run_h3_ref2va.py`, `run_h3_ref2va_test.py`, `check_h3_runtime.py`, [h3_setup.md](../../apps/editor/scripts/h3_setup.md).
 - [x] 변경: 실행기가 `--pdd <파일>`을 받으면 PDD 레시피로 그래프를 바꾼다. `--attention`이 ComfyUI의 어텐션 백엔드를 고르고, `--models`가 모델 파일을 바꾼다. 점검 스크립트가 장비마다 torch의 CUDA 빌드, 양자화 어텐션, 노드 팩, 모델 파일을 PASS와 FAIL로 낸다.
-- [ ] 5080에서 점검 스크립트를 돌린다. 기준선 실행의 ComfyUI는 어텐션 플래그 없이 떴다(`run_h3_ref2va.py`가 `main.py`에 넘긴 인자 기준). 그 장비의 venv에 `sageattention`이 있는지, Comfy Kitchen INT8 어텐션이 켜지는지는 이 문서를 쓴 PC에서 볼 수 없다.
-- [ ] 5080에서 R0p 한 클립의 스텝 시간을 잰다. 기준선은 스텝당 212초였다.
-- [ ] 5080의 ComfyUI 로그에서 `lowvram patches` 수를 본다. 21 GB 트렁크는 16 GB에 다 올라가지 않는다. 0이 아니면 ComfyUI가 오프로드한 모듈에 PDD LoRA를 스텝마다 다시 적용한다. 그때는 노드 팩의 `bake_pdd_trunk.py`로 LoRA를 트렁크에 합친다. 실행기는 합친 트렁크를 아직 받지 않는다. `lora_strength`가 1.0으로 고정이다.
+- [x] 5080에서 점검 스크립트를 돌렸다(2026-12-03). 모든 줄이 PASS이고 `trunk fits vram`만 WARN이다(19.5 GB 트렁크, 15.9 GB 카드). 쓸 수 있는 양자화 어텐션은 `--attention ck`(Comfy Kitchen INT8)다. `sageattention`은 설치하지 않았다. Windows의 스마트 앱 컨트롤이 `triton-windows`의 DLL을 막기 때문이다. 같은 정책이 torch의 `shm.dll`을 한 번 막았다가 다음 실행에서 통과시켰다.
+- [x] 5080에서 R0p 스텝 시간을 쟀다. PDD 8스텝은 스텝당 240–253초다. 기준선 20스텝은 212초였다. 클립 하나는 약 36분으로 기준선(72분)의 절반이다. 어텐션은 R0과 같이 pytorch로 둔다. `ck`로 바꾸면 R0과의 비교에 연산 경로가 하나 더 섞이기 때문이다.
+- [x] `lowvram patches`: PDD를 붙이면 로그가 트렁크에 "308 patches attached"를 적는다. PDD 없이는 0이다. 스텝이 15% 느려진 것은 오프로드된 모듈에 LoRA를 스텝마다 다시 적용하기 때문으로 본다(추론). 트렁크를 합치지는 않았다.
 - [ ] 랩 서버 설치. 순서는 `h3_setup.md`에 있다. 2026-12-02에는 설치하지 못했다. `mark15`가 공개키 뒤에 OTP를 요구해 자동으로 로그인할 수 없었다.
 - 검증은 아래 [A0에서 확인한 것](#a0에서-확인한-것)에 있다.
 
 ### A1. 참조 이미지와 참조 형식 프롬프트
 
-- [ ] 의존: A0.
-- [ ] 변경: 실행기가 피사체마다 참조 이미지를 받아 `ref_images.ref_image_N`에 연결한다. 프롬프트는 샷 기록에서 만든다. 배우와 방이 `subject_definitions`의 `<Subject N>`이 되고, Kimodo 프롬프트 구간이 `detailed_description`의 문장이 된다.
-- [ ] 형식은 참조 프롬프트 가이드를 따라 직접 만든다. 자유 입력을 이 형식으로 바꾸는 H3-Context-IR은 호스팅 서비스이고 공개 가중치에 들어 있지 않다.
-- [ ] 확인할 것: 참조 이미지의 원천. 사진 전신 액터는 사진에서 만들므로 그 사진이 첫 후보다. 에디터가 그 사진을 보관하는지 확인한다. 기준선의 교실 배우 A와 B는 사진 액터가 아니므로 실사 스틸을 따로 만든다.
-- [ ] 확인할 것: 방의 참조 이미지. 지금 번들의 `rgb`는 뷰포트 렌더이고 실사가 아니다.
-- [ ] 결과: R1 다섯 샷의 영상과 기록.
-- [ ] 검증: 실행 기록이 참조 이미지의 파일 해시와 프롬프트 전문을 적는다. 프롬프트를 만드는 함수는 같은 샷에서 같은 문자열을 낸다.
+- [x] 의존: A0.
+- [x] 변경: `run_h3_ref2va.py --cast cast.json`이 배우와 방마다 참조 이미지를 `ref_images.ref_image_N`에 잇는다. 프롬프트는 `h3_prompt.py`가 번들의 `scene.json`에서 만든다. 배우와 방이 `<Subject N>`이 되고, Kimodo 클립마다 "From 0.0 s to 4.0 s, …"의 시각 문장이 된다. 동작의 끝은 스팬이 아니라 클립 길이다. 클립은 한 번 재생된 뒤 마지막 포즈를 유지하기 때문이다.
+- [x] 형식은 참조 프롬프트 가이드를 따랐다. 여섯 구역을 `키: 문장`으로 쓰고, 작업 유형은 `[reference generation]`, 참조 영상은 `retention_analysis`에서 `weak_reference`다.
+- [x] 참조 이미지의 원천: 배우 A와 B를 사실적인 사람으로 바꿨다(위 "배우 교체"). 같은 합성 스틸이 사진 액터 메시의 입력이고 `<Picture 1>`, `<Picture 2>`다. 그래서 메시와 참조의 신원이 같다.
+- [x] 방의 참조 이미지: Z-Image-Turbo가 그린 교실 사진 한 장이다. 칠판이 정면, 창이 오른쪽이라 에디터 교실과 배치가 같다고 봤다. R1이 이 전제를 깼다. 칠판을 정면으로 보는 두 샷에서 H3는 3D 교실 대신 방 사진의 구도를 그렸다.
+- [x] 결과: R1 다섯 샷. [결과 문서](2026-12-03-h3-untrained-reruns.md)에 있다.
+- [x] 검증: 실행 기록이 참조 이미지의 sha256과 프롬프트 전문을 적는다(`artifacts/h3-a5/runs/`). 프롬프트 함수는 `scene.json`과 배역만 읽는다. `h3_prompt_test.py` 4개가 구역 순서, 참조와 피사체의 짝, 클립 길이로 정한 시각, 참조 영상 문장의 유무를 본다.
 
 ### A2. 포즈 채널과 배경 depth 수출
 
-- [ ] 의존 없음.
-- [ ] 변경: 조건 번들에 채널 둘을 더한다.
+- [x] 의존 없음.
+- [x] 변경: 조건 번들에 채널 셋을 더한다. `pose_visible`은 가려진 관절을 뺀 `pose`다.
   - `pose`: 관절을 샷 카메라로 투영해 그린 스켈레톤 영상. Union의 Pose 조건은 DWPose 스켈레톤이므로 그 색과 관절 순서를 따른다. 검출기를 쓰지 않으므로 가려진 관절의 위치도 정확하다.
   - `depth_background`: 배우를 숨기고 렌더한 depth. R3의 변형에 쓴다.
-- [ ] 변경: 매니페스트에 프레임마다 배우별 관절의 월드 좌표와 화면 좌표를 싣는다. A4의 정답이다.
-- [ ] 확인할 것: 가려진 관절을 그릴지. DWPose 검출 결과에는 가려진 관절이 없거나 신뢰도가 낮다. 둘 다 수출해 R3에서 비교한다.
-- [ ] 확인할 것: SOMA-77 관절에서 DWPose의 몸 18점, 손마다 21점, 얼굴 68점으로 가는 대응. 얼굴 점은 표정 채널이 있는 리그에서만 나온다.
-- [ ] 검증: `conditionPasses.test.ts`에 관절 투영의 단위 테스트를 둔다. 실검증은 포즈 영상을 `rgb` 위에 겹친 스크린샷이다.
+- [x] 변경: 매니페스트의 카메라마다 `people`을 싣는다. 배우별로 몸 18점과 손 21점씩, 점마다 월드 좌표, 화면 좌표, 카메라 depth, 가시 여부다. 이름표는 매니페스트의 `pose`에 있다.
+- [x] 가려진 관절: 둘 다 수출한다. 점의 픽셀에 다른 인스턴스가 있거나, 배우 자신의 표면이 관절보다 0.15 m 넘게 앞에 있으면 가려진 것이다. R3는 DWPose 학습 분포와 같은 `pose_visible`을 쓴다.
+- [x] 대응: `apps/editor/src/domain/render/poseKeypoints.ts`. 몸은 SOMA의 어깨(`Arm`), 팔꿈치(`ForeArm`), 손목(`Hand`), 골반(`Leg`), 무릎(`Shin`), 발목(`Foot`), 눈에서 온다. SOMA에 없는 코와 귀는 눈과 머리 관절에서 정한다. 목은 두 어깨의 중점이다. 손은 `Hand`와 손가락 `2, 3, 4, End`(엄지는 `1, 2, 3, End`)다. 얼굴 68점은 내지 않는다. 관절은 리그의 본에서 이름으로 읽는다. 그래서 SOMA 이름의 리그만 pose를 낸다.
+- [x] 검증: `poseKeypoints.test.ts` 6개(대응, 투영, 그리기, 가림). 실검증 이미지는 `.local/camera-baseline/a2-channels-f40.png`다. `rgb` 위의 skeleton이 두 배우의 몸과 손에 맞고, 책상에 가린 B의 정강이가 `pose_visible`에서 빠진다. 다섯 샷의 H3 번들은 192프레임, 79–82초, 1.0–1.1 GB다.
 
 ### A3. 제어 영상 실행
 
-- [ ] 의존: A1, A2.
-- [ ] 변경: 실행기가 제어 영상마다 `MiniMaxH3FunControlNetApply`를 하나씩 잇는다. 제어 영상, 강도, 구간은 실행 기록에 적는다.
-- [ ] 모델: `Comfy-Org/MiniMax-H3`의 `model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`(4.5 GB).
-- [ ] 확인할 것: PDD와 제어 분기를 같이 쓸 수 있는지. PDD 노드는 `final_layer`를 바꾸고 제어 분기는 블록 출력에 더하므로 충돌하지 않을 것으로 본다(추론). Union은 CFG 증류본이고 PDD도 CFG 1.0이다.
-- [ ] 결과: R2, R3, R4 다섯 샷의 영상과 기록.
+- [x] 의존: A1, A2.
+- [x] 변경: `--control CHANNEL:STRENGTH[:END]`마다 `MiniMaxH3FunControlNetApply`를 하나씩 잇는다. 사슬은 시그마 시프트 뒤, PDD 앞이다. 노드가 `end_percent`를 적용 시점 모델의 시그마로 바꾸므로, 시프트 뒤에 두어야 샘플러가 쓰는 곡선에서 끊긴다. `--video none`은 참조 영상을 뺀다. 제어 영상, 강도, 구간은 실행 기록에 적는다.
+- [x] 모델: `minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`(4.53 GB)를 받았다.
+- [x] 확인할 것: PDD와 제어 분기를 같이 쓸 수 있는지. 같이 돈다. PDD 8스텝에서 `depth` 1.0의 R2가 카메라를 선 안(0.0492 m)에 지켰다. 강도 0.3에서는 참조 이미지에 밀린다.
+- [ ] 결과: R2, R3, R3b는 다섯 샷을 돌렸다. 계획에 없던 R3n(방 사진 없음)과 강도 조합 R3s1, R3s2를 더했다. R4는 남았다. [결과 문서](2026-12-03-h3-untrained-reruns.md)에 있다.
 
 ### A4. pose 측정 도구
 
-- [ ] 의존: A2.
-- [ ] 변경: 출력 영상에서 2D 관절을 검출해 번들의 정답 관절과 비교한다. 수치는 둘이다.
+- [x] 의존: A2.
+- [x] 변경: `apps/editor/scripts/pose_metrics.py`. 검출기는 rtmlib Wholebody `performance`(RTMW, COCO-WholeBody 133점, CPU onnxruntime)이고 클립당 45–51초다. 수치는 둘이다.
   - 2D PCK. 임계값은 프로토콜 §3대로 이미지 대각선의 0.05다.
   - 몸짓 시차. 정답 관절 궤적과 검출 궤적의 교차 상관이 최대가 되는 프레임 차다. 손목과 발목에서 잰다.
 - [ ] 프로토콜 §3의 대표 수치는 3D인 `mpjpe_root`다. 3D 추정기를 고르기 전까지 이 도구의 수치는 보조다.
-- [ ] 검증: 번들의 `rgb` 채널에서 잰 값이 바닥이다. 정답에 3프레임 지연을 넣은 합성 궤적이 시차 3을 낸다.
+- [x] 검증: `pose_metrics_test.py` 4개. 3프레임 늦춘 합성 궤적이 시차 3을 낸다. 검출 순서가 바뀌어도 사람 짝이 맞고, 검출이 없으면 틀린 것으로 센다. 시차는 손목을 어깨 중심, 발목을 골반 중심에 대한 상대 위치로 재서 카메라 움직임을 뺀다.
+- [x] 바닥: 번들 `rgb`(사실적인 배우)에서 `eval-h-cross` 몸 PCK 0.973, 손 0.933, 시차 0프레임, `eval-p-occlude` 몸 0.965, 손 0.978, 시차 0.5프레임이다. 나머지 샷은 결과 문서에 있다.
 
 ### A5. 실행, 표, 판정
 
-- [ ] 의존: A0–A4.
-- [ ] 변경: R0p–R4 × 5샷 × 시드 0을 돌려 `cam_trans_m`, 2D PCK, 몸짓 시차, 클립당 시간을 한 표에 적는다. 정성 루브릭은 프로토콜 §8을 따른다.
-- [ ] 결과: [판정](#판정)의 선마다 통과와 실패. 어댑터의 목표 가족.
+- [x] 의존: A0–A4.
+- [ ] 변경: R0p–R4 × 5샷 × 시드 0을 돌려 `cam_trans_m`, 2D PCK, 몸짓 시차, 클립당 시간을 한 표에 적는다. 정성 루브릭은 프로토콜 §8을 따른다. R0p–R3b는 끝났고 표는 [결과 문서](2026-12-03-h3-untrained-reruns.md)에 있다. R4와 루브릭이 남았다.
+- [ ] 결과: [판정](#판정)의 선마다 통과와 실패. 어댑터의 목표 가족. 중간 판정은 결과 문서에 있다.
+- R4의 강도는 R3가 아니라 R3s1에서 가져온다. 계획의 R3 강도(depth 0.3, 포즈 0.7)는 다섯 샷 모두에서 장면을 잃었다. R4는 `--control depth:1.0 --control pose_visible:0.7:0.6`이다.
+
+### 랩 서버로 이어가기 (2026-12-03)
+
+2026-12-03 13:45에 5080에서 멈추고 랩 서버에서 잇는다. 이 PC에는 R3s2, R4, R3s1 나머지 세 샷을 차례로 도는 체인이 아직 돌고 있다. 그 결과는 이 PC의 `.local/`에만 남는다.
+
+1. 설치. `apps/editor/scripts/h3_setup.md`의 순서대로 ComfyUI 0.47.0(`2d06125c9`), 모델 네 개, PDD 파일, Union 2.0 int8(`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`)을 받는다. `check_h3_runtime.py`가 모두 PASS인지 본다.
+2. 번들. `node apps/editor/scripts/export_conditions.mjs --specs h3-ref2va --out <dir>`로 다섯 샷을 다시 수출한다. 사실적인 배우의 메시는 커밋돼 있다. 수출은 GPU 브라우저로 한 샷에 약 80초, 번들 하나에 약 1 GB다.
+3. 참조. `--cast artifacts/h3-a5/cast.json`. 경로는 저장소 기준이므로 저장소 루트에서 돌린다.
+4. 실행. 비교를 지키려면 5080과 같은 int8 트렁크, PDD 8스텝, `--attention pytorch`로 돈다. 랩 GPU에서 BF16이나 다른 어텐션을 쓰면 R0p–R3s1을 다시 돌려 같은 조건에서 비교한다. 클립당 시간은 GPU가 달라 비교하지 않는다.
+   - R4: `--tag R4 --video none --control depth:1.0 --control pose_visible:0.7:0.6`, 다섯 샷.
+   - R3s1 나머지 세 샷: `--tag R3s1 --video none --control depth:1.0 --control pose_visible:0.7`.
+5. 측정. `camera_metrics.py --estimator vggt`, `pose_metrics.py`. 바닥은 새 번들에서 다시 잰다. 기존 측정은 `artifacts/h3-a5/metrics/`에 있다.
+6. 루브릭. 블라인드 리뷰어 3명 이상이 R0, R1, R2, R3s1, R4의 identity와 포즈 칸을 매긴다.
+7. 판정과 목표 가족을 결과 문서에 적고 이 절의 A5를 닫는다.
 
 ### B1. 어댑터 구조와 초기화
 
@@ -246,10 +272,9 @@ A1과 A2는 서로 독립이다. A2는 수출 화면의 동작을 바꾸므로 �
 
 ## 아직 증명되지 않은 것
 
-- 기준선의 딱딱한 모션이 프롬프트와 참조 이미지의 부재에서 왔는지. R1이 시험한다.
-- Union 2.0 제어 분기가 ref2va 본체와 PDD 8스텝에서 제어를 지키는지.
-- 제어 분기 두 개를 이었을 때 화질이 유지되는지.
-- 5080에서 PDD와 양자화 어텐션을 켠 스텝 시간.
+- 기준선의 딱딱한 모션이 프롬프트에서 왔는지. R1에서는 모션이 풀렸지만(관찰) 카메라와 타이밍도 함께 풀렸다. 루브릭으로 매기지 않았다.
+- 제어 분기 두 개를 이었을 때 화질이 유지되는지. 루브릭으로 매기지 않았다.
+- 5080에서 양자화 어텐션(`--attention ck`)을 켠 스텝 시간.
 - 표정을 어느 채널로 넣을지. 에디터의 표정 채널이 프레임별 값으로 수출되는지도 확인하지 않았다.
 - 다시점 참조 이미지가 가림 뒤의 신원을 고치는지.
 - 학습 데이터와 학습 GPU.

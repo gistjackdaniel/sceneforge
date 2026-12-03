@@ -1,0 +1,50 @@
+{
+ "backbone": "MiniMax H3 Ref2VA",
+ "models": {
+  "unet": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+  "clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+  "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+  "audio_vae": "minimax_h3_audio_vae_fp32.safetensors"
+ },
+ "comfyui_commit": "2d06125c9fa2706ce468ec85c30485fec8b9a691",
+ "graph": "video_minimax_h3_r2v template, PDD recipe",
+ "pdd": "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+ "attention": "pytorch",
+ "reference_video": "cb-eval-h-cross-gray-f187fe84.mp4",
+ "video_channel": "gray",
+ "seed": 0,
+ "steps": 8,
+ "pictures": [
+  {
+   "subject": "A",
+   "file": "C:/Users/juhyeong/sceneforge/.local/camera-baseline/actors/photos/actor-a-s2.png",
+   "sha256": "447e8b887e871dd7137898b1369d03977fd60f9f34e4d6f782d8c136427d0e99"
+  },
+  {
+   "subject": "B",
+   "file": "C:/Users/juhyeong/sceneforge/.local/camera-baseline/actors/photos/actor-b-s2.png",
+   "sha256": "f47c7f449c1e5283cbfa344d0b7aaf76c3306bd1e8bc9ca04f94947c378e2fb6"
+  },
+  {
+   "subject": "room",
+   "file": "C:/Users/juhyeong/sceneforge/.local/camera-baseline/actors/photos/room-s1.png",
+   "sha256": "64e3cfae0837138bb7256ed629ca68f6b83492b5cbb9fca958a2b0f8a824af1c"
+  }
+ ],
+ "controls": [],
+ "sampler": "euler",
+ "scheduler": "pdd",
+ "prompt": "subject_definitions: <Subject 1> is the woman in the teal t-shirt, dark jeans and white sneakers, whose appearance comes from <Picture 1>. <Subject 2> is the man in the orange t-shirt, khaki trousers and brown shoes, whose appearance comes from <Picture 2>. <Subject 3> is an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks, whose look comes from <Picture 3>.\nsummary: [reference generation] One continuous 8-second shot in <Subject 3>: <Subject 1> and <Subject 2> move with natural, weighted body motion while the camera moves along a set path. The camera path and where each person stands come from <Video 1>.\nretention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing. <Subject 2> (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing. <Subject 3> (appears in [Shot 1]): partially_preserved - materials, colors and lighting; the furniture layout follows the shot. <Video 1> (camera movement and subject positions): weak_reference - only the camera path and where the people stand; its gray untextured look and stiff movement are not kept.\ndetailed_description: [Shot 1] <Subject 1> is the woman in the teal t-shirt, dark jeans and white sneakers. <Subject 2> is the man in the orange t-shirt, khaki trousers and brown shoes. From 0.0 s to 4.0 s, <Subject 1> stands in place and warmly waves their right hand high toward someone in front of them, then relaxes their arm, then holds still. From 2.0 s to 4.0 s, <Subject 2> waves with the left hand and walks forward, then holds still. Arms, hands and fingers move naturally and the people shift their weight as real people do. The scene stays inside <Subject 3>.\noverall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, with no speech, continuing throughout the video.\nnon_diegetic_music: N/A",
+ "bundle": ".local\\camera-baseline\\bundles-photoreal\\eval-h-cross-h3-ref2va-conditions.tar",
+ "spec": "h3-ref2va",
+ "shot": "eval-h-cross",
+ "frames": 192,
+ "size": [
+  1344,
+  768
+ ],
+ "fps": 24,
+ "seconds": 1906.4973559999999,
+ "peak_gpu_memory_gb_all_processes": 15.55859375,
+ "video": "eval-h-cross-h3-R1-s0.mp4"
+}

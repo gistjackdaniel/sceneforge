@@ -1,0 +1,38 @@
+[
+ {
+  "subject": "actor-a",
+  "seed": 2,
+  "size": [
+   768,
+   1344
+  ],
+  "prompt": "A photorealistic full-body photograph of an East Asian woman in her late twenties standing upright and facing the camera, arms relaxed and held slightly away from the sides of the body in an A-pose, open hands with relaxed, separated fingers clearly visible, wearing a plain teal short-sleeve crew-neck t-shirt, dark navy jeans and white sneakers, shoulder-length straight dark brown hair, natural skin texture, neutral friendly expression, the entire body from the top of the head to the feet in frame with margin, centered. Plain light gray seamless studio backdrop, soft even studio lighting, sharp focus, 50mm lens, high detail.",
+  "file": "actor-a-s2.png",
+  "model": "z_image_turbo_bf16",
+  "seconds": 5.1
+ },
+ {
+  "subject": "actor-b",
+  "seed": 2,
+  "size": [
+   768,
+   1344
+  ],
+  "prompt": "A photorealistic full-body photograph of a man in his early thirties standing upright and facing the camera, arms relaxed and held slightly away from the sides of the body in an A-pose, open hands with relaxed, separated fingers clearly visible, wearing a plain orange short-sleeve crew-neck t-shirt, khaki chino trousers and brown leather shoes, short dark brown hair, light stubble, natural skin texture, neutral friendly expression, the entire body from the top of the head to the feet in frame with margin, centered. Plain light gray seamless studio backdrop, soft even studio lighting, sharp focus, 50mm lens, high detail.",
+  "file": "actor-b-s2.png",
+  "model": "z_image_turbo_bf16",
+  "seconds": 5.1
+ },
+ {
+  "subject": "room",
+  "seed": 1,
+  "size": [
+   1344,
+   768
+  ],
+  "prompt": "A photorealistic photograph of an old-fashioned empty classroom with dark wooden floorboards, rows of vintage wooden school desks with metal chairs, a large blackboard on the far wall with an alphabet banner above it, a round wall clock, a cork notice board with pinned papers, tall windows with white blinds along the right wall, old cast-iron radiators under the windows, beige plaster walls with dark wooden wainscoting, soft daylight, eye level, wide angle.",
+  "file": "room-s1.png",
+  "model": "z_image_turbo_bf16",
+  "seconds": 5.1
+ }
+]
