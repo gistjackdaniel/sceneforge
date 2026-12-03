@@ -178,14 +178,15 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 
 ### 랩 서버로 이어가기 (2026-12-03)
 
-2026-12-03 14:20에 5080에서 멈추고 랩 서버에서 잇는다. 이 PC에는 R4와 R3s1 나머지 세 샷을 도는 체인이 아직 돌고 있다. 그 결과는 이 PC의 `.local/`에만 남는다.
+2026-12-03 15:05에 5080에서 멈추고 랩 서버에서 잇는다. 5080에서는 R4가 `eval-h-cross`, `eval-p-occlude` 두 샷까지 나왔다. 그 뒤 두 번째 클립의 VRAM 실패로 체인이 멈췄다.
 
 1. 설치. `apps/editor/scripts/h3_setup.md`의 순서대로 ComfyUI 0.47.0(`2d06125c9`), 모델 네 개, PDD 파일, Union 2.0 int8(`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`)을 받는다. `check_h3_runtime.py`가 모두 PASS인지 본다.
 2. 번들. `node apps/editor/scripts/export_conditions.mjs --specs h3-ref2va --out <dir>`로 다섯 샷을 다시 수출한다. 사실적인 배우의 메시는 커밋돼 있다. 수출은 GPU 브라우저로 한 샷에 약 80초, 번들 하나에 약 1 GB다.
 3. 참조. `--cast artifacts/h3-a5/cast.json`. 경로는 저장소 기준이므로 저장소 루트에서 돌린다.
 4. 실행. 비교를 지키려면 5080과 같은 int8 트렁크, PDD 8스텝, `--attention pytorch`로 돈다. 랩 GPU에서 BF16이나 다른 어텐션을 쓰면 R0p–R3s1을 다시 돌려 같은 조건에서 비교한다. 클립당 시간은 GPU가 달라 비교하지 않는다.
-   - R4: `--tag R4 --video none --control depth:1.0 --control pose_visible:0.7:0.6`, 다섯 샷.
-   - R3s1 나머지 세 샷: `--tag R3s1 --video none --control depth:1.0 --control pose_visible:0.7`.
+   - R4: `--tag R4 --video none --control depth:1.0 --control pose_visible:0.7:0.6`. 남은 샷은 `eval-both-orbit`, `eval-e-move`, `eval-e-cross`다. 랩 GPU가 달라 비교가 흔들리면 다섯 샷을 다시 돈다.
+   - R3s1 나머지 세 샷: `--tag R3s1 --video none --control depth:1.0 --control pose_visible:0.7`. 남은 샷은 `eval-p-occlude`, `eval-e-move`, `eval-e-cross`다.
+   - VRAM이 16 GB 안팎이면 클립마다 실행기를 따로 띄운다. 한 프로세스의 두 번째 이후 클립에서 `VRAM grow failed`가 났다(결과 문서의 "비용").
 5. 측정. `camera_metrics.py --estimator vggt`, `pose_metrics.py`. 바닥은 새 번들에서 다시 잰다. 기존 측정은 `artifacts/h3-a5/metrics/`에 있다.
 6. 루브릭. 블라인드 리뷰어 3명 이상이 R0, R1, R2, R3s1, R4의 identity와 포즈 칸을 매긴다.
 7. 판정과 목표 가족을 결과 문서에 적고 이 절의 A5를 닫는다.
