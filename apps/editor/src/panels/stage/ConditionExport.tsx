@@ -3,6 +3,7 @@ import { addTarFile } from "../../application/services/shotPassArchive";
 import {
   CONDITION_CHANNELS, CONDITION_ENCODING, CONDITION_SPECS, conditionFrameSchedule, conditionSize, instanceColor, type ConditionSpecId,
 } from "../../domain/render/conditionPasses";
+import { OPENPOSE_BODY, OPENPOSE_HAND_JOINTS } from "../../domain/render/poseKeypoints";
 import { generateHash, resolveCameraTakeFrames, selectedTake, type Shot } from "../../domain/shot";
 import type { OpenConditionCapture } from "./StageViewport";
 
@@ -73,7 +74,7 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
           rendered = session.frame(time, { fx, fy, cx, cy });
         }
         if (!rendered) throw new Error(`The viewport did not reach shot frame ${time.toFixed(2)}.`);
-        cameras.push({ index, shotFrame: time, seconds: time / shot.time.fps, ...rendered.camera });
+        cameras.push({ index, shotFrame: time, seconds: time / shot.time.fps, ...rendered.camera, people: rendered.people });
         for (const channel of CONDITION_CHANNELS) {
           addTarFile(parts, `${channel}/${String(index).padStart(4, "0")}.png`, [await png(rendered.channels[channel], size.width, size.height)]);
         }
@@ -93,6 +94,13 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
         bounds: session.bounds,
         instances: session.instances.map((instance, index) => ({ ...instance, index: index + 1, color: instanceColor(index + 1) })),
         cameraConvention: "opencv_c2w",
+        pose: {
+          format: "openpose-coco18-hands21",
+          body: OPENPOSE_BODY,
+          leftHand: OPENPOSE_HAND_JOINTS.left,
+          rightHand: OPENPOSE_HAND_JOINTS.right,
+          keypoint: "{ world: [x, y, z] meters, pixel: [u, v], depth: camera z meters, visible } or null when the rig lacks the joint or it is behind the camera",
+        },
         cameras,
       });
       json("scene.json", shot);

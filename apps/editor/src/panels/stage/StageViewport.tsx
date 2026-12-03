@@ -32,7 +32,8 @@ import { JointPickPriority } from "../../presentation/pose/pickPriority";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { bindViewportActorMotion, type ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { readGlbRig, type GlbRigRead } from "./readSkinnedMesh";
-import { ConditionPassRenderer, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
+import { ConditionPassRenderer, instanceColor, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
+import { poseFrame } from "../../domain/render/poseKeypoints";
 
 export type ConditionCaptureSession = {
   instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role">>;
@@ -856,6 +857,16 @@ export const StageViewport = ({
       const instances: ConditionInstance[] = [{ persistentId: "room", role: "room", root: api.worldRoot ?? floor }, ...subjects];
       const passes = new ConditionPassRenderer(renderer, width, height);
       const bounds = ConditionPassRenderer.bounds(instances);
+      // Joints come from the rig's own bones by SOMA name, so fingertips and eyes are there too.
+      const actors = instances.flatMap((instance, index) => {
+        if (instance.role !== "actor") return [];
+        const bones = new Map<string, THREE.Bone>();
+        instance.root.traverse((node) => {
+          if (node instanceof THREE.Bone) bones.set(node.name.replace(/^mixamorig\d*:?/, ""), node);
+        });
+        return [{ persistentId: instance.persistentId, color: instanceColor(index + 1), bones }];
+      });
+      const jointPosition = new THREE.Vector3();
       return {
         instances: instances.map(({ persistentId, role }) => ({ persistentId, role })),
         bounds,
@@ -865,7 +876,18 @@ export const StageViewport = ({
           const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])];
           updateCameraProjection(helperCam, { width, height, ...intrinsics });
           try {
-            return passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+            const rendered = passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+            const { people, pose, poseVisible } = poseFrame({
+              width, height, camera: rendered.camera, depth: rendered.channels.depth, instance: rendered.channels.instance,
+              actors: actors.map(({ persistentId, color, bones }) => ({
+                persistentId, color,
+                joint: (name: string) => {
+                  const bone = bones.get(name);
+                  return bone ? bone.getWorldPosition(jointPosition).toArray() : undefined;
+                },
+              })),
+            });
+            return { channels: { ...rendered.channels, pose, pose_visible: poseVisible }, camera: rendered.camera, people };
           } finally {
             updateCameraProjection(helperCam, shotProjectionRef.current);
           }

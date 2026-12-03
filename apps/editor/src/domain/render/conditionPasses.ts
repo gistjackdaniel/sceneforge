@@ -4,16 +4,23 @@ import * as THREE from "three";
  * Model-ready condition channels rendered from the live stage scene (real meshes, not proxies).
  * Every channel is an 8-bit RGB image at the video model's resolution.
  */
-export const CONDITION_CHANNELS = ["rgb", "depth", "normal", "world_position", "instance", "tracking"] as const;
+/** Channels the renderer draws from the scene. */
+export const RENDERED_CHANNELS = ["rgb", "depth", "depth_background", "normal", "world_position", "instance", "tracking"] as const;
+export type RenderedChannel = (typeof RENDERED_CHANNELS)[number];
+/** Rendered channels plus the skeleton images drawn from the actors' joints. */
+export const CONDITION_CHANNELS = [...RENDERED_CHANNELS, "pose", "pose_visible"] as const;
 export type ConditionChannel = (typeof CONDITION_CHANNELS)[number];
 
 export const CONDITION_ENCODING = {
   rgb: "sRGB previz render.",
   depth: "Linear camera z packed in 24 bits: z = depthFar * (R + G/255 + B/65025) / 255. Miss is white.",
+  depth_background: "The depth encoding with the actors hidden: the room and objects behind them.",
   normal: "World-space unit normal facing the camera, n * 0.5 + 0.5. Miss is black.",
   world_position: "(world - bounds.min) / (bounds.max - bounds.min), clamped. Miss is black.",
   instance: "Flat color per instance from the manifest table. Miss is black.",
   tracking: "Rest-pose position inside the mesh's rest bounding box. Follows the surface through skinning. Miss is black.",
+  pose: "DWPose-style skeleton of every actor's joints on black: OpenPose COCO-18 body and 21-point hands, occluded joints included. Points are in the manifest's per-camera `people`.",
+  pose_visible: "The pose skeleton with joints hidden behind another surface left out.",
 } as const satisfies Record<ConditionChannel, string>;
 
 /** The input format one video backbone was trained on. */
@@ -98,10 +105,21 @@ export type ConditionCamera = {
   depthFar: number;
 };
 
+export type RenderedFrame = {
+  /** Tightly packed RGB, top row first. */
+  channels: Record<RenderedChannel, Uint8Array>;
+  camera: ConditionCamera;
+};
+
+/** One keypoint: world position, pixel position, camera depth, and whether the actor's own surface shows there. */
+export type PoseKeypoint = { world: [number, number, number]; pixel: [number, number]; depth: number; visible: boolean };
+export type PosePerson = { persistentId: string; body: (PoseKeypoint | null)[]; leftHand: (PoseKeypoint | null)[]; rightHand: (PoseKeypoint | null)[] };
+
 export type ConditionFrame = {
   /** Tightly packed RGB, top row first. */
   channels: Record<ConditionChannel, Uint8Array>;
   camera: ConditionCamera;
+  people: PosePerson[];
 };
 
 const vertexShader = /* glsl */`
@@ -165,7 +183,7 @@ void main() {
 }
 `;
 
-const DATA_MODES: ReadonlyArray<Exclude<ConditionChannel, "rgb">> = ["depth", "normal", "world_position", "instance", "tracking"];
+const DATA_MODES = ["depth", "normal", "world_position", "instance", "tracking"] as const satisfies ReadonlyArray<RenderedChannel>;
 
 const srgbByte = (linear: number): number => {
   const value = Math.min(1, Math.max(0, linear));
@@ -222,7 +240,7 @@ export class ConditionPassRenderer {
     /** Helpers and gizmos that are in the scene but not in the shot. */
     hidden: readonly THREE.Object3D[];
     bounds: ConditionBounds;
-  }): ConditionFrame {
+  }): RenderedFrame {
     const { scene, camera, instances, hidden, bounds } = input;
     const { renderer, width, height } = this;
     const restore: Array<() => void> = [];
@@ -236,7 +254,7 @@ export class ConditionPassRenderer {
     const previousAlpha = renderer.getClearAlpha();
     const previousScissor = renderer.getScissorTest();
     const background = scene.background;
-    const channels = {} as Record<ConditionChannel, Uint8Array>;
+    const channels = {} as Record<RenderedChannel, Uint8Array>;
     try {
       hidden.forEach(hide);
       scene.updateMatrixWorld(true);
@@ -256,11 +274,13 @@ export class ConditionPassRenderer {
       const members = new Set<THREE.Object3D>();
       const boundsSize = new THREE.Vector3().fromArray(bounds.max).sub(new THREE.Vector3().fromArray(bounds.min));
       const active: THREE.ShaderMaterial[] = [];
+      const actorMeshes: THREE.Object3D[] = [];
       instances.forEach((instance, index) => {
         const [r, g, b] = instanceColor(index + 1);
         instance.root.traverseVisible((object) => {
           if (!(object instanceof THREE.Mesh)) return;
           members.add(object);
+          if (instance.role === "actor") actorMeshes.push(object);
           const material = this.materialFor(object);
           material.uniforms.uColor.value.setRGB(r / 255, g / 255, b / 255);
           material.uniforms.uBoundsMin.value.fromArray(bounds.min);
@@ -285,13 +305,14 @@ export class ConditionPassRenderer {
         renderer.setClearColor(new THREE.Color(miss, miss, miss), 1);
         renderer.clear();
         renderer.render(scene, camera);
-        renderer.readRenderTargetPixels(this.data, 0, 0, width, height, this.bytes);
-        channels[channel] = this.flip((source, target) => {
-          target[0] = this.bytes[source];
-          target[1] = this.bytes[source + 1];
-          target[2] = this.bytes[source + 2];
-        });
+        channels[channel] = this.readData();
       }
+      for (const material of active) material.uniforms.uMode.value = DATA_MODES.indexOf("depth");
+      actorMeshes.forEach(hide);
+      renderer.setClearColor(new THREE.Color(1, 1, 1), 1);
+      renderer.clear();
+      renderer.render(scene, camera);
+      channels.depth_background = this.readData();
     } finally {
       for (let index = restore.length - 1; index >= 0; index -= 1) restore[index]();
       scene.background = background;
@@ -332,6 +353,15 @@ export class ConditionPassRenderer {
     });
     this.materials.set(mesh, material);
     return material;
+  }
+
+  private readData(): Uint8Array {
+    this.renderer.readRenderTargetPixels(this.data, 0, 0, this.width, this.height, this.bytes);
+    return this.flip((source, target) => {
+      target[0] = this.bytes[source];
+      target[1] = this.bytes[source + 1];
+      target[2] = this.bytes[source + 2];
+    });
   }
 
   /** WebGL rows are bottom-up RGBA. The bundle stores top-down RGB. */
