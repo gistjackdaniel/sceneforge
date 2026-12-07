@@ -6,10 +6,17 @@ subjects defined from pictures, one retention line per reference, and the task t
 
 Appearance comes from the pictures. Body timing comes from the shot's Kimodo clips: each motion span becomes a timed
 sentence. A reference video, when given, is a weak reference for the camera path and where people stand only.
+`back_spans` reads from the bundle manifest when each actor shows the back to the camera. The prompt can say so,
+because the depth and pose control videos do not tell the front of a body from its back.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+# OpenPose COCO-18 (left, right) shoulders and hips. A person who faces the camera has the left joint on the image's right.
+FACING_PAIRS = ((5, 2), (11, 8))
+# A pair narrower than this share of the image width is side-on and does not vote.
+FACING_MIN_WIDTH = 0.02
 
 
 @dataclass(frozen=True)
@@ -34,7 +41,45 @@ def _action(prompt: str, label: str) -> str:
     return f"{label}: {text}"
 
 
-def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool) -> str:
+def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple[float, float]]]:
+    """Per actor `persistentId`, the (start, end) seconds where the actor's back faces the camera.
+
+    Each frame, the shoulder and hip pairs vote by which side of the image their left joint is on. A frame with no vote
+    (side-on, or the joints are missing) keeps the state before it. A run shorter than `min_seconds` takes the state
+    before it, so a turn does not flicker.
+    """
+    width, fps, cameras = manifest["width"], manifest["fps"], manifest["cameras"]
+    ids = [person["persistentId"] for person in cameras[0].get("people", [])]
+    spans: dict[str, list[tuple[float, float]]] = {}
+    for actor in ids:
+        states, away = [], False
+        for camera in cameras:
+            person = next((p for p in camera.get("people", []) if p["persistentId"] == actor), None)
+            votes = 0
+            for left, right in FACING_PAIRS:
+                a, b = (person["body"][left], person["body"][right]) if person else (None, None)
+                if a and b and abs(a["pixel"][0] - b["pixel"][0]) >= FACING_MIN_WIDTH * width:
+                    votes += 1 if a["pixel"][0] > b["pixel"][0] else -1
+            away = votes < 0 if votes else away
+            states.append(away)
+        runs = []  # [state, first frame, frame count]
+        for index, state in enumerate(states):
+            if runs and runs[-1][0] == state:
+                runs[-1][2] += 1
+            else:
+                runs.append([state, index, 1])
+        merged = []
+        for state, first, count in runs:
+            if merged and (count < min_seconds * fps or merged[-1][0] == state):
+                merged[-1][2] += count
+            else:
+                merged.append([state, first, count])
+        spans[actor] = [(first / fps, (first + count) / fps) for state, first, count in merged if state]
+    return spans
+
+
+def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back: dict[str, list[tuple[float, float]]] | None = None) -> str:
+    """`back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera."""
     labels = {picture.subject: f"<Subject {index}>" for index, picture in enumerate(cast, 1)}
     room = next((picture for picture in cast if picture.subject == "room"), None)
     actors = [picture for picture in cast if picture.subject != "room"]
@@ -79,6 +124,12 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool) -> s
     moving = {names.get(span["subjectId"]) for span in head.get("motionSpans", [])}
     still = [labels[picture.subject] for picture in actors if picture.subject not in moving]
     first_seen = " ".join(f"{labels[picture.subject]} is {picture.description}." for picture in actors)
+    shot_seconds = duration / fps
+    for picture in actors:
+        for start, end in (back or {}).get(picture.subject, []):
+            when = "for the whole shot" if start < 0.05 and end > shot_seconds - 0.05 else f"from {start:.1f} s to {end:.1f} s"
+            timeline.append(f"{labels[picture.subject]} has their back to the camera {when}: the camera sees the back of their "
+                            "head and body, not their face.")
     description = (f"[Shot 1] {first_seen} " + " ".join(timeline)
                    + (f" {' and '.join(still)} stays in place." if still else "")
                    + " Arms, hands and fingers move naturally and the people shift their weight as real people do."

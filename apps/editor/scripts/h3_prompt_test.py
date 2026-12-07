@@ -1,6 +1,6 @@
 import unittest
 
-from h3_prompt import CastPicture, reference_prompt
+from h3_prompt import CastPicture, back_spans, reference_prompt
 
 SCENE = {
     "time": {"fps": 16, "durationFrames": 128},
@@ -41,6 +41,38 @@ class ReferencePromptTest(unittest.TestCase):
         with_video = reference_prompt(SCENE, CAST, has_video=True)
         self.assertIn("<Video 1> (camera movement and subject positions): weak_reference", with_video)
         self.assertTrue(with_video.splitlines()[1].startswith("summary: [reference generation]"))
+
+    def test_says_when_an_actor_shows_the_back(self):
+        prompt = reference_prompt(SCENE, CAST, has_video=False, back={"B": [(0.0, 3.5)]})
+        self.assertIn("<Subject 2> has their back to the camera from 0.0 s to 3.5 s", prompt.splitlines()[3])
+        self.assertIn("<Subject 2> has their back to the camera for the whole shot",
+                      reference_prompt(SCENE, CAST, has_video=False, back={"B": [(0.0, 8.0)]}))
+        self.assertNotIn("back to the camera", reference_prompt(SCENE, CAST, has_video=False))
+
+
+def manifest(facings: list[str], fps: int = 10, width: int = 1000) -> dict:
+    """One actor; per frame its shoulders and hips face `toward` the camera, `away`, or `side` (too narrow to vote)."""
+    offset = {"toward": 50, "away": -50, "side": 5}
+    cameras = []
+    for index, facing in enumerate(facings):
+        body = [None] * 18
+        for left, right in ((5, 2), (11, 8)):
+            body[left] = {"pixel": [500 + offset[facing], 300]}
+            body[right] = {"pixel": [500 - offset[facing], 300]}
+        cameras.append({"seconds": index / fps, "people": [{"persistentId": "b", "body": body}]})
+    return {"width": width, "fps": fps, "cameras": cameras}
+
+
+class BackSpansTest(unittest.TestCase):
+    def test_finds_the_span_where_the_back_faces_the_camera(self):
+        self.assertEqual(back_spans(manifest(["away"] * 20 + ["toward"] * 20)), {"b": [(0.0, 2.0)]})
+
+    def test_a_side_on_frame_keeps_the_state_before_it(self):
+        self.assertEqual(back_spans(manifest(["away"] * 10 + ["side"] * 10 + ["toward"] * 10)), {"b": [(0.0, 2.0)]})
+
+    def test_a_short_flicker_is_not_a_turn(self):
+        self.assertEqual(back_spans(manifest(["away"] * 10 + ["toward"] * 2 + ["away"] * 10)), {"b": [(0.0, 2.2)]})
+        self.assertEqual(back_spans(manifest(["toward"] * 10 + ["away"] * 2 + ["toward"] * 10)), {"b": []})
 
 
 if __name__ == "__main__":

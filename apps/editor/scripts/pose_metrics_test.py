@@ -59,6 +59,32 @@ class PoseMetricsTest(unittest.TestCase):
         self.assertEqual(result["actors"]["a"]["lag_frames"], 2)
         self.assertIsNone(result["pck_hands"])
 
+    def test_facing_agrees_when_the_clip_shows_the_same_side_of_the_body(self):
+        people = [[person("a", f)] for f in range(FRAMES)]
+        result = score_clip(people, [[as_detection(person("a", f))] for f in range(FRAMES)], WIDTH, HEIGHT)
+        self.assertEqual(result["actors"]["a"]["facing_agreement"], 1.0)
+        self.assertEqual(result["actors"]["a"]["truth_facing_camera"], 1.0)  # the fixture's left shoulder is on the image's right
+
+    def test_facing_disagrees_when_the_clip_shows_the_other_side(self):
+        people = [[person("a", f)] for f in range(FRAMES)]
+        mirrored = []
+        for f in range(FRAMES):
+            keypoints, scores = as_detection(person("a", f))
+            keypoints[[5, 6, 11, 12]] = keypoints[[6, 5, 12, 11]]  # COCO shoulders and hips trade sides, as on a body turned around
+            mirrored.append([(keypoints, scores)])
+        self.assertEqual(score_clip(people, mirrored, WIDTH, HEIGHT)["actors"]["a"]["facing_agreement"], 0.0)
+
+    def test_a_side_on_body_gives_no_facing_vote(self):
+        side_on = []
+        for f in range(FRAMES):
+            truth_person = person("a", f)
+            truth_person["body"][5] = {"pixel": [truth_person["body"][2]["pixel"][0] + 5, 200], "visible": True}
+            truth_person["body"][11] = {"pixel": [truth_person["body"][8]["pixel"][0] + 5, 480], "visible": True}
+            side_on.append([truth_person])
+        result = score_clip(side_on, [[as_detection(frame[0])] for frame in side_on], WIDTH, HEIGHT)
+        self.assertIsNone(result["actors"]["a"]["facing_agreement"])
+        self.assertEqual(result["actors"]["a"]["facing_pairs"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import CastPicture, reference_prompt  # noqa: E402
+from h3_prompt import CastPicture, back_spans, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -209,6 +209,8 @@ def main() -> None:
     parser.add_argument("--video", choices=["gray", "depth", "none"], default="gray", help="What <Video 1> carries.")
     parser.add_argument("--cast", type=Path,
                         help="JSON list of {subject, file, description}: one <Picture N> per actor name and the room. Uses the reference-format prompt.")
+    parser.add_argument("--facing", action="store_true",
+                        help="With --cast, the prompt says when each actor shows the back to the camera, read from the manifest's joints.")
     parser.add_argument("--control", action="append", default=[], type=control_spec, metavar="CHANNEL:STRENGTH[:END]",
                         help=f"Bundle channel fed to the control branch. Channels: {', '.join(CONTROL_CHANNELS)}.")
     parser.add_argument("--tag", help="Recipe name in the output file names. Defaults to the video channel and sampler.")
@@ -278,7 +280,12 @@ def main() -> None:
                 (args.comfy_dir / "input" / file).write_bytes(data)
                 pictures.append(file)
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
-            prompt = reference_prompt(json.loads(bundle.read("scene.json")), cast, has_video=bool(reference)) if cast else args.prompt
+            scene = json.loads(bundle.read("scene.json"))
+            back = None
+            if args.facing:
+                names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
+                back = {names[actor]: spans for actor, spans in back_spans(manifest).items() if actor in names}
+            prompt = reference_prompt(scene, cast, has_video=bool(reference), back=back) if cast else args.prompt
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls))
             started = time.perf_counter()
@@ -307,7 +314,7 @@ def main() -> None:
                 "controls": [{"channel": channel, "strength": strength, "end_percent": end, "video": video}
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
-                "prompt": prompt, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
+                "prompt": prompt, "facing_text": args.facing, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
                 "frames": length, "size": [width, height], "fps": manifest["fps"], "seconds": seconds,
                 "peak_gpu_memory_gb_all_processes": gpu.peak_mib / 1024, "video": target.name,
             }

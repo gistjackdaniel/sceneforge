@@ -9,6 +9,9 @@ family, COCO-WholeBody 133 points), run once with fixed weights for every clip.
 - Gesture lag: the frame shift that best aligns the detected and true trajectories of the wrists (relative to the
   shoulder center) and ankles (relative to the hip center). Relative positions keep camera motion out. A positive lag
   means the clip moves later than the shot.
+- Facing agreement: the share of frames where the clip's person faces the same way as the shot's, toward the camera
+  or away from it. A person who faces the camera has the left shoulder and hip on the right of the image. A clip that
+  draws the front of an actor who shows the back scores near 0.
 
 Run in the WSL estimator env (`pip install rtmlib onnxruntime`):
 
@@ -26,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from camera_metrics import Bundle, video_frames
+from h3_prompt import FACING_MIN_WIDTH, FACING_PAIRS
 
 PCK_FRACTION = 0.05
 SCORE_MIN = 0.3
@@ -109,6 +113,23 @@ def best_lag(truth_tracks: list[np.ndarray], detected_tracks: list[np.ndarray], 
     return best
 
 
+def facing(truth_points: np.ndarray, found_points: np.ndarray, min_width_px: float) -> tuple[float | None, int, float | None]:
+    """(agreement, pairs counted, share of the counted true pairs that face the camera) over (F, 60, 2) pixels.
+
+    Each frame gives one vote per shoulder and hip pair that the truth shows wider than `min_width_px` and the detector
+    found. The vote agrees when left minus right x has the same sign in the clip as in the shot.
+    """
+    agree = total = toward = 0
+    for left, right in FACING_PAIRS:
+        true_width = truth_points[:, left, 0] - truth_points[:, right, 0]
+        found_width = found_points[:, left, 0] - found_points[:, right, 0]
+        counted = np.isfinite(found_width) & (np.abs(true_width) >= min_width_px)
+        agree += int(np.sum(np.sign(found_width[counted]) == np.sign(true_width[counted])))
+        total += int(counted.sum())
+        toward += int(np.sum(true_width[counted] > 0))
+    return (agree / total, total, toward / total) if total else (None, 0, None)
+
+
 def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[list[tuple[np.ndarray, np.ndarray]]],
                width: int, height: int) -> dict:
     """Pose numbers per actor and for the clip, from the manifest's people and the detector output of each frame."""
@@ -117,6 +138,7 @@ def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[li
     tallies = {actor: {"body": [0, 0], "hands": [0, 0], "detected_frames": 0} for actor in ids}
     tracks_truth = {actor: [] for actor in ids}
     tracks_detected = {actor: [] for actor in ids}
+    projected = {actor: [] for actor in ids}
     for people, detections in zip(people_per_frame, detections_per_frame):
         truths = [truth(person) for person in people]
         detected = match([points for points, _ in truths], [detection_as_truth_order(k, s) for k, s in detections])
@@ -130,16 +152,20 @@ def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[li
             tally["detected_frames"] += int(np.isfinite(found[list(LIMBS)]).any())
             tracks_truth[actor].append(np.where(visible[:, None], points, np.nan))
             tracks_detected[actor].append(found)
+            projected[actor].append(points)
     actors = {}
     for actor in ids:
         truth_points, found_points = np.stack(tracks_truth[actor]), np.stack(tracks_detected[actor])
         lag, r = best_lag([relative_track(truth_points, j, anchor) for j, anchor in TRACKS.values()],
                           [relative_track(found_points, j, anchor) for j, anchor in TRACKS.values()])
+        # Facing reads every projected joint, hidden or not: which way a body faces does not depend on what covers it.
+        agreement, pairs, toward = facing(np.stack(projected[actor]), found_points, FACING_MIN_WIDTH * width)
         tally = tallies[actor]
         actors[actor] = {
             "pck_body": tally["body"][0] / tally["body"][1] if tally["body"][1] else None, "visible_body": tally["body"][1],
             "pck_hands": tally["hands"][0] / tally["hands"][1] if tally["hands"][1] else None, "visible_hands": tally["hands"][1],
             "detection_rate": tally["detected_frames"] / len(people_per_frame), "lag_frames": lag, "lag_r": r,
+            "facing_agreement": agreement, "facing_pairs": pairs, "truth_facing_camera": toward,
         }
     body = [sum(tallies[a]["body"][i] for a in ids) for i in (0, 1)]
     hands = [sum(tallies[a]["hands"][i] for a in ids) for i in (0, 1)]
