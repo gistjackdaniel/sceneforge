@@ -30,7 +30,7 @@ SceneForge는 샷 하나를 3D 상태로 만들고, 그 상태를 영상 모델�
 | Phase 0. 측정 기준 | 데모 스크립트, 평가 프로토콜, 속성별 잠금 수준을 적은 문서 | | [Phase 0 문서](phase0/README.md) |
 | Phase 1. 편집할 수 있는 3D와 동작 | 세트 GLB와 리깅된 액터 가져오기. 사진으로 만든 전신 액터. 사람과 사물마다 `instanceId`와 자산 리비전 고정. Kimodo 타임라인의 프롬프트, 전신과 손발 자세 제약, 경로점. ARDY 실시간 조종. 웹캠 표정과 상체. 모션 리비전과 되돌리기. | 음성으로 표정을 만드는 Audio2Face-3D. 동작 지시 입력은 Action Graph를 저장하지만, 그 경로의 모션 모델은 스텁(`StubMotionModel`)이다. Kimodo와 이어져 있지 않다. | [Phase 1 편집 검증](phase1/review.md), `artifacts/phase1/` |
 | Phase 2. 휴대폰 카메라와 확정 렌더 | QR 페어링. iPhone Safari의 마커 촬영과 iPhone ARKit 앱. 테이크는 원본 샘플, 보정, 추적 이벤트, 스크래치 오디오를 가상 카메라 키와 따로 저장한다. 렌더 패스 내보내기. | exit criterion을 확인한 기록 문서 | [샷 작성 플로우](user-flows/shot-authoring.md)의 휴대폰 절, `apps/editor/scripts/verify-phase2.mjs` |
-| Phase 3. 영상 모델 기준선 | 조건 번들 내보내기. 카메라가 움직이는 평가 샷 5개. 카메라 기준선의 실행기와 측정 도구. | 실험군 `1-ref`, `2-depth`, `3-dar`, `4-code`의 비교와 G1, G2 판정. pose, identity, contact 측정 도구. | [카메라 기준선 결과](research/2026-12-02-camera-baseline.md), [H3 어댑터 계획](research/2026-12-02-h3-adapter-plan.md) |
+| Phase 3. 영상 모델 기준선 | 조건 번들 내보내기. 카메라가 움직이는 평가 샷 5개. 카메라 기준선의 실행기와 측정 도구. | 실험군 `1-ref`, `2-depth`, `3-dar`, `4-code`의 비교와 G1, G2 판정. pose, identity, contact 측정 도구. | [카메라 기준선 결과](research/2026-12-02-camera-baseline.md), [H3 어댑터 계획](research/2026-12-02-h3-adapter-plan.md), [해자 점검](research/2026-12-07-moat-coverage.md) |
 | Phase 4. 제약을 지키는 생성과 부분 수정 | 데이터만 있다. 수정 이벤트의 `preserve`와 `recompute` 목록, 출력의 제약 수준 `hard_locked`, `geometry_locked`, `generative`. | 잠금 정책의 실행. 확정 렌더와 생성 렌더의 합성. DCC 왕복. | |
 
 Phase 3의 첫 결과는 카메라 기준선이다. 학습하지 않은 H3 양자화본에 회색 프리비즈를 참조 영상으로 주면 5샷 평균 `cam_trans_m`이 0.0210 m다. 판정선 0.0628 m 안이라서 카메라 어댑터는 내지 않는다. 이 판정은 시드 하나로 낸 조건부 판정이다. 같은 실행에서 H3는 프리비즈의 딱딱한 모션과 마네킹 같은 외형도 따라 그렸다. 다음 작업은 그 문제를 다루는 H3 어댑터 계획이다.
