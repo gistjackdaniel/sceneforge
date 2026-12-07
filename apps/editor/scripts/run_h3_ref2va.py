@@ -8,6 +8,9 @@ the turbo LoRA: UNETLoader, CLIPLoader (minimax), MiniMaxH3ReferenceToVideo, res
 scheduler, BasicGuider (the checkpoints are CFG-distilled). Each seed writes `<shot>-h3-<channel>-s<seed>.mp4`
 and a run record. A clip whose video and record exist is skipped.
 
+`--proxy-prompt` leaves out of the reference-format prompt what the control videos carry: the camera clause with a
+depth control, the timed actions with a pose control. The text then does not restate the proxy.
+
 `--pdd` samples with the 8-step PDD distillation instead. It needs the ComfyUI-MiniMax-H3-PDD-Acc node pack and
 writes `<shot>-h3-<channel>-pdd<steps>-s<seed>.mp4`. See h3_setup.md.
 
@@ -33,7 +36,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import CastPicture, back_spans, reference_prompt  # noqa: E402
+from h3_prompt import CHANNEL_CARRIES, CastPicture, back_spans, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -213,6 +216,9 @@ def main() -> None:
                         help="With --cast, the prompt says when each actor shows the back to the camera, read from the manifest's joints.")
     parser.add_argument("--control", action="append", default=[], type=control_spec, metavar="CHANNEL:STRENGTH[:END]",
                         help=f"Bundle channel fed to the control branch. Channels: {', '.join(CONTROL_CHANNELS)}.")
+    parser.add_argument("--proxy-prompt", action="store_true",
+                        help="With --cast, the prompt leaves out what the --control videos carry: the camera clause with a depth control, "
+                             "the timed actions with a pose control.")
     parser.add_argument("--tag", help="Recipe name in the output file names. Defaults to the video channel and sampler.")
     parser.add_argument("--server", default="http://127.0.0.1:8190")
     parser.add_argument("--comfy-dir", type=Path, default=Path(__file__).parents[3] / ".local/comfyui/ComfyUI")
@@ -285,7 +291,8 @@ def main() -> None:
             if args.facing:
                 names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
                 back = {names[actor]: spans for actor, spans in back_spans(manifest).items() if actor in names}
-            prompt = reference_prompt(scene, cast, has_video=bool(reference), back=back) if cast else args.prompt
+            delegated = frozenset(CHANNEL_CARRIES[channel] for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
+            prompt = reference_prompt(scene, cast, has_video=bool(reference), back=back, delegated=delegated) if cast else args.prompt
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls))
             started = time.perf_counter()
@@ -314,7 +321,8 @@ def main() -> None:
                 "controls": [{"channel": channel, "strength": strength, "end_percent": end, "video": video}
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
-                "prompt": prompt, "facing_text": args.facing, "bundle": str(path), "spec": manifest["spec"], "shot": shot,
+                "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(delegated),
+                "bundle": str(path), "spec": manifest["spec"], "shot": shot,
                 "frames": length, "size": [width, height], "fps": manifest["fps"], "seconds": seconds,
                 "peak_gpu_memory_gb_all_processes": gpu.peak_mib / 1024, "video": target.name,
             }

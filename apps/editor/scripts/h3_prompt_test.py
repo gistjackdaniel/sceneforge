@@ -49,6 +49,21 @@ class ReferencePromptTest(unittest.TestCase):
                       reference_prompt(SCENE, CAST, has_video=False, back={"B": [(0.0, 8.0)]}))
         self.assertNotIn("back to the camera", reference_prompt(SCENE, CAST, has_video=False))
 
+    def test_leaves_the_body_timing_to_a_pose_control(self):
+        description = reference_prompt(SCENE, CAST, has_video=False, back={"B": [(0.0, 8.0)]},
+                                       delegated=frozenset({"body_timing"})).splitlines()[3]
+        self.assertEqual(description, "detailed_description: [Shot 1] <Subject 1> is the woman in the teal t-shirt. "
+                         "<Subject 2> is the man in the orange t-shirt. "
+                         "<Subject 2> has their back to the camera for the whole shot: the camera sees the back of their head and body, "
+                         "not their face. Arms, hands and fingers move naturally and the people shift their weight as real people do. "
+                         "The scene stays inside <Subject 3>.")
+
+    def test_leaves_the_camera_to_a_depth_control(self):
+        prompt = reference_prompt(SCENE, CAST, has_video=False, delegated=frozenset({"camera"}))
+        self.assertTrue(prompt.splitlines()[1].endswith("move with natural, weighted body motion."))
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 1> stands in place", prompt)
+        self.assertIn("while the camera moves along a set path.", reference_prompt(SCENE, CAST, has_video=False))
+
 
 def manifest(facings: list[str], fps: int = 10, width: int = 1000) -> dict:
     """One actor; per frame its shoulders and hips face `toward` the camera, `away`, or `side` (too narrow to vote)."""

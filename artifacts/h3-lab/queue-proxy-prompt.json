@@ -1,0 +1,72 @@
+{
+ "note": "Proxy-aware prompt: the text leaves the camera and the timed actions to the control videos. Pair each arm with the same shot and seed of queue-facing.json on the same machine (R3s1p with R3s1, R3s1facep with R3s1face). Moat coverage 2026-12-07, unit A6.",
+ "recipes": {
+  "R3s1p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--proxy-prompt"
+   ]
+  },
+  "R3s1facep": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing",
+    "--proxy-prompt"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R3s1p",
+   "shot": "eval-h-cross",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1facep",
+   "shot": "eval-h-cross",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1p",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1facep",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  }
+ ]
+}

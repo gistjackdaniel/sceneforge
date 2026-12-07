@@ -8,6 +8,9 @@ Appearance comes from the pictures. Body timing comes from the shot's Kimodo cli
 sentence. A reference video, when given, is a weak reference for the camera path and where people stand only.
 `back_spans` reads from the bundle manifest when each actor shows the back to the camera. The prompt can say so,
 because the depth and pose control videos do not tell the front of a body from its back.
+
+A signal goes in by one path. `delegated` names the signals that the control videos carry, and the prompt leaves those
+out, so the text does not compete with the proxy.
 """
 from __future__ import annotations
 
@@ -17,6 +20,8 @@ from dataclasses import dataclass
 FACING_PAIRS = ((5, 2), (11, 8))
 # A pair narrower than this share of the image width is side-on and does not vote.
 FACING_MIN_WIDTH = 0.02
+# The signal that each control channel carries, from the condition contract of the H3 adapter plan.
+CHANNEL_CARRIES = {"depth": "camera", "depth_background": "camera", "pose": "body_timing", "pose_visible": "body_timing"}
 
 
 @dataclass(frozen=True)
@@ -78,8 +83,13 @@ def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple
     return spans
 
 
-def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back: dict[str, list[tuple[float, float]]] | None = None) -> str:
-    """`back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera."""
+def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back: dict[str, list[tuple[float, float]]] | None = None,
+                     delegated: frozenset[str] = frozenset()) -> str:
+    """`back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
+
+    `delegated` holds values of `CHANNEL_CARRIES`. With `camera` the prompt drops the camera clause. With `body_timing`
+    it drops the timed actions and who stays in place.
+    """
     labels = {picture.subject: f"<Subject {index}>" for index, picture in enumerate(cast, 1)}
     room = next((picture for picture in cast if picture.subject == "room"), None)
     actors = [picture for picture in cast if picture.subject != "room"]
@@ -97,7 +107,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
     people = " and ".join(labels[picture.subject] for picture in actors)
     place = f" in {labels['room']}" if room else ""
     summary = (f"[reference generation] One continuous {duration / fps:.0f}-second shot{place}: {people} move with natural, "
-               "weighted body motion while the camera moves along a set path.")
+               "weighted body motion" + ("." if "camera" in delegated else " while the camera moves along a set path."))
     if has_video:
         summary += " The camera path and where each person stands come from <Video 1>."
 
@@ -123,6 +133,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
                         + (", then holds still." if end < min(span["endFrame"], duration) else "."))
     moving = {names.get(span["subjectId"]) for span in head.get("motionSpans", [])}
     still = [labels[picture.subject] for picture in actors if picture.subject not in moving]
+    if "body_timing" in delegated:
+        timeline, still = [], []
     first_seen = " ".join(f"{labels[picture.subject]} is {picture.description}." for picture in actors)
     shot_seconds = duration / fps
     for picture in actors:
@@ -130,10 +142,10 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
             when = "for the whole shot" if start < 0.05 and end > shot_seconds - 0.05 else f"from {start:.1f} s to {end:.1f} s"
             timeline.append(f"{labels[picture.subject]} has their back to the camera {when}: the camera sees the back of their "
                             "head and body, not their face.")
-    description = (f"[Shot 1] {first_seen} " + " ".join(timeline)
-                   + (f" {' and '.join(still)} stays in place." if still else "")
-                   + " Arms, hands and fingers move naturally and the people shift their weight as real people do."
-                   + (f" The scene stays inside {labels['room']}." if room else ""))
+    description = " ".join([
+        f"[Shot 1] {first_seen}", *timeline, *([f"{' and '.join(still)} stays in place."] if still else []),
+        "Arms, hands and fingers move naturally and the people shift their weight as real people do.",
+        *([f"The scene stays inside {labels['room']}."] if room else [])])
 
     return "\n".join([
         "subject_definitions: " + " ".join(definitions),
