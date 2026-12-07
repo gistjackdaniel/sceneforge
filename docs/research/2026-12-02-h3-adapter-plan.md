@@ -198,6 +198,11 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 
 2026-12-03 15:05에 5080에서 멈추고 랩 서버에서 잇는다. 5080에서는 R4가 `eval-h-cross`, `eval-p-occlude` 두 샷까지 나왔다. 그 뒤 두 번째 클립의 VRAM 실패로 체인이 멈췄다.
 
+2026-12-07 갱신. 아래 1–5의 명령은 [h3_setup.md의 "Run on the lab server"](../../apps/editor/scripts/h3_setup.md#run-on-the-lab-server)가 대신한다.
+- 번들은 다시 수출하지 않고 5080의 `bundles-photoreal` 다섯 개를 복사한다. `artifacts/h3-a5/bundles-photoreal.sha256`으로 같은 파일인지 확인한다.
+- 생성과 측정은 큐 파일과 [h3_queue.py](../../apps/editor/scripts/h3_queue.py)로 돈다. `artifacts/h3-lab/queue-facing.json`은 방향 문장 시험으로, 두 샷 × 두 레시피 × 시드 셋이다. `queue-a5.json`은 아래 4의 남은 클립이다.
+- 랩 서버는 INT8 텍스트 인코더를 쓴다. 5080은 NVFP4를 썼다. 그래서 같은 시드도 다른 클립이 된다. 레시피 비교는 한 기계의 클립끼리만 한다. 방향 큐의 시드 0 클립으로 기계 차이를 재고, 시드 차이 안이면 5080 결과와 한 표에 둔다.
+
 1. 설치. `apps/editor/scripts/h3_setup.md`의 순서대로 ComfyUI 0.47.0(`2d06125c9`), 모델 네 개, PDD 파일, Union 2.0 int8(`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`)을 받는다. `check_h3_runtime.py`가 모두 PASS인지 본다.
 2. 번들. `node apps/editor/scripts/export_conditions.mjs --specs h3-ref2va --out <dir>`로 다섯 샷을 다시 수출한다. 사실적인 배우의 메시는 커밋돼 있다. 수출은 GPU 브라우저로 한 샷에 약 80초, 번들 하나에 약 1 GB다.
 3. 참조. `--cast artifacts/h3-a5/cast.json`. 경로는 저장소 기준이므로 저장소 루트에서 돌린다.
