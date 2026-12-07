@@ -1,0 +1,39 @@
+{
+ "pck_body": 1.0,
+ "pck_hands": 0.9985556722689075,
+ "lag_frames_median_abs": 0.5,
+ "pck_threshold_px": 77.39767438366607,
+ "actors": {
+  "inst_fixture_actor_a": {
+   "pck_body": 1.0,
+   "visible_body": 2250,
+   "pck_hands": 0.9997343251859724,
+   "visible_hands": 3764,
+   "detection_rate": 1.0,
+   "lag_frames": 0,
+   "lag_r": 0.9630640410955936,
+   "facing_agreement": 1.0,
+   "facing_pairs": 384,
+   "truth_facing_camera": 1.0
+  },
+  "inst_fixture_actor_b": {
+   "pck_body": 1.0,
+   "visible_body": 2104,
+   "pck_hands": 0.9974039460020768,
+   "visible_hands": 3852,
+   "detection_rate": 1.0,
+   "lag_frames": -1,
+   "lag_r": 0.9018058937666483,
+   "facing_agreement": 1.0,
+   "facing_pairs": 384,
+   "truth_facing_camera": 1.0
+  }
+ },
+ "label": "R3s1",
+ "seed": 1,
+ "shot": "eval-both-orbit",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-both-orbit-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-probes/eval-both-orbit-h3-R3s1-s1.mp4",
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 40.318505259000005
+}

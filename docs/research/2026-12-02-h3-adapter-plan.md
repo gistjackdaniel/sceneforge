@@ -55,6 +55,22 @@ depth 제어 영상은 이 계약을 완전히 지키지 못한다. 번들의 `d
 
 2026-12-04에 이 나눔을 다시 보자는 제안을 [연기의 자연스러움](2026-12-04-performance-naturalness.md)에 적었다. 평가 샷의 배우는 샷의 절반 동안 멈춰 있고, 웹캠 표정은 생성 모델에 닿지 않는다.
 
+### 정밀도와 묶기 (2026-12-06)
+
+[RealGen.der 방향](2026-12-05-realgen-der-direction.md)의 순서 1이다. 위 표의 신호마다 두 가지를 더 적는다. 정밀도는 신호를 얼마나 좁게 따르는지다. 묶기는 신호가 화면의 어느 개체에 붙는지다.
+
+| 신호 | 정밀도 | 묶기 |
+| --- | --- | --- |
+| 카메라 궤적 | 프레임마다 `K`, `c2w` | 장면 전체에 붙는다. |
+| 배치 | 프레임마다. depth 제어 영상은 픽셀 단위다. | `instance` 색과 매니페스트 `instances[].persistentId`. H3는 `instance`를 받지 않는다. |
+| 외형 | 예시. 참조 이미지에 보이는 면만 정한다. | `<Picture i>`, `<Subject N>`(`cast.json`의 순서), `subject` 이름, `scene.json`의 `subjects[].name`, `persistentId`, `instance` 색의 사슬이다. 학습 없는 H3는 앞의 둘만 읽는다. |
+| 몸짓 타이밍 | 배우와 구간마다 `full`, `keypose`, `root`(이름은 임시). 지금 수단인 제어 강도와 끝 시점은 클립 전체에 하나라서 배우마다 다르게 줄 수 없다. 평가의 PCK와 시차는 `full`을 전제로 잰다. | 매니페스트 `cameras[].people[].persistentId`. 포즈 영상의 색은 OpenPose 관절 색이라 사람을 가르지 않는다. |
+| 표정 타이밍 | 정하지 않았다 | 정하지 않았다 |
+| 그 밖 | 말로 묘사 | 프롬프트의 `<Subject N>` |
+
+- 두 칸은 아직 매니페스트에 싣지 않는다. 지금 이 값을 읽는 코드가 없다. B1의 어댑터가 `instance`를 읽게 되면 `instances[]`에 `subject` 이름과 정밀도를 더한다.
+- 외형의 묶기는 학습 없는 경로에서 프롬프트 문장뿐이다. 그래서 등을 보이는 배우에게 정면 사진이 붙는다. 2026-12-06 프로브의 결과는 [프로브 결과](2026-12-06-realgen-probes.md)에 있다.
+
 ## H3가 지금 받는 입력
 
 | 입력 | 한도와 동작 | 출처 |
@@ -187,7 +203,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 3. 참조. `--cast artifacts/h3-a5/cast.json`. 경로는 저장소 기준이므로 저장소 루트에서 돌린다.
 4. 실행. 비교를 지키려면 5080과 같은 int8 트렁크, PDD 8스텝, `--attention pytorch`로 돈다. 랩 GPU에서 BF16이나 다른 어텐션을 쓰면 R0p–R3s1을 다시 돌려 같은 조건에서 비교한다. 클립당 시간은 GPU가 달라 비교하지 않는다.
    - R4: `--tag R4 --video none --control depth:1.0 --control pose_visible:0.7:0.6`. 남은 샷은 `eval-both-orbit`, `eval-e-move`, `eval-e-cross`다. 랩 GPU가 달라 비교가 흔들리면 다섯 샷을 다시 돈다.
-   - R3s1 나머지 세 샷: `--tag R3s1 --video none --control depth:1.0 --control pose_visible:0.7`. 남은 샷은 `eval-p-occlude`, `eval-e-move`, `eval-e-cross`다.
+   - R3s1 나머지 세 샷: `--tag R3s1 --video none --control depth:1.0 --control pose_visible:0.7`. 남은 샷은 `eval-p-occlude`, `eval-e-move`, `eval-e-cross`다. `eval-p-occlude` 시드 0은 2026-12-06에 5080에서 돌았다. 클립은 그 PC의 `.local/camera-baseline/runs/h3-probes/`에, 측정은 `artifacts/h3-probes/metrics/`에 있다.
    - VRAM이 16 GB 안팎이면 클립마다 실행기를 따로 띄운다. 한 프로세스의 두 번째 이후 클립에서 `VRAM grow failed`가 났다(결과 문서의 "비용").
 5. 측정. `camera_metrics.py --estimator vggt`, `pose_metrics.py`. 바닥은 새 번들에서 다시 잰다. 기존 측정은 `artifacts/h3-a5/metrics/`에 있다.
 6. 루브릭. 블라인드 리뷰어 3명 이상이 R0, R1, R2, R3s1, R4의 identity와 포즈 칸을 매긴다.
@@ -205,7 +221,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 | 새 입력 | 인코딩 | 겨냥하는 실패 |
 | --- | --- | --- |
 | 포즈 영상 | 영상 VAE, 24채널 | 몸짓 타이밍 |
-| `normal` | 영상 VAE, 24채널 | 앞뒤 구분. 2D 스켈레톤과 depth는 등을 돌린 사람과 마주 선 사람을 가르지 못한다. |
+| `normal` | 영상 VAE, 24채널 | 앞뒤 구분. 2D 스켈레톤과 depth는 등을 돌린 사람과 마주 선 사람을 가르지 못한다. 2026-12-06 정정: `normal`도 가르지 못한다. 앞뒤는 `tracking`에 있다([프로브 결과](2026-12-06-realgen-probes.md#다음), 측정). |
 | `instance` | 영상 VAE, 24채널 | 참조 이미지와 사람의 짝. 기준선의 `eval-h-cross`에서 두 배우의 셔츠 색이 바뀌었다. |
 | `tracking` | 영상 VAE, 24채널 | 표면의 시간 대응, 가림 뒤의 신원 |
 | world position | 영상 VAE, 24채널 | 월드 좌표의 배치, 접촉 |
@@ -254,9 +270,11 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 | identity | 정성 루브릭 "신원" 중앙값 | 다섯 샷 모두 4 이상 |
 | 모션 | 정성 루브릭 "포즈" 중앙값 | R0보다 1점 이상 높다 |
 | cost | 클립당 시간 | 적기만 한다 |
+| 동시 통과 | camera, pose 타이밍, pose 위치를 한 클립이 함께 넘는가. 선은 샷마다 그 샷의 바닥에서 잰다. | 선을 정하지 않았다. 다섯 샷 중 몇 샷인지 적는다. |
 
 - identity의 정량 도구(`id_occ`)는 아직 없다. 생기면 루브릭을 대신한다.
-- 프로토콜 §8의 루브릭에는 모션의 자연스러움을 따로 묻는 칸이 없다. "포즈" 칸의 3점("관절이 꺾이거나 미끄러진다")이 가장 가깝다. 칸을 더하려면 프로토콜을 먼저 고친다.
+- 동시 통과는 [joint_pass.py](../../apps/editor/scripts/joint_pass.py)가 센다(2026-12-06 제안). 가족별 평균이 선 안이어도 한 클립이 모든 선을 함께 넘는 경우는 드물 수 있다. 12-03 측정에서 함께 넘은 클립은 R1 `eval-p-occlude` 하나다(포즈까지 잰 28클립 중). 2026-12-06의 14클립에서는 없다. R3s1 시드 0은 `eval-both-orbit`에서 camera, `eval-h-cross`에서 pose 위치, `eval-p-occlude`에서 세 가족 모두 실패한다([프로브 결과](2026-12-06-realgen-probes.md#동시-통과)).
+- 모션의 자연스러움은 프로토콜 §8에 "자연스러움" 칸으로 더했다(2026-12-06 제안, 팀 확인 전). 이전에는 "포즈" 칸의 3점("관절이 꺾이거나 미끄러진다")이 가장 가까웠다.
 
 어댑터의 출시 판정은 이렇게 바꾼다. 어댑터를 붙인 H3가 R4보다 목표 가족의 대표 수치에서 유의하게 낫고, 나머지 가족이 위 선 안에 남을 때만 낸다.
 
