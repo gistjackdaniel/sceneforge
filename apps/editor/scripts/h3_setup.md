@@ -115,14 +115,50 @@ Use the model server container of [Run the model server in Docker](photo_avatar_
 		--models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
 	```
 
-6. Copy the bundles from the machine that exported them. The container sees `~/sceneforge/.local` as `/workspace/sceneforge/.local`.
+6. Copy the five photoreal bundles (4.9 GB) from the RTX 5080 PC, then check them in the container. The container sees `~/sceneforge/.local` as `/workspace/sceneforge/.local`.
 
 	```sh
-	scp .local/camera-baseline/bundles/*-h3-ref2va-conditions.tar <lab-host>:sceneforge/.local/camera-baseline/bundles/
+	# on the RTX 5080 PC, from the repository root
+	scp .local/camera-baseline/bundles-photoreal/*-h3-ref2va-conditions.tar <lab-host>:sceneforge/.local/camera-baseline/bundles-photoreal/
+	# in the container
+	cd /workspace/sceneforge/.local/camera-baseline && sha256sum -c ../../artifacts/h3-a5/bundles-photoreal.sha256
 	```
 
-7. Run the command of [Run](#run) in the container. Add `--comfy-dir /opt/runtimes/ComfyUI` and the `--models` value of step 5, and use `python` in place of the venv path.
-8. Copy `.local/camera-baseline/runs/h3` back with `scp`.
+	These are the bundles every 2026-12 clip was made from. A bundle exported again with `export_conditions.mjs` renders on another GPU and may differ by pixels. Its floors are then measured again, and its clips are not compared with the 5080 clips.
+
+7. Install the estimator environment for the measurements:
+
+	```sh
+	SF_CAM=/opt/runtimes/sf-cam bash apps/editor/scripts/setup_estimators.sh
+	```
+
+8. Generate a queue with the ComfyUI environment of step 3. `h3_queue.py` starts one runner process per clip and skips clips already on disk. Run it again after a stop.
+
+	```sh
+	python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-facing.json --runs .local/camera-baseline/runs/h3-lab \
+		--comfy-dir /opt/runtimes/ComfyUI --models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+	```
+
+9. Measure with the estimator environment, then judge:
+
+	```sh
+	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-facing.json \
+		--runs .local/camera-baseline/runs/h3-lab --metrics artifacts/h3-lab/metrics --camera-models /opt/runtimes/sf-cam/models
+	python apps/editor/scripts/joint_pass.py artifacts/h3-lab/metrics
+	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/contact_sheet.py --bundle .local/camera-baseline/bundles-photoreal/eval-h-cross-h3-ref2va-conditions.tar \
+		--out artifacts/h3-lab/sheets/eval-h-cross-facing.jpg .local/camera-baseline/runs/h3-lab/eval-h-cross-*.mp4
+	```
+
+10. Commit `artifacts/h3-lab/metrics` and the sheets. The clips stay in `.local`.
+
+### Compare with the RTX 5080 results
+
+The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another GPU. The same seed then gives another clip. The 5080 clips were the same bit for bit when run again, but only on that machine.
+
+- Compare two recipes only with clips from one machine. `queue-facing.json` runs both arms on the lab for that reason.
+- Seed 0 of `R3s1` and `R3s1face` also ran on the 5080, and their results are in `artifacts/h3-a5/metrics` and `artifacts/h3-probes/metrics`. The difference between the two machines on those clips is the machine gap. The seed gap on the 5080 was 0.015–0.030 m of camera and at most 0.002 of body PCK. While the machine gap stays inside it, 5080 and lab results can share a table.
+- Keep the INT8 trunk, PDD 8 steps and `--attention pytorch`. Another trunk or attention changes the clips again.
+- Do not compare the time per clip between machines.
 
 ## Machines
 
@@ -130,4 +166,5 @@ Use the model server container of [Run the model server in Docker](photo_avatar_
 | --- | --- |
 | RTX 2080 Ti 11 GB, driver 560.94 | The check fails on `cuda kernels` and `attention`. The driver supports CUDA 12.6 at most. Do not run H3 here. |
 | RTX 5080 16 GB | Not checked. The camera baseline ran with the INT8 trunk and the NVFP4 text encoder, without `--pdd` and without an attention flag. |
+| RTX 5080 16 GB, 2026-12-06 | The A5 and probe clips ran with the INT8 trunk, the NVFP4 text encoder, `--pdd` and `--attention pytorch`, one runner process per clip. A second clip in one ComfyUI process failed on VRAM 4 times out of 14. |
 | Lab server | Not installed. |
