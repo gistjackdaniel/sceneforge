@@ -11,6 +11,9 @@ and a run record. A clip whose video and record exist is skipped.
 `--proxy-prompt` leaves out of the reference-format prompt what the control videos carry: the camera clause with a
 depth control, the timed actions with a pose control. The text then does not restate the proxy.
 
+`--edit ANCHOR MASK` regenerates only the white region of a mask video from `edit_locality.py` and gives the control
+branch the anchor clip behind it. Composite and measure the result with `edit_locality.py`.
+
 `--pdd` samples with the 8-step PDD distillation instead. It needs the ComfyUI-MiniMax-H3-PDD-Acc node pack and
 writes `<shot>-h3-<channel>-pdd<steps>-s<seed>.mp4`. See h3_setup.md.
 
@@ -103,12 +106,17 @@ def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:
 
 
 def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
-          pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = ()) -> dict:
+          pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = (),
+          edit: tuple[str, str] | None = None) -> dict:
     """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe.
 
     `reference` and `pictures` are files in ComfyUI's input folder. Each control is (video file, strength, end percent). The
     controls chain on the trunk after the sigma shift, so their end percent reads the sampling curve that the sampler uses.
+    `edit` is (anchor clip, mask video). The first control then also gets the mask, white for the region to regenerate,
+    and the anchor as the video behind it.
     """
+    if edit and not controls:
+        raise ValueError("An edit rides on the control branch, so it needs a control.")
     gguf = {key: models[key].endswith(".gguf") for key in ("unet", "clip")}
     nodes = {
         "unet": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": models["unet"]}} if gguf["unet"]
@@ -147,6 +155,14 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
             "model": trunk, "model_patch": ["control_patch", 0], "vae": ["vae", 0], "strength": strength,
             "start_percent": 0.0, "end_percent": end, "control_video": [f"control_frames{index}", 0]}}
         trunk = [f"control{index}", 0]
+    if edit:
+        anchor, mask = edit
+        nodes["edit_anchor_load"] = {"class_type": "LoadVideo", "inputs": {"file": anchor}}
+        nodes["edit_anchor"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["edit_anchor_load", 0]}}
+        nodes["edit_mask_load"] = {"class_type": "LoadVideo", "inputs": {"file": mask}}
+        nodes["edit_mask_frames"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["edit_mask_load", 0]}}
+        nodes["edit_mask"] = {"class_type": "ImageToMask", "inputs": {"image": ["edit_mask_frames", 0], "channel": "red"}}
+        nodes["control0"]["inputs"] |= {"mask": ["edit_mask", 0], "source_video": ["edit_anchor", 0]}
     if pdd:
         nodes["pdd"] = {"class_type": "MiniMaxH3PDDAccApply", "inputs": {
             "model": trunk, "pdd_file": pdd, "nfe": str(steps), "lora_strength": 1.0, "head_strength": 1.0, "on_off_grid": "error"}}
@@ -219,6 +235,9 @@ def main() -> None:
     parser.add_argument("--proxy-prompt", action="store_true",
                         help="With --cast, the prompt leaves out what the --control videos carry: the camera clause with a depth control, "
                              "the timed actions with a pose control.")
+    parser.add_argument("--edit", nargs=2, type=Path, metavar=("ANCHOR", "MASK"),
+                        help="Regenerate only the white region of MASK (edit_locality.py mask) and keep ANCHOR, the approved clip, "
+                             "behind it. Rides on the first --control.")
     parser.add_argument("--tag", help="Recipe name in the output file names. Defaults to the video channel and sampler.")
     parser.add_argument("--server", default="http://127.0.0.1:8190")
     parser.add_argument("--comfy-dir", type=Path, default=Path(__file__).parents[3] / ".local/comfyui/ComfyUI")
@@ -244,6 +263,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     name = lambda manifest, seed: f"{manifest['shotId']}-h3-{recipe}-s{seed}"  # noqa: E731
     seeds = [int(seed) for seed in args.seeds.split(",")]
+    if args.edit and (not args.control or len(shots) != 1 or len(seeds) != 1):
+        raise SystemExit("--edit regenerates one anchor clip: give one bundle, one seed and at least one --control.")
     # Seed-major order: every shot gets seed 0 before any shot gets seed 1, so a stopped run still covers all shots.
     todo = [(seed, shot) for seed in seeds for shot in shots
             if not ((args.out / f"{name(shot[2], seed)}.mp4").exists() and (args.out / f"{name(shot[2], seed)}.json").exists())]
@@ -286,6 +307,12 @@ def main() -> None:
                 (args.comfy_dir / "input" / file).write_bytes(data)
                 pictures.append(file)
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
+            edit = None
+            if args.edit:
+                files = {source: f"cb-edit-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}.mp4" for source in args.edit}
+                for source, file in files.items():
+                    (args.comfy_dir / "input" / file).write_bytes(source.read_bytes())
+                edit = (files[args.edit[0]], files[args.edit[1]])
             scene = json.loads(bundle.read("scene.json"))
             back = None
             if args.facing:
@@ -294,7 +321,7 @@ def main() -> None:
             delegated = frozenset(CHANNEL_CARRIES[channel] for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
             prompt = reference_prompt(scene, cast, has_video=bool(reference), back=back, delegated=delegated) if cast else args.prompt
             prefix = f"camera-baseline/{name(manifest, seed)}"
-            nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls))
+            nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit)
             started = time.perf_counter()
             with GpuPeak() as gpu:
                 prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
@@ -322,6 +349,8 @@ def main() -> None:
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
                 "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(delegated),
+                "edit": {role: {"file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+                         for role, source in zip(("anchor", "mask"), args.edit)} if args.edit else None,
                 "bundle": str(path), "spec": manifest["spec"], "shot": shot,
                 "frames": length, "size": [width, height], "fps": manifest["fps"], "seconds": seconds,
                 "peak_gpu_memory_gb_all_processes": gpu.peak_mib / 1024, "video": target.name,

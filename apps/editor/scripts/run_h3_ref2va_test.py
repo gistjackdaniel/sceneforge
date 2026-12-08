@@ -49,6 +49,20 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(nodes["control0"]["inputs"]["model"], ["unet", 0])
         self.assertEqual(nodes["guider"]["inputs"]["model"], ["control0", 0])
 
+    def test_edit_gives_the_first_control_the_mask_and_the_anchor_behind_it(self):
+        nodes = build(pdd="pdd.safetensors", steps=8, controls=(("depth.mp4", 1.0, 1.0), ("pose.mp4", 0.7, 1.0)),
+                      edit=("anchor.mp4", "mask.mp4"))
+        first, second = nodes["control0"]["inputs"], nodes["control1"]["inputs"]
+        self.assertEqual(nodes[first["source_video"][0]]["inputs"]["video"], ["edit_anchor_load", 0])
+        self.assertEqual(nodes["edit_anchor_load"]["inputs"]["file"], "anchor.mp4")
+        self.assertEqual(nodes[first["mask"][0]], {"class_type": "ImageToMask", "inputs": {"image": ["edit_mask_frames", 0], "channel": "red"}})
+        self.assertEqual(nodes["edit_mask_load"]["inputs"]["file"], "mask.mp4")
+        self.assertNotIn("mask", second)
+
+    def test_edit_without_a_control_is_refused(self):
+        with self.assertRaises(ValueError):
+            build(edit=("anchor.mp4", "mask.mp4"))
+
     def test_gguf_files_load_through_the_gguf_loaders(self):
         nodes = build(models=MODELS | {"unet": "trunk.gguf", "clip": "encoder.gguf"})
         self.assertEqual(nodes["unet"], {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "trunk.gguf"}})

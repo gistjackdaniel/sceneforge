@@ -1,6 +1,6 @@
 import unittest
 
-from h3_prompt import CastPicture, back_spans, reference_prompt
+from h3_prompt import CastPicture, back_spans, expression_spans, reference_prompt
 
 SCENE = {
     "time": {"fps": 16, "durationFrames": 128},
@@ -19,6 +19,10 @@ CAST = [CastPicture("A", "a.png", "the woman in the teal t-shirt"), CastPicture(
         CastPicture("room", "room.png", "an old wooden classroom")]
 
 
+SMILE = {"fps": 4, "startFrame": 16, "channels": ["mouthSmileLeft", "mouthSmileRight", "jawOpen"],
+         "samples": [[0, 0, 0], [0.6, 0.6, 0], [0.8, 0.8, 0], [0.9, 0.9, 0], [0.5, 0.5, 0], [0, 0, 0], [0.9, 0.9, 0], [0, 0, 0]]}
+
+
 class ReferencePromptTest(unittest.TestCase):
     def test_has_the_six_sections_in_order(self):
         keys = [line.split(":", 1)[0] for line in reference_prompt(SCENE, CAST, has_video=False).splitlines()]
@@ -35,6 +39,27 @@ class ReferencePromptTest(unittest.TestCase):
         self.assertIn("From 0.0 s to 4.0 s, <Subject 1> stands in place and warmly waves their right hand, then holds still.", prompt)
         self.assertIn("From 2.0 s to 8.0 s, <Subject 2> waves with the left hand and walks forward.", prompt)
         self.assertLess(prompt.index("<Subject 1> stands"), prompt.index("<Subject 2> waves"))
+
+    def test_times_each_segment_of_a_multi_segment_clip(self):
+        scene = {**SCENE, "motionSources": {**SCENE["motionSources"], "wave": {
+            "prompt": "wave · idle", "fps": 30, "frameCount": 240, "segments": [
+                {"prompt": "A person waves their right hand.", "frames": 120}, {"prompt": "A person stands relaxed.", "frames": 120}]}}}
+        prompt = reference_prompt(scene, CAST, has_video=False)
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 1> waves their right hand. From 4.0 s to 8.0 s, <Subject 1> stands relaxed. ", prompt)
+        self.assertNotIn("holds still", prompt)
+
+    def test_says_when_a_face_track_shows_an_expression_even_with_a_pose_control(self):
+        scene = {**SCENE, "subjects": [{"id": "inst_a", "name": "A", "face": SMILE}, SCENE["subjects"][1]]}
+        prompt = reference_prompt(scene, CAST, has_video=False, delegated=frozenset({"body_timing"}))
+        self.assertIn("From 1.2 s to 2.2 s, <Subject 1> smiles.", prompt)
+        self.assertNotIn("<Subject 2> smiles", prompt)
+
+    def test_names_each_object_of_the_scene_even_with_the_controls_delegated(self):
+        scene = {**SCENE, "subjects": [*SCENE["subjects"], {"id": "box", "kind": "object", "name": "Box"},
+                                       {"id": "egg", "kind": "object", "name": "Egg"}]}
+        prompt = reference_prompt(scene, CAST, has_video=False, delegated=frozenset({"camera", "body_timing"}))
+        self.assertIn("A box stands in <Subject 3> and does not move. An egg stands in <Subject 3> and does not move.", prompt)
+        self.assertNotIn("stands in <Subject 3> and does not move", reference_prompt(SCENE, CAST, has_video=False))
 
     def test_mentions_the_reference_video_only_when_there_is_one(self):
         self.assertNotIn("<Video 1>", reference_prompt(SCENE, CAST, has_video=False))
@@ -79,6 +104,10 @@ def manifest(facings: list[str], fps: int = 10, width: int = 1000) -> dict:
 
 
 class BackSpansTest(unittest.TestCase):
+    def test_expression_spans_keep_runs_of_at_least_the_minimum(self):
+        self.assertEqual(expression_spans(SMILE, 16), [("smiles", 1.25, 2.25)])
+        self.assertEqual(expression_spans(SMILE, 16, min_seconds=0.2), [("smiles", 1.25, 2.25), ("smiles", 2.5, 2.75)])
+
     def test_finds_the_span_where_the_back_faces_the_camera(self):
         self.assertEqual(back_spans(manifest(["away"] * 20 + ["toward"] * 20)), {"b": [(0.0, 2.0)]})
 

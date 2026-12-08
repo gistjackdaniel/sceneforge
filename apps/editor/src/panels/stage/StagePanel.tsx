@@ -52,6 +52,7 @@ import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
+import { sampleFaceTrack } from "../../domain/performance/faceTrack";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
 import { KimodoTimeline, type KimodoEditor } from "./KimodoTimeline";
@@ -160,6 +161,15 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     }
     return poses;
   }, [shot, previewOnly, frame, motion.graph, motion.clips, draft?.id]);
+  const actorFaces = useMemo(() => {
+    const faces = new Map<string, LiveFaceFrame>();
+    if (!shot || previewOnly) return faces;
+    for (const subject of shot.subjects) {
+      const weights = subject.kind === "human" && subject.face ? sampleFaceTrack(subject.face, frame, shot.time.fps) : undefined;
+      if (weights) faces.set(subject.id, { subjectId: subject.id, weights });
+    }
+    return faces;
+  }, [shot, previewOnly, frame]);
   const reportActorSupport = useCallback((id: string, support: { body: boolean; face: boolean } | null) => {
     setActorSupport((previous) => {
       if (!support && !previous.has(id)) return previous;
@@ -723,7 +733,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
           onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
           overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView || following ? "record" : "build"}
-          actorMotion={actorMotion} liveMotion={liveMotion} conditionCapture={conditionCapture} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
+          actorMotion={actorMotion} actorFaces={actorFaces} liveMotion={liveMotion} conditionCapture={conditionCapture} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
           cameraViz={recording ? ui.cameraViz : { frustum: false, path: false, lookAtLine: false, keyframeMarkers: false }}
           cameraPose={takeRecording ? undefined : following ?? cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}

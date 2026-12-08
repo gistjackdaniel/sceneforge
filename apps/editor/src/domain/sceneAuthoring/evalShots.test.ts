@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { applyCommand } from "../../application/commands/apply";
 import type { Project } from "../project/types";
 import { selectedTake } from "../shot";
 import { parseShot } from "../shot/schema";
-import { EVAL_SHOTS, type EvalShotId } from "./evalShots";
-import { PHASE1_WORLD_ID } from "./phase1Demo";
+import { createEvalShot, EVAL_MOTIONS, EVAL_SHOTS, EVAL_VARIANTS, type EvalShotId, type EvalVariantId } from "./evalShots";
+import { PHASE1_ACTORS, PHASE1_WORLD_ID } from "./phase1Demo";
 
 const timestamp = "2026-12-01T00:00:00.000Z";
 const empty: Project = {
@@ -15,6 +17,7 @@ const empty: Project = {
   worlds: {}, assets: {}, caches: {}, connectors: {}, libraryNodeIds: [],
 };
 const ids = Object.keys(EVAL_SHOTS) as EvalShotId[];
+afterEach(() => vi.unstubAllGlobals());
 
 describe("moving-camera evaluation shots", () => {
   it("lists the five moving-camera shots of the protocol's evaluation set", () => {
@@ -36,7 +39,66 @@ describe("moving-camera evaluation shots", () => {
     expect(poses.size).toBeGreaterThanOrEqual(2);
   });
 
+  it.each(ids)("%s gives every actor a clip that lasts the whole shot, so nobody holds a pose because a clip ended", (id) => {
+    const shot = createEvalShot(id);
+    const spans = headSpans(shot);
+    expect(new Set(spans.map((span) => span.subjectId))).toEqual(new Set(Object.values(PHASE1_ACTORS)));
+    for (const span of spans) {
+      const source = shot.motionSources?.[span.sourceId];
+      expect(span.startFrame).toBe(0);
+      expect((source?.frameCount ?? 0) / (source?.fps ?? 1)).toBeGreaterThanOrEqual(shot.time.durationFrames / shot.time.fps);
+    }
+  });
+
+  it.each(Object.entries(EVAL_MOTIONS))("clip %s passes the editor's own check of the file it names", async (_, source) => {
+    const bytes = readFileSync(new URL(`../../../public${source.uri}`, import.meta.url));
+    vi.stubGlobal("fetch", async () => new Response(bytes));
+    await expect(loadKimodoMotion(source)).resolves.toBeDefined();
+  });
+
   it("refuses a shot id that is not built in", () => {
     expect(applyCommand(empty, { type: "INSTALL_DEMO_SHOT", shotId: "eval-h-static" }, { timestamp }).result.ok).toBe(false);
+  });
+});
+
+const headSpans = (shot: ReturnType<typeof createEvalShot>) =>
+  shot.revisions?.find((revision) => revision.id === shot.headRevisionId)?.motionSpans ?? [];
+
+describe("one-change variants of the eval shots", () => {
+  const variants = Object.keys(EVAL_VARIANTS) as EvalVariantId[];
+
+  it.each(variants)("%s installs as a parsed shot on its base's camera", (id) => {
+    const installed = applyCommand(empty, { type: "INSTALL_DEMO_SHOT", shotId: id }, { timestamp });
+    const shot = installed.project.shots?.[id];
+    if (!shot) throw new Error(`${id} was not installed.`);
+    expect(parseShot(JSON.parse(JSON.stringify(shot)))).toEqual(shot);
+    expect(selectedTake(shot)?.keys).toEqual(selectedTake(createEvalShot(EVAL_VARIANTS[id].base))?.keys);
+  });
+
+  it("changes only B's clip for the action edit", () => {
+    const base = headSpans(createEvalShot("eval-e-move"));
+    const edited = headSpans(createEvalShot("eval-e1-wave"));
+    const clipOf = (spans: typeof base, actor: string) => spans.find((span) => span.subjectId === actor)?.sourceId;
+    expect(clipOf(edited, PHASE1_ACTORS.a)).toBe(clipOf(base, PHASE1_ACTORS.a));
+    expect(clipOf(edited, PHASE1_ACTORS.b)).not.toBe(clipOf(base, PHASE1_ACTORS.b));
+  });
+
+  it("adds one box with the same instance id every time it is built", () => {
+    const objects = (shot: ReturnType<typeof createEvalShot>) => shot.subjects.flatMap((subject) => subject.kind === "object" ? [subject] : []);
+    const first = objects(createEvalShot("eval-e1-box", "2026-12-08T00:00:00.000Z"));
+    expect(first).toHaveLength(1);
+    expect(objects(createEvalShot("eval-e1-box", "2026-12-09T00:00:00.000Z"))[0]).toMatchObject({ instanceId: first[0].instanceId, representation: "box" });
+    expect(objects(createEvalShot("eval-e-move"))).toHaveLength(0);
+  });
+
+  it("gives actor A alone a face track that smiles, then looks surprised", () => {
+    const shot = createEvalShot("eval-x1-face");
+    const faces = shot.subjects.flatMap((subject) => subject.kind === "human" && subject.face ? [[subject.id, subject.face] as const] : []);
+    expect(faces.map(([id]) => id)).toEqual([PHASE1_ACTORS.a]);
+    const [, face] = faces[0];
+    const at = (seconds: number, channel: string) => face.samples[Math.round(seconds * face.fps)][face.channels.indexOf(channel)];
+    expect(at(2.5, "mouthSmileLeft")).toBeCloseTo(0.9);
+    expect(at(5.75, "jawOpen")).toBeCloseTo(0.6);
+    expect(at(4.5, "mouthSmileLeft") + at(4.5, "jawOpen")).toBe(0);
   });
 });

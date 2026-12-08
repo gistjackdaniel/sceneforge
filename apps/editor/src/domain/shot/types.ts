@@ -1,5 +1,6 @@
 import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
+import type { FaceTrack } from "../performance/faceTrack";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
@@ -109,6 +110,8 @@ export type PosedSubject = SubjectBase & {
   kind: "human" | "object";
   representation: "box" | "sphere" | "mesh" | "marker";
   motion: Motion;
+  /** Facial performance on the shot clock. Humans only. */
+  face?: FaceTrack;
   /**
    * Persistent instance id. Human maps to an actor, object to an object.
    * Absent on shots saved before the world-lane link; load fills it.

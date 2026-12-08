@@ -1,21 +1,56 @@
 import * as THREE from "three";
-import type { Quat, Shot, Vec3 } from "../shot/types";
-import { CLASSROOM_CASTS, classroomActorPlacement, createClassroomShot, PHASE1_MOTIONS } from "./phase1Demo";
+import type { FaceTrack } from "../performance/faceTrack";
+import { applyShotCommand } from "../shot/evolve";
+import type { MotionSource } from "../shot/motionConditions";
+import type { Quat, Shot, Transform, Vec3 } from "../shot/types";
+import { createPersistentIdFactory } from "../worlds/ids";
+import { CLASSROOM_CASTS, classroomActorPlacement, createClassroomShot, PHASE1_ACTORS } from "./phase1Demo";
 
 /**
  * Moving-camera shots of the Phase 0 evaluation set (`docs/phase0/02-evaluation-protocol.md` §9) in the classroom.
  * Clock is 16 fps, 128 frames, like the protocol shot. Cameras are `manual` takes with linear keys.
  *
- * The H, P and E performances (handshake, cup, hand edit) have no motion data yet. Each shot plays the
- * classroom clips (wave, bow, walk) in their place and keeps the camera move and the occlusion the protocol asks for.
+ * The H, P and E performances (handshake, cup, hand edit) have no motion data yet. Each shot plays a wave, a bow or a
+ * walk in their place and keeps the camera move and the occlusion the protocol asks for.
  */
+
+const KIMODO = "Kimodo-SOMA-RP-ArdyRep-v1.2";
+const IDLE = "A person stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around.";
+const WAVE = "A person stands in place and warmly waves their right hand high toward someone in front of them, then relaxes their arm.";
+const BOW = "A person stands with hands at their sides, makes a deep polite forward bow, then slowly stands straight again.";
+const WALK = "A person walks forward at a steady pace and stops.";
+const clip = (name: string, sha256: string, seed: number, segments: ReadonlyArray<[string, number]>,
+  waypoints: MotionSource["waypoints"] = []): MotionSource => ({
+  uri: `/motions/eval-${name}.json`, sha256, model: KIMODO, seed, fps: 30,
+  prompt: segments.map(([prompt]) => prompt).join(" · "),
+  frameCount: segments.reduce((total, [, frames]) => total + frames, 0),
+  segments: segments.map(([prompt, frames]) => ({ prompt, frames })),
+  waypoints,
+  constraints: [],
+});
+
+/**
+ * Kimodo clips of the eval shots, 8 s each (`.local/n1/requests`). Each plays the protocol action at its time with
+ * natural idle around it, so no actor holds a pose because a clip ended. The earlier clips were 2–4 s and left the
+ * actors still for 49–74% of the shot (docs/research/2026-12-04-performance-naturalness.md).
+ */
+export const EVAL_MOTIONS = {
+  wave: clip("wave", "537bbe21491f9afc48c0db6500a3b3278c615f7234cb63cb7c6a39827fe0d962", 2, [[WAVE, 120], [IDLE, 120]]),
+  bow: clip("bow", "3a9e7d0ee7f7d6a02e30f76b72e881e805d2e2ef1886a8a4911bc2f8dda4702a", 3, [[BOW, 120], [IDLE, 120]]),
+  bowAfterHalfSecond: clip("bow-after-15f", "ee66a9c8846f64da4ddb688d9776eca40e28dd7aa822c61f9c344f27852bd188", 3, [[IDLE, 15], [BOW, 120], [IDLE, 105]]),
+  bowAfterOneSecond: clip("bow-after-30f", "3228abba3751cc15623fb8516b48c79c562cc35dc665e746c305793475208f1e", 3, [[IDLE, 30], [BOW, 120], [IDLE, 90]]),
+  walkAfterTwoSeconds: clip("walk-after-60f", "3c995dab6378cafd10292ea0a0327afc11e6eb1568d497814f0ab9a70e87d21b", 0, [[IDLE, 60], [WALK, 60], [IDLE, 120]],
+    // The old walk's end point, so B still stops behind A.
+    [{ frame: 119, x: -0.399, z: 2.486 }, { frame: 239, x: -0.399, z: 2.486 }]),
+} as const;
+
 type EvalShotSpec = {
   name: string;
   /** What stands in for the protocol performance. */
   performance: string;
   camera: string;
   placement: { a: { at: Vec3; yaw: number }; b: { at: Vec3; yaw: number } };
-  motions: ReadonlyArray<{ actor: "a" | "b"; clip: keyof typeof PHASE1_MOTIONS; startFrame: number }>;
+  motions: ReadonlyArray<{ actor: "a" | "b"; clip: keyof typeof EVAL_MOTIONS }>;
   /** Linear camera keys. Each key aims the camera from `eye` at `target`. */
   keys: ReadonlyArray<{ frame: number; eye: Vec3; target: Vec3 }>;
 };
@@ -40,7 +75,7 @@ export const EVAL_SHOTS = {
     performance: "A waves in front. B walks away from the camera and stops behind A. The dolly's sideways drift brings B back into view on the right.",
     camera: "Slow dolly in, 0.6 m, drifting 1.2 m right.",
     placement: { a: { at: [1.2, 0, 0.9], yaw: 0 }, b: { at: [-0.23, 0, -0.4], yaw: Math.PI - 0.35 } },
-    motions: [{ actor: "a", clip: "wave", startFrame: 0 }, { actor: "b", clip: "walk", startFrame: 32 }],
+    motions: [{ actor: "a", clip: "wave" }, { actor: "b", clip: "walkAfterTwoSeconds" }],
     keys: [
       { frame: 0, eye: [0.7, 1.45, 4.4], target: [1.0, 1.0, -0.5] },
       { frame: LAST, eye: [1.9, 1.4, 3.8], target: [1.4, 1.0, -0.5] },
@@ -51,7 +86,7 @@ export const EVAL_SHOTS = {
     performance: "A bows in front with the back to the camera, B waves behind. A's body hides B while the camera moves.",
     camera: "Truck right to left, 2.2 m, with a small pan.",
     placement: { a: { at: [1.5, 0, 0.9], yaw: Math.PI }, b: { at: [1.0, 0, -1.4], yaw: 0 } },
-    motions: [{ actor: "a", clip: "bow", startFrame: 8 }, { actor: "b", clip: "wave", startFrame: 0 }],
+    motions: [{ actor: "a", clip: "bowAfterHalfSecond" }, { actor: "b", clip: "wave" }],
     keys: [
       { frame: 0, eye: [3.0, 1.45, 4.2], target: [1.8, 1.0, -0.4] },
       { frame: LAST, eye: [0.8, 1.45, 4.2], target: [1.1, 1.0, -0.4] },
@@ -62,7 +97,7 @@ export const EVAL_SHOTS = {
     performance: "A waves and B bows, side by side.",
     camera: "Orbit 60 degrees around the pair at 3.6 m.",
     placement: { a: { at: [0.7, 0, -0.8], yaw: 0 }, b: { at: [1.9, 0, -0.8], yaw: 0 } },
-    motions: [{ actor: "a", clip: "wave", startFrame: 0 }, { actor: "b", clip: "bow", startFrame: 16 }],
+    motions: [{ actor: "a", clip: "wave" }, { actor: "b", clip: "bowAfterOneSecond" }],
     keys: orbitKeys([1.3, 1.0, -0.8], 3.6, 1.5, -30, 30, 9),
   },
   "eval-e-move": {
@@ -70,7 +105,7 @@ export const EVAL_SHOTS = {
     performance: "B bows (the edited performance). A waves beside B.",
     camera: "Push in from the right with a pan, 2.1 m.",
     placement: { a: { at: [0.6, 0, -0.6], yaw: 0 }, b: { at: [1.9, 0, -0.2], yaw: 0 } },
-    motions: [{ actor: "a", clip: "wave", startFrame: 0 }, { actor: "b", clip: "bow", startFrame: 16 }],
+    motions: [{ actor: "a", clip: "wave" }, { actor: "b", clip: "bowAfterOneSecond" }],
     keys: [
       { frame: 0, eye: [2.8, 1.5, 4.0], target: [1.2, 1.0, -0.4] },
       { frame: LAST, eye: [1.5, 1.35, 2.4], target: [1.4, 1.0, -0.4] },
@@ -81,7 +116,7 @@ export const EVAL_SHOTS = {
     performance: "B bows (the edited performance) and straightens. The truck then hides B behind A for about one second. A waves in front.",
     camera: "Truck left to right, 1.2 m, with a small pan.",
     placement: { a: { at: [1.0, 0, 1.8], yaw: 0 }, b: { at: [1.6, 0, -1.4], yaw: 0 } },
-    motions: [{ actor: "a", clip: "wave", startFrame: 0 }, { actor: "b", clip: "bow", startFrame: 0 }],
+    motions: [{ actor: "a", clip: "wave" }, { actor: "b", clip: "bow" }],
     keys: [
       { frame: 0, eye: [-0.3, 1.45, 4.3], target: [0.7, 1.0, -0.5] },
       { frame: LAST, eye: [0.9, 1.45, 4.3], target: [1.3, 1.0, -0.5] },
@@ -99,21 +134,71 @@ const lookRotation = (eye: Vec3, target: Vec3): Quat => {
   return [camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w];
 };
 
-export const createEvalShot = (id: EvalShotId, timestamp = STAMP): Shot => {
-  const spec: EvalShotSpec = EVAL_SHOTS[id];
+/** A face track on the shot clock that eases each expression in and out over 0.25 s. It stands in for a webcam take. */
+const keyedFace = (events: ReadonlyArray<{ from: number; to: number; weights: Readonly<Record<string, number>> }>): FaceTrack => {
+  const channels = [...new Set(events.flatMap((event) => Object.keys(event.weights)))];
+  const ramp = 0.25;
+  const samples = Array.from({ length: EVAL_DURATION_FRAMES }, (_, frame) => channels.map((channel) => {
+    const seconds = frame / EVAL_FPS;
+    const levels = events.map((event) => (event.weights[channel] ?? 0)
+      * Math.min(1, Math.max(0, Math.min(seconds - event.from, event.to - seconds) / ramp)));
+    return Math.round(Math.max(...levels) * 1000) / 1000;
+  }));
+  return { fps: EVAL_FPS, startFrame: 0, channels, samples };
+};
+
+const BOX: Transform = { position: [1.0, 0.25, 0.6], rotationEuler: [0, 0.4, 0], scale: [0.5, 0.5, 0.5] };
+
+/**
+ * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
+ * of an approved clip: B's action changes, or a box comes in (taking it out again is `eval-e1-box` back to its base).
+ * X1 gives actor A a face track and asks whether the expressions reach the clip at their times.
+ */
+export const EVAL_VARIANTS = {
+  "eval-e1-wave": { base: "eval-e-move", name: "Eval · E1 · B waves instead of bowing", motions: { b: "wave" } },
+  "eval-e1-box": { base: "eval-e-move", name: "Eval · E1 · a box in front", box: BOX },
+  "eval-x1-face": {
+    base: "eval-e-move",
+    name: "Eval · X1 · A smiles, then looks surprised",
+    face: keyedFace([
+      { from: 1.5, to: 3.5, weights: { mouthSmileLeft: 0.9, mouthSmileRight: 0.9, cheekSquintLeft: 0.4, cheekSquintRight: 0.4 } },
+      { from: 5, to: 6.5, weights: { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, jawOpen: 0.6 } },
+    ]),
+  },
+} as const satisfies Record<string, { base: EvalShotId; name: string; motions?: { b: keyof typeof EVAL_MOTIONS }; box?: Transform; face?: FaceTrack }>;
+
+export type EvalVariantId = keyof typeof EVAL_VARIANTS;
+
+const isVariant = (id: string): id is EvalVariantId => Object.prototype.hasOwnProperty.call(EVAL_VARIANTS, id);
+
+export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP): Shot => {
+  const variant = isVariant(id) ? EVAL_VARIANTS[id] : undefined;
+  const spec: EvalShotSpec = EVAL_SHOTS[variant?.base ?? (id as EvalShotId)];
+  const motions = spec.motions.map((motion) => variant && "motions" in variant && motion.actor === "b" ? { ...motion, clip: variant.motions.b } : motion);
   const [first, ...rest] = spec.keys.map((key) => ({ frame: key.frame, position: key.eye, rotation: lookRotation(key.eye, key.target), focalLengthMm: FOCAL_MM }));
-  return createClassroomShot({
+  const shot = createClassroomShot({
     id,
-    name: spec.name,
+    name: variant?.name ?? spec.name,
     time: { fps: EVAL_FPS, durationFrames: EVAL_DURATION_FRAMES, origin: "clip_local" },
     placement: {
       a: classroomActorPlacement(spec.placement.a.at, spec.placement.a.yaw, CLASSROOM_CASTS.photoreal.a.scale),
       b: classroomActorPlacement(spec.placement.b.at, spec.placement.b.yaw, CLASSROOM_CASTS.photoreal.b.scale),
     },
     cast: "photoreal",
-    take: { id: `cam_${id.replace(/-/g, "_")}`, name: spec.camera, source: "manual", keys: [first, ...rest] },
+    take: { id: `cam_${(variant?.base ?? id).replace(/-/g, "_")}`, name: spec.camera, source: "manual", keys: [first, ...rest] },
     focalLengthMm: FOCAL_MM,
-    motions: spec.motions.map((motion) => ({ actor: motion.actor, source: PHASE1_MOTIONS[motion.clip], startFrame: motion.startFrame, endFrame: EVAL_DURATION_FRAMES })),
+    motions: motions.map((motion) => ({ actor: motion.actor, source: EVAL_MOTIONS[motion.clip], startFrame: 0, endFrame: EVAL_DURATION_FRAMES })),
     timestamp,
   });
+  if (variant && "face" in variant) {
+    return { ...shot, subjects: shot.subjects.map((subject) => subject.id === PHASE1_ACTORS.a && subject.kind === "human" ? { ...subject, face: variant.face } : subject) };
+  }
+  if (variant && "box" in variant) {
+    // Fixed id clock and bytes, so the box has the same instance id in every export.
+    const ids = createPersistentIdFactory({ now: () => 0, randomBytes: (length) => new Uint8Array(length) });
+    const added = applyShotCommand(shot, { type: "ADD_SUBJECT", shotId: shot.id, draft: { kind: "object", id: "subject-eval-box", name: "Box", primitive: "box", placement: variant.box } }, timestamp, { ids });
+    if (!added.ok) throw new Error(added.reason);
+    return added.shot;
+  }
+  return shot;
 };

@@ -4,8 +4,10 @@ The format follows MiniMax's "Full-Reference Mode Rewrite Output Format Guide"
 (huggingface.co/MiniMaxAI/MiniMax-H3, docs/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md): six `key: text` sections,
 subjects defined from pictures, one retention line per reference, and the task type in brackets.
 
-Appearance comes from the pictures. Body timing comes from the shot's Kimodo clips: each motion span becomes a timed
-sentence. A reference video, when given, is a weak reference for the camera path and where people stand only.
+Appearance comes from the pictures. Body timing comes from the shot's Kimodo clips: each motion span, or each prompt
+segment of a multi-segment clip, becomes a timed sentence. Facial expression comes from the actors' face tracks: each
+span where a named expression holds becomes a timed sentence (`expression_spans`). Each object of the scene gets a
+sentence that names it, because the controls give its shape but not what it is. A reference video, when given, is a weak reference for the camera path and where people stand only.
 `back_spans` reads from the bundle manifest when each actor shows the back to the camera. The prompt can say so,
 because the depth and pose control videos do not tell the front of a body from its back.
 
@@ -22,6 +24,14 @@ FACING_PAIRS = ((5, 2), (11, 8))
 FACING_MIN_WIDTH = 0.02
 # The signal that each control channel carries, from the condition contract of the H3 adapter plan.
 CHANNEL_CARRIES = {"depth": "camera", "depth_background": "camera", "pose": "body_timing", "pose_visible": "body_timing"}
+# Named expressions read from ARKit weights, in the order a sentence names them. A frame shows the expression when the
+# mean of its channels reaches the level.
+EXPRESSIONS = (
+    ("looks surprised, brows raised and mouth open", ("browInnerUp", "jawOpen"), 0.4),
+    ("smiles", ("mouthSmileLeft", "mouthSmileRight"), 0.4),
+    ("frowns", ("browDownLeft", "browDownRight", "mouthFrownLeft", "mouthFrownRight"), 0.4),
+    ("closes their eyes", ("eyeBlinkLeft", "eyeBlinkRight"), 0.7),
+)
 
 
 @dataclass(frozen=True)
@@ -44,6 +54,26 @@ def _action(prompt: str, label: str) -> str:
         if text.startswith(opening):
             return f"{label} {text[len(opening):]}"
     return f"{label}: {text}"
+
+
+def expression_spans(track: dict, shot_fps: float, min_seconds: float = 0.3) -> list[tuple[str, float, float]]:
+    """(words, start, end) seconds of each named expression in a face track, in time order. Runs under `min_seconds` drop."""
+    start = track["startFrame"] / shot_fps
+    column = {channel: index for index, channel in enumerate(track["channels"])}
+    spans = []
+    for words, channels, level in EXPRESSIONS:
+        if not all(channel in column for channel in channels):
+            continue
+        on = [sum(row[column[channel]] for channel in channels) / len(channels) >= level for row in track["samples"]]
+        first = None
+        for index, state in enumerate([*on, False]):
+            if state and first is None:
+                first = index
+            elif not state and first is not None:
+                if (index - first) / track["fps"] >= min_seconds:
+                    spans.append((words, start + first / track["fps"], start + index / track["fps"]))
+                first = None
+    return sorted(spans, key=lambda span: span[1])
 
 
 def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple[float, float]]]:
@@ -127,14 +157,30 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
         if not label or not source:
             continue
         # A clip plays once at its own rate and then holds its last pose until the span ends.
+        limit = min(span["endFrame"], duration)
         clip_frames = source["frameCount"] / source["fps"] * fps if source.get("frameCount") and source.get("fps") else span["endFrame"]
-        end = min(span["endFrame"], duration, span["startFrame"] + clip_frames)
-        timeline.append(f"From {_seconds(span['startFrame'], fps)} to {_seconds(end, fps)}, {_action(source['prompt'], label)}"
-                        + (", then holds still." if end < min(span["endFrame"], duration) else "."))
+        segments = source.get("segments") or [{"prompt": source["prompt"], "frames": clip_frames * source.get("fps", fps) / fps}]
+        start = span["startFrame"]
+        for segment in segments:
+            if start >= limit:
+                break
+            end = min(limit, start + segment["frames"] / source.get("fps", fps) * fps)
+            timeline.append(f"From {_seconds(start, fps)} to {_seconds(end, fps)}, {_action(segment['prompt'], label)}.")
+            start = end
+        if start < limit:
+            timeline[-1] = timeline[-1][:-1] + ", then holds still."
     moving = {names.get(span["subjectId"]) for span in head.get("motionSpans", [])}
     still = [labels[picture.subject] for picture in actors if picture.subject not in moving]
     if "body_timing" in delegated:
         timeline, still = [], []
+    for subject in scene["subjects"]:
+        label = labels.get(subject.get("name", ""))
+        if label and subject.get("face"):
+            timeline.extend(f"From {start:.1f} s to {end:.1f} s, {label} {words}." for words, start, end in expression_spans(subject["face"], fps))
+    # The depth control alone does not make an object appear (2026-12-08, measured), so the text names each one.
+    where = labels["room"] if room else "the scene"
+    objects = [f"{'An' if subject['name'][:1].lower() in 'aeiou' else 'A'} {subject['name'].lower()} stands in {where} and does not move."
+               for subject in scene["subjects"] if subject.get("kind") == "object" and subject.get("name")]
     first_seen = " ".join(f"{labels[picture.subject]} is {picture.description}." for picture in actors)
     shot_seconds = duration / fps
     for picture in actors:
@@ -143,7 +189,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
             timeline.append(f"{labels[picture.subject]} has their back to the camera {when}: the camera sees the back of their "
                             "head and body, not their face.")
     description = " ".join([
-        f"[Shot 1] {first_seen}", *timeline, *([f"{' and '.join(still)} stays in place."] if still else []),
+        f"[Shot 1] {first_seen}", *objects, *timeline, *([f"{' and '.join(still)} stays in place."] if still else []),
         "Arms, hands and fingers move naturally and the people shift their weight as real people do.",
         *([f"The scene stays inside {labels['room']}."] if room else [])])
 

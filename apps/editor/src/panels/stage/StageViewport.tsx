@@ -126,6 +126,8 @@ interface StageSceneApi {
 interface StageViewportProps {
   sceneObjects?: SceneObject[];
   actorMotion?: ReadonlyMap<string, ViewportActorMotion>;
+  /** Expressions from the shot's face tracks at the current frame, by subject. The webcam overrides its subject's. */
+  actorFaces?: ReadonlyMap<string, LiveFaceFrame>;
   liveFace?: RefObject<LiveFaceFrame | null>;
   onActorSupport?: (id: string, support: { body: boolean; face: boolean } | null) => void;
   selectedId?: string;
@@ -326,6 +328,7 @@ const applyRecordLook = (camera: THREE.PerspectiveCamera, dx: number, dy: number
 export const StageViewport = ({
   sceneObjects = [], selectedId, showCameraPreview = false, readOnly = false,
   actorMotion,
+  actorFaces,
   liveFace,
   onActorSupport,
   lighting = { intensity: 1.2, color: "#ffffff" },
@@ -384,6 +387,7 @@ export const StageViewport = ({
   const onJointRotateCommitRef = useRef(onJointRotateCommit);
   const onLiveCameraPoseRef = useRef(onLiveCameraPose);
   const actorMotionRef = useRef(actorMotion);
+  const actorFacesRef = useRef(actorFaces);
   const liveFaceRef = useRef(liveFace);
   const onActorSupportRef = useRef(onActorSupport);
   const cameraLockedRef = useRef(cameraLocked);
@@ -401,6 +405,7 @@ export const StageViewport = ({
   onJointRotateCommitRef.current = onJointRotateCommit;
   onLiveCameraPoseRef.current = onLiveCameraPose;
   actorMotionRef.current = actorMotion;
+  actorFacesRef.current = actorFaces;
   liveFaceRef.current = liveFace;
   onActorSupportRef.current = onActorSupport;
   cameraLockedRef.current = cameraLocked;
@@ -872,7 +877,7 @@ export const StageViewport = ({
         bounds,
         frame: (time, intrinsics) => {
           if (lastPlayheadRef.current !== time) return undefined;
-          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), null);
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), actorFacesRef.current?.get(id) ?? null);
           const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])];
           updateCameraProjection(helperCam, { width, height, ...intrinsics });
           try {
@@ -926,9 +931,10 @@ export const StageViewport = ({
         orbit.update();
       }
       if (!api.dragging) {
-        const expression = liveFaceRef.current?.current ?? null;
+        const live = liveFaceRef.current?.current ?? null;
         const steered = liveMotionRef.current?.current;
         for (const [id, binding] of api.actorBindings) {
+          const expression = live?.subjectId === id ? live : actorFacesRef.current?.get(id) ?? live;
           binding.update(id, steered?.subjectId === id ? steered.pose : actorMotionRef.current?.get(id), expression);
         }
       }
