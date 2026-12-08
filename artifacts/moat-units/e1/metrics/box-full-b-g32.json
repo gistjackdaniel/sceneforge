@@ -1,0 +1,14 @@
+{
+ "label": "box-full-b-g32",
+ "anchor": ".local\\camera-baseline\\runs\\h3-n1\\eval-e-move-h3-R3s1-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-n1\\eval-e1-box-h3-R3s1b-s0.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-box-g32.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 7.095917028988886,
+ "mad_in": 19.380978849083228,
+ "leak_out": 0.302422759743867,
+ "mask_share": 0.02727973776519614,
+ "lpips_out": 0.112968310713768,
+ "lpips_in": 0.3309435546398163
+}

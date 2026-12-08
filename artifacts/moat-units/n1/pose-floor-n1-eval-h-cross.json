@@ -1,0 +1,39 @@
+{
+ "pck_body": 0.9793083062370677,
+ "pck_hands": 0.9367796416752254,
+ "lag_frames_median_abs": 0.0,
+ "pck_threshold_px": 77.39767438366607,
+ "actors": {
+  "inst_fixture_actor_a": {
+   "pck_body": 1.0,
+   "visible_body": 2303,
+   "pck_hands": 1.0,
+   "visible_hands": 4934,
+   "detection_rate": 1.0,
+   "lag_frames": 0,
+   "lag_r": 0.9880117081269317,
+   "facing_agreement": 1.0,
+   "facing_pairs": 384,
+   "truth_facing_camera": 1.0
+  },
+  "inst_fixture_actor_b": {
+   "pck_body": 0.9351851851851852,
+   "visible_body": 1080,
+   "pck_hands": 0.8553147035779577,
+   "visible_hands": 3829,
+   "detection_rate": 0.6041666666666666,
+   "lag_frames": 0,
+   "lag_r": 0.9850199177521931,
+   "facing_agreement": 1.0,
+   "facing_pairs": 204,
+   "truth_facing_camera": 0.0
+  }
+ },
+ "label": "floor-n1",
+ "seed": null,
+ "shot": "eval-h-cross",
+ "bundle": ".local/camera-baseline/bundles-n1/eval-h-cross-h3-ref2va-conditions.tar",
+ "video": "bundle rgb (floor)",
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 39.955231145000006
+}

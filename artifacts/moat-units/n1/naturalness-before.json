@@ -1,0 +1,92 @@
+[
+ {
+  "bundle": "..\\..\\..\\.local\\camera-baseline\\bundles-photoreal\\eval-both-orbit-h3-ref2va-conditions.tar",
+  "shot": "eval-both-orbit",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.007464042648407074,
+    "jerk": 9.926811553101599,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.49214659685863876,
+    "contact_foot_speed": 0.013182299350933855,
+    "jerk": 19.13577433785506,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": "..\\..\\..\\.local\\camera-baseline\\bundles-photoreal\\eval-e-cross-h3-ref2va-conditions.tar",
+  "shot": "eval-e-cross",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.007464042648407074,
+    "jerk": 9.926811553101624,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.006736087171792896,
+    "jerk": 4.3939532520496964,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": "..\\..\\..\\.local\\camera-baseline\\bundles-photoreal\\eval-e-move-h3-ref2va-conditions.tar",
+  "shot": "eval-e-move",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.007464042648407067,
+    "jerk": 9.926811553101558,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.49214659685863876,
+    "contact_foot_speed": 0.013182299350933853,
+    "jerk": 19.13577433785506,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": "..\\..\\..\\.local\\camera-baseline\\bundles-photoreal\\eval-h-cross-h3-ref2va-conditions.tar",
+  "shot": "eval-h-cross",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.007464042648407084,
+    "jerk": 9.926811553101585,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.743455497382199,
+    "contact_foot_speed": 0.0,
+    "jerk": 49.81331963576452,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": "..\\..\\..\\.local\\camera-baseline\\bundles-photoreal\\eval-p-occlude-h3-ref2va-conditions.tar",
+  "shot": "eval-p-occlude",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.49214659685863876,
+    "contact_foot_speed": 0.011959636545119355,
+    "jerk": 16.891748504718826,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.4973821989528796,
+    "contact_foot_speed": 0.007740649123429431,
+    "jerk": 9.773478498641985,
+    "frames": 192
+   }
+  }
+ }
+]

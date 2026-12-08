@@ -1,0 +1,92 @@
+[
+ {
+  "bundle": ".local\\camera-baseline\\bundles-n1\\eval-h-cross-h3-ref2va-conditions.tar",
+  "shot": "eval-h-cross",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.0,
+    "contact_foot_speed": 0.012333902692664229,
+    "jerk": 14.457517320587126,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.0,
+    "contact_foot_speed": 0.14857374340166568,
+    "jerk": 27.103341861451344,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": ".local\\camera-baseline\\bundles-n1\\eval-p-occlude-h3-ref2va-conditions.tar",
+  "shot": "eval-p-occlude",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.005235602094240838,
+    "contact_foot_speed": 0.012440490855137052,
+    "jerk": 7.80876335746974,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.0,
+    "contact_foot_speed": 0.012676540556648795,
+    "jerk": 14.35804066016449,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": ".local\\camera-baseline\\bundles-n1\\eval-both-orbit-h3-ref2va-conditions.tar",
+  "shot": "eval-both-orbit",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.0,
+    "contact_foot_speed": 0.01233390269266427,
+    "jerk": 14.457517320587149,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.005235602094240838,
+    "contact_foot_speed": 0.010238327398781229,
+    "jerk": 7.272560311682625,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": ".local\\camera-baseline\\bundles-n1\\eval-e-move-h3-ref2va-conditions.tar",
+  "shot": "eval-e-move",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.0,
+    "contact_foot_speed": 0.012333902692664277,
+    "jerk": 14.45751732058716,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.005235602094240838,
+    "contact_foot_speed": 0.010238327398781243,
+    "jerk": 7.272560311682566,
+    "frames": 192
+   }
+  }
+ },
+ {
+  "bundle": ".local\\camera-baseline\\bundles-n1\\eval-e-cross-h3-ref2va-conditions.tar",
+  "shot": "eval-e-cross",
+  "actors": {
+   "inst_fixture_actor_a": {
+    "still": 0.0,
+    "contact_foot_speed": 0.012333902692664224,
+    "jerk": 14.457517320587181,
+    "frames": 192
+   },
+   "inst_fixture_actor_b": {
+    "still": 0.0,
+    "contact_foot_speed": 0.011254786282529974,
+    "jerk": 7.512308392620386,
+    "frames": 192
+   }
+  }
+ }
+]

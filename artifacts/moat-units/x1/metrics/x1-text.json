@@ -1,0 +1,23 @@
+{
+ "label": "x1-text",
+ "bundle": ".local\\camera-baseline\\bundles-n1\\eval-x1-face-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-n1/eval-x1-face-h3-R3s1-s0.mp4",
+ "actors": {
+  "inst_fixture_actor_a": {
+   "frames": 192,
+   "detected_share": 1.0,
+   "expressions": {
+    "looks surprised, brows raised and mouth open": {
+     "corr": 0.48682142400521355,
+     "lag_s": 0.20833333333333334,
+     "span_contrast": 0.07138811826955596
+    },
+    "smiles": {
+     "corr": -0.3752325631294447,
+     "lag_s": 0.75,
+     "span_contrast": -0.2038816375119455
+    }
+   }
+  }
+ }
+}
