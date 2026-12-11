@@ -367,6 +367,7 @@ export const generateHash = (shot: Shot): string => {
         representation: subject.representation,
         placement: subject.placement,
         motion: subject.motion,
+        proxyDetail: subject.proxyDetail,
       };
     }),
     camera: take

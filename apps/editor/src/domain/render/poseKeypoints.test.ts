@@ -66,7 +66,7 @@ describe("pose frame visibility", () => {
   const actorColor = [200, 10, 10] as const;
   const otherColor = [10, 200, 10] as const;
   const instance = fill((x) => (x < 50 ? [...actorColor] : [...otherColor]));
-  const actor = (wrist: [number, number, number]) => ({ persistentId: "a", color: actorColor, joint: (name: string) => (name === "RightHand" ? wrist : undefined) });
+  const actor = (wrist: [number, number, number]) => ({ persistentId: "a", color: actorColor, detail: "high" as const, joint: (name: string) => (name === "RightHand" ? wrist : undefined) });
   const wristIndex = OPENPOSE_BODY.indexOf("right_wrist");
 
   it("shows a joint on the actor's own surface and hides one behind another instance", () => {
@@ -82,5 +82,19 @@ describe("pose frame visibility", () => {
     expect(back.people[0].body[wristIndex]?.visible).toBe(false);
     expect(Array.from(back.poseVisible).every((value) => value === 0)).toBe(true);
     expect(Array.from(back.pose).some((value) => value > 0)).toBe(true);
+  });
+
+  it("draws what the actor's detail locks and lists the joints of every actor", () => {
+    // A wrist and a fingertip, 30 px apart, both on the actor's surface.
+    const joints: Record<string, [number, number, number]> = { RightHand: [-0.6, 0, 2.05], RightHandIndexEnd: [-0.6, 0.6, 2.05] };
+    const at = (detail: "low" | "mid" | "high") => poseFrame({ width, height, camera, depth, instance,
+      actors: [{ persistentId: "a", color: actorColor, detail, joint: (name: string) => joints[name] }] });
+    const lit = (image: Uint8Array, x: number, y: number) => pixel(image, width, x, y).some((value) => value > 0);
+    const [low, mid, high] = [at("low"), at("mid"), at("high")];
+    expect([lit(high.poseVisible, 20, 40), lit(high.poseVisible, 20, 69)]).toEqual([true, true]);
+    expect([lit(mid.poseVisible, 20, 40), lit(mid.poseVisible, 20, 69)]).toEqual([true, false]);
+    expect(Array.from(low.poseVisible).every((value) => value === 0)).toBe(true);
+    expect(Array.from(low.pose).every((value) => value === 0)).toBe(true);
+    expect(low.people).toEqual(high.people);
   });
 });

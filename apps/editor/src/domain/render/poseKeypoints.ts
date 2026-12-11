@@ -1,3 +1,5 @@
+import type { ProxyDetail } from "../shot/types";
+
 /**
  * OpenPose keypoints from a SOMA-77 rig, and the DWPose-style skeleton image that pose ControlNets read
  * (MiniMax H3 Fun ControlNet Union "Pose"). Body is COCO-18 order, each hand is the 21-point hand order.
@@ -148,14 +150,22 @@ export const drawPoseSkeleton = (width: number, height: number, people: readonly
 /** A keypoint is visible when its pixel shows the actor's own surface no more than this far in front of the joint. */
 const SELF_OCCLUSION_M = 0.15;
 
-type PoseActor = { persistentId: string; color: readonly [number, number, number]; joint: (name: string) => Vec3 | undefined };
+type PoseActor = { persistentId: string; color: readonly [number, number, number]; joint: (name: string) => Vec3 | undefined; detail: ProxyDetail };
+
+/** What the skeleton images show of an actor at each detail of its condition body. */
+const DRAWN: Record<ProxyDetail, { body: boolean; hands: boolean }> = {
+  low: { body: false, hands: false },
+  mid: { body: true, hands: false },
+  high: { body: true, hands: true },
+};
 type FrameCamera = { K: readonly (readonly number[])[]; c2w: readonly (readonly number[])[]; depthFar: number };
 type ProjectedKeypoint = { world: [number, number, number]; pixel: [number, number]; depth: number; visible: boolean };
 
 /**
  * Keypoints of every actor in one condition frame and the two skeleton images. Visibility reads the frame's
  * `depth` and `instance` channels: another instance at the pixel, or the actor's own surface more than
- * `SELF_OCCLUSION_M` in front of the joint, hides it.
+ * `SELF_OCCLUSION_M` in front of the joint, hides it. `people` lists every actor. The images leave out what
+ * the actor's `detail` does not lock.
  */
 export const poseFrame = (input: {
   width: number;
@@ -191,9 +201,10 @@ export const poseFrame = (input: {
       rightHand: points.right.map((point) => project(point, actor.color)),
     };
   });
-  const skeletons = (onlyVisible: boolean) => people.map((person) => {
+  const skeletons = (onlyVisible: boolean) => people.map((person, index) => {
     const pick = (point: ProjectedKeypoint | null) => (point && (!onlyVisible || point.visible) ? point.pixel : undefined);
-    return { body: person.body.map(pick), left: person.leftHand.map(pick), right: person.rightHand.map(pick) };
+    const { body, hands } = DRAWN[input.actors[index].detail];
+    return { body: body ? person.body.map(pick) : [], left: hands ? person.leftHand.map(pick) : [], right: hands ? person.rightHand.map(pick) : [] };
   });
   return {
     people,

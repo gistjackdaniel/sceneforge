@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { FaceTrack } from "../performance/faceTrack";
 import { applyShotCommand } from "../shot/evolve";
 import type { MotionSource } from "../shot/motionConditions";
-import type { Quat, Shot, Transform, Vec3 } from "../shot/types";
+import type { ProxyDetail, Quat, Shot, Transform, Vec3 } from "../shot/types";
 import { createPersistentIdFactory } from "../worlds/ids";
 import { CLASSROOM_CASTS, classroomActorPlacement, createClassroomShot, PHASE1_ACTORS } from "./phase1Demo";
 
@@ -153,6 +153,7 @@ const BOX: Transform = { position: [1.0, 0.25, 0.6], rotationEuler: [0, 0.4, 0],
  * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
  * of an approved clip: B's action changes, or a box comes in (taking it out again is `eval-e1-box` back to its base).
  * X1 gives actor A a face track and asks whether the expressions reach the clip at their times.
+ * K1 gives both actors one detail of the condition body and asks what the video model makes of what the bundle leaves out.
  */
 export const EVAL_VARIANTS = {
   "eval-e1-wave": { base: "eval-e-move", name: "Eval · E1 · B waves instead of bowing", motions: { b: "wave" } },
@@ -165,7 +166,10 @@ export const EVAL_VARIANTS = {
       { from: 5, to: 6.5, weights: { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, jawOpen: 0.6 } },
     ]),
   },
-} as const satisfies Record<string, { base: EvalShotId; name: string; motions?: { b: keyof typeof EVAL_MOTIONS }; box?: Transform; face?: FaceTrack }>;
+  "eval-k1-low": { base: "eval-e-move", name: "Eval · K1 · low condition bodies", detail: "low" },
+  "eval-k1-mid": { base: "eval-e-move", name: "Eval · K1 · mid condition bodies", detail: "mid" },
+  "eval-k1-high": { base: "eval-e-move", name: "Eval · K1 · high condition bodies", detail: "high" },
+} as const satisfies Record<string, { base: EvalShotId; name: string; motions?: { b: keyof typeof EVAL_MOTIONS }; box?: Transform; face?: FaceTrack; detail?: ProxyDetail }>;
 
 export type EvalVariantId = keyof typeof EVAL_VARIANTS;
 
@@ -192,6 +196,9 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
   });
   if (variant && "face" in variant) {
     return { ...shot, subjects: shot.subjects.map((subject) => subject.id === PHASE1_ACTORS.a && subject.kind === "human" ? { ...subject, face: variant.face } : subject) };
+  }
+  if (variant && "detail" in variant) {
+    return { ...shot, subjects: shot.subjects.map((subject) => subject.kind === "human" ? { ...subject, proxyDetail: variant.detail } : subject) };
   }
   if (variant && "box" in variant) {
     // Fixed id clock and bytes, so the box has the same instance id in every export.

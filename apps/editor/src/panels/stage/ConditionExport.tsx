@@ -3,6 +3,7 @@ import { addTarFile } from "../../application/services/shotPassArchive";
 import {
   CONDITION_CHANNELS, CONDITION_ENCODING, CONDITION_SPECS, conditionFrameSchedule, conditionSize, instanceColor, type ConditionSpecId,
 } from "../../domain/render/conditionPasses";
+import { proxyDetail } from "../../domain/render/conditionBody";
 import { OPENPOSE_BODY, OPENPOSE_HAND_JOINTS } from "../../domain/render/poseKeypoints";
 import { sampleFaceTrack } from "../../domain/performance/faceTrack";
 import { generateHash, resolveCameraTakeFrames, selectedTake, type Shot } from "../../domain/shot";
@@ -60,12 +61,12 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
     }
     const cameraTruth = resolveCameraTakeFrames(take, shot, { frames: times, imageSize: [size.width, size.height] });
     const faceAt = (persistentId: string, time: number) => {
-      // The capture names each instance by its subject id.
       const subject = shot.subjects.find((item) => item.id === persistentId);
       return subject?.kind === "human" && subject.face ? sampleFaceTrack(subject.face, time, shot.time.fps) : undefined;
     };
     setBusy(true);
-    const session = open(size);
+    // The capture names each instance by its subject id.
+    const session = open({ ...size, detail: (persistentId) => proxyDetail(shot.subjects.find((item) => item.id === persistentId)) });
     try {
       const parts: BlobPart[] = [];
       const cameras = [];
@@ -101,6 +102,10 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
         bounds: session.bounds,
         instances: session.instances.map((instance, index) => ({ ...instance, index: index + 1, color: instanceColor(index + 1) })),
         cameraConvention: "opencv_c2w",
+        body: {
+          detail: "instances[].detail of an actor. high: the actor's mesh. mid: a capsule mannequin on the rig's joints, without fingers. low: that mannequin standing with the arms down, moved only by the actor's root path and heading. Faces are neutral at every detail.",
+          people: "cameras[].people holds the rig's joints at every detail, also the ones the detail leaves to the video model. `visible` is tested against the body the bundle shows.",
+        },
         pose: {
           format: "openpose-coco18-hands21",
           body: OPENPOSE_BODY,

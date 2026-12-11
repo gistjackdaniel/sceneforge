@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { applyCommand } from "../../application/commands/apply";
 import type { Project } from "../project/types";
-import { selectedTake } from "../shot";
+import { generateHash, selectedTake } from "../shot";
 import { parseShot } from "../shot/schema";
 import { createEvalShot, EVAL_MOTIONS, EVAL_SHOTS, EVAL_VARIANTS, type EvalShotId, type EvalVariantId } from "./evalShots";
 import { PHASE1_ACTORS, PHASE1_WORLD_ID } from "./phase1Demo";
@@ -100,5 +100,20 @@ describe("one-change variants of the eval shots", () => {
     expect(at(2.5, "mouthSmileLeft")).toBeCloseTo(0.9);
     expect(at(5.75, "jawOpen")).toBeCloseTo(0.6);
     expect(at(4.5, "mouthSmileLeft") + at(4.5, "jawOpen")).toBe(0);
+  });
+
+  it("sets one condition detail on both actors of the K1 shots and changes nothing else", () => {
+    const base = createEvalShot("eval-e-move");
+    const hashes = (["low", "mid", "high"] as const).map((detail) => {
+      const shot = createEvalShot(`eval-k1-${detail}`);
+      expect(shot.subjects.map((subject) => subject.kind === "human" && subject.proxyDetail)).toEqual([detail, detail]);
+      const staged = (subjects: typeof shot.subjects) => subjects.map(({ id, uri, placement, visible }) => ({ id, uri, placement, visible }));
+      expect(staged(shot.subjects)).toEqual(staged(base.subjects));
+      expect(headSpans(shot)).toEqual(headSpans(base));
+      return generateHash(shot);
+    });
+    expect(new Set([...hashes, generateHash(base)]).size).toBe(4);
+    // A shot saved before the detail existed keeps its hash.
+    expect(generateHash({ ...base, subjects: base.subjects.map((subject) => ({ ...subject, proxyDetail: undefined })) })).toBe(generateHash(base));
   });
 });

@@ -1,4 +1,4 @@
-import { Group, Matrix4, Quaternion, Vector3, type Object3D } from "three";
+import { Bone, Group, Matrix4, Quaternion, Vector3, type Object3D } from "three";
 import type { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
 import { applyLiveFace, bindFaceRig, type LiveFaceFrame } from "../scene/faceRig";
 import { applySomaFrame, bindSomaRig } from "../scene/somaRetarget";
@@ -13,6 +13,11 @@ export const bindViewportActorMotion = (placement: Object3D, model: Object3D) =>
   const body = bindSomaRig(root);
   const face = bindFaceRig(root);
   const rest = body.joints.map(({ bone }) => ({ bone, position: bone.position.clone(), rotation: bone.quaternion.clone() }));
+  // The root is not placed yet and the bones are at rest, so these world positions are in the actor's own frame.
+  const restJoints = new Map<string, Vector3>();
+  root.traverse((node) => {
+    if (node instanceof Bone) restJoints.set(node.name.replace(/^mixamorig\d*:?/, ""), node.getWorldPosition(new Vector3()));
+  });
   placement.add(root);
 
   let previousMotion: ViewportActorMotion | undefined;
@@ -25,6 +30,10 @@ export const bindViewportActorMotion = (placement: Object3D, model: Object3D) =>
   const scale = new Vector3();
   return {
     support: { body: body.joints.length > 3 && body.joints.some((joint) => joint.sourceName === "Hips"), face: face.length > 0 },
+    /** The actor's frame. Its world matrix carries the root path, the heading and the scale. Bones pose the body inside it. */
+    root,
+    /** Rest position of each bone in the actor's frame, by bone name. */
+    restJoints: restJoints as ReadonlyMap<string, Vector3>,
     update(subjectId: string, pose: ViewportActorMotion | undefined, expression: LiveFaceFrame | null) {
       // The webcam aims the upper body from the pose underneath it, so that pose is laid down again while it aims.
       const aims = expression?.subjectId === subjectId ? expression.body : undefined;

@@ -107,23 +107,24 @@ def read_mp4(path: Path) -> tuple[np.ndarray, float]:
         return np.stack([frame.to_ndarray(format="rgb24") for frame in container.decode(stream)]), float(stream.average_rate)
 
 
+def reference_frame(bundle: Bundle, channel: str, index: int) -> np.ndarray:
+    """(H, W, 3) uint8 frame of one editor channel: gray previz, inverse depth (near white, far and miss black), or a skeleton."""
+    if channel == "gray":
+        luma = bundle.image("rgb", index).astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+        return np.repeat(np.round(luma).astype(np.uint8)[..., None], 3, -1)
+    if channel in ("pose", "pose_visible"):
+        return bundle.image(channel, index)
+    z = bundle.depth(index, channel)
+    hit = z > 0
+    inverse = np.where(hit, 1 / np.maximum(z, 1e-3), 0)
+    low, high = inverse[hit].min(), inverse[hit].max()
+    gray = np.where(hit, (inverse - low) / max(high - low, 1e-9), 0)
+    return np.repeat((gray * 255).round().astype(np.uint8)[..., None], 3, -1)
+
+
 def reference_frames(bundle: Bundle, channel: str) -> np.ndarray:
-    """(F, H, W, 3) uint8 frames of one editor channel: gray previz, inverse depth (near white, far and miss black), or a skeleton."""
-    frames = []
-    for index in range(len(bundle.manifest["cameras"])):
-        if channel == "gray":
-            luma = bundle.image("rgb", index).astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
-            frames.append(np.repeat(np.round(luma).astype(np.uint8)[..., None], 3, -1))
-        elif channel in ("pose", "pose_visible"):
-            frames.append(bundle.image(channel, index))
-        else:
-            z = bundle.depth(index, channel)
-            hit = z > 0
-            inverse = np.where(hit, 1 / np.maximum(z, 1e-3), 0)
-            low, high = inverse[hit].min(), inverse[hit].max()
-            gray = np.where(hit, (inverse - low) / max(high - low, 1e-9), 0)
-            frames.append(np.repeat((gray * 255).round().astype(np.uint8)[..., None], 3, -1))
-    return np.stack(frames)
+    """(F, H, W, 3) uint8 frames of one editor channel, as the model gets them."""
+    return np.stack([reference_frame(bundle, channel, index) for index in range(len(bundle.manifest["cameras"]))])
 
 
 def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:

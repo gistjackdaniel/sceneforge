@@ -31,12 +31,16 @@ import { smplxJointForRigPart } from "../../domain/performance/rigJoints";
 import { JointPickPriority } from "../../presentation/pose/pickPriority";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { bindViewportActorMotion, type ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
+import { ConditionBodyMesh } from "../../presentation/viewport/conditionBodyMesh";
 import { readGlbRig, type GlbRigRead } from "./readSkinnedMesh";
+import { bodyLength, mannequin, standing, type Joints } from "../../domain/render/conditionBody";
 import { ConditionPassRenderer, instanceColor, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
 import { poseFrame } from "../../domain/render/poseKeypoints";
+import type { ProxyDetail } from "../../domain/shot/types";
 
 export type ConditionCaptureSession = {
-  instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role">>;
+  /** `detail` is what an actor was rendered at: `high` when its rig cannot carry the stand-in body it was asked for. */
+  instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role"> & { detail?: ProxyDetail }>;
   bounds: ConditionBounds;
   /**
    * Renders the shot camera's view through `intrinsics`, pixels at the session size.
@@ -45,7 +49,7 @@ export type ConditionCaptureSession = {
   frame(time: number, intrinsics: { fx: number; fy: number; cx: number; cy: number }): ConditionFrame | undefined;
   dispose(): void;
 };
-export type OpenConditionCapture = (size: { width: number; height: number }) => ConditionCaptureSession;
+export type OpenConditionCapture = (input: { width: number; height: number; detail: (persistentId: string) => ProxyDetail }) => ConditionCaptureSession;
 
 export interface StageObjectTransform {
   id: string;
@@ -854,50 +858,89 @@ export const StageViewport = ({
     const shotHelpers = () => [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(),
       kimodoTransform.getHelper(), grid,
       ...Array.from(objects.values()).filter((object) => object.userData.marker)];
-    const openConditionCapture: OpenConditionCapture = ({ width, height }) => {
+    const openConditionCapture: OpenConditionCapture = ({ width, height, detail }) => {
       const subjects = [...objects.entries()]
         .filter(([id, object]) => object.visible && !object.userData.marker && objectKinds.get(id) !== "camera")
         .sort(([left], [right]) => (left < right ? -1 : 1))
         .map(([id, root]): ConditionInstance => ({ persistentId: id, role: objectKinds.get(id) === "actor" ? "actor" : "object", root }));
-      const instances: ConditionInstance[] = [{ persistentId: "room", role: "room", root: api.worldRoot ?? floor }, ...subjects];
+      const placed: ConditionInstance[] = [{ persistentId: "room", role: "room", root: api.worldRoot ?? floor }, ...subjects];
       const passes = new ConditionPassRenderer(renderer, width, height);
-      const bounds = ConditionPassRenderer.bounds(instances);
-      // Joints come from the rig's own bones by SOMA name, so fingertips and eyes are there too.
-      const actors = instances.flatMap((instance, index) => {
+      const bounds = ConditionPassRenderer.bounds(placed);
+      const point = new THREE.Vector3();
+      const frameMatrix = new THREE.Matrix4();
+      /** The stand-in body of an actor below detail `high`, or undefined when the rig lacks the joints it is built on. */
+      const standIn = (wanted: ProxyDetail, persistentId: string, placement: THREE.Object3D, joint: Joints) => {
+        const binding = api.actorBindings.get(persistentId);
+        if (wanted === "high" || !binding) return undefined;
+        const rest: Joints = (name) => binding.restJoints.get(name)?.toArray();
+        const size = bodyLength(rest);
+        if (size === undefined) return undefined;
+        const stood = standing(rest);
+        const mesh = new ConditionBodyMesh();
+        mesh.group.visible = false;
+        scene.add(mesh.group);
+        return {
+          mesh,
+          pose: () => {
+            binding.root.updateWorldMatrix(true, false);
+            frameMatrix.copy(binding.root.matrixWorld);
+            const length = size * point.setFromMatrixScale(frameMatrix).y;
+            if (wanted === "mid") {
+              mesh.set(mannequin(joint, length));
+              return;
+            }
+            // The low body stands on the actor's floor: the root's rise and fall belongs to the joints it does not carry.
+            frameMatrix.elements[13] = placement.getWorldPosition(point).y;
+            mesh.set(mannequin((name) => {
+              const local = stood(name);
+              return local && point.fromArray(local).applyMatrix4(frameMatrix).toArray();
+            }, length));
+          },
+        };
+      };
+      const actors = placed.flatMap((instance, index) => {
         if (instance.role !== "actor") return [];
+        // Joints come from the rig's own bones by SOMA name, so fingertips and eyes are there too.
         const bones = new Map<string, THREE.Bone>();
         instance.root.traverse((node) => {
           if (node instanceof THREE.Bone) bones.set(node.name.replace(/^mixamorig\d*:?/, ""), node);
         });
-        return [{ persistentId: instance.persistentId, color: instanceColor(index + 1), bones }];
+        const joint: Joints = (name) => bones.get(name)?.getWorldPosition(point).toArray();
+        const wanted = detail(instance.persistentId);
+        const body = standIn(wanted, instance.persistentId, instance.root, joint);
+        return [{ persistentId: instance.persistentId, color: instanceColor(index + 1), joint, detail: body ? wanted : "high", placement: instance.root, body }];
       });
-      const jointPosition = new THREE.Vector3();
+      const bodies = actors.flatMap(({ placement, body }) => (body ? [{ ...body, placement }] : []));
+      const instances = placed.map((instance) => ({ ...instance, root: bodies.find((body) => body.placement === instance.root)?.mesh.group ?? instance.root }));
       return {
-        instances: instances.map(({ persistentId, role }) => ({ persistentId, role })),
+        instances: placed.map(({ persistentId, role }) => ({ persistentId, role, detail: actors.find((actor) => actor.persistentId === persistentId)?.detail })),
         bounds,
         frame: (time, intrinsics) => {
           if (lastPlayheadRef.current !== time) return undefined;
-          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), actorFacesRef.current?.get(id) ?? null);
-          const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])];
+          // The bundle carries neutral faces at every detail. Expressions travel in the performance stream.
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), null);
+          const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : []), ...bodies.map((body) => body.placement)];
           updateCameraProjection(helperCam, { width, height, ...intrinsics });
+          for (const body of bodies) {
+            body.pose();
+            body.mesh.group.visible = true;
+          }
           try {
             const rendered = passes.render({ scene, camera: helperCam, instances, hidden, bounds });
             const { people, pose, poseVisible } = poseFrame({
               width, height, camera: rendered.camera, depth: rendered.channels.depth, instance: rendered.channels.instance,
-              actors: actors.map(({ persistentId, color, bones }) => ({
-                persistentId, color,
-                joint: (name: string) => {
-                  const bone = bones.get(name);
-                  return bone ? bone.getWorldPosition(jointPosition).toArray() : undefined;
-                },
-              })),
+              actors,
             });
             return { channels: { ...rendered.channels, pose, pose_visible: poseVisible }, camera: rendered.camera, people };
           } finally {
+            for (const body of bodies) body.mesh.group.visible = false;
             updateCameraProjection(helperCam, shotProjectionRef.current);
           }
         },
-        dispose: () => passes.dispose(),
+        dispose: () => {
+          passes.dispose();
+          for (const body of bodies) body.mesh.dispose();
+        },
       };
     };
     if (conditionCapture) conditionCapture.current = openConditionCapture;

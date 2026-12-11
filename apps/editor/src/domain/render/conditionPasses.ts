@@ -1,7 +1,8 @@
 import * as THREE from "three";
 
 /**
- * Model-ready condition channels rendered from the live stage scene (real meshes, not proxies).
+ * Model-ready condition channels rendered from the live stage scene: the room's and the objects' meshes, and per actor
+ * its mesh or the stand-in body of its detail (`conditionBody.ts`).
  * Every channel is an 8-bit RGB image at the video model's resolution.
  */
 /** Channels the renderer draws from the scene. */
@@ -19,7 +20,7 @@ export const CONDITION_ENCODING = {
   world_position: "(world - bounds.min) / (bounds.max - bounds.min), clamped. Miss is black.",
   instance: "Flat color per instance from the manifest table. Miss is black.",
   tracking: "Rest-pose position inside the mesh's rest bounding box. Follows the surface through skinning. Miss is black.",
-  pose: "DWPose-style skeleton of every actor's joints on black: OpenPose COCO-18 body and 21-point hands, occluded joints included. Points are in the manifest's per-camera `people`.",
+  pose: "DWPose-style skeleton of the actors' joints on black: OpenPose COCO-18 body and 21-point hands, occluded joints included. An actor at detail `low` is left out and one at `mid` has no hands. Points of every actor are in the manifest's per-camera `people`.",
   pose_visible: "The pose skeleton with joints hidden behind another surface left out.",
 } as const satisfies Record<ConditionChannel, string>;
 

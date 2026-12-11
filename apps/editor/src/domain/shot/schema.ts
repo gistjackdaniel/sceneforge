@@ -7,6 +7,7 @@ import { migrateZyxEncodedQuaternion, normalizeQuat } from "./cameraRotation";
 import { shotApprovalSchema, shotContactSchema, shotOverrideEventSchema, shotRevisionSchema } from "./editorial";
 import { motionConditionGraphSchema, motionSourceSchema } from "./motionConditions";
 import { migrateCameraTakeIds } from "./takeId";
+import { PROXY_DETAILS } from "./types";
 import type {
   AssetId,
   CameraIntrinsics,
@@ -109,6 +110,7 @@ const subjectSchema = z.discriminatedUnion("kind", [
     representation: z.enum(["box", "sphere", "mesh", "marker"]),
     motion: motionSchema,
     face: faceTrackSchema.optional(),
+    proxyDetail: z.enum(PROXY_DETAILS).optional(),
     instanceId: z.string().min(1).optional(),
     assetRef: assetPinSchema.optional(),
     legacyRefs: z.array(legacyRefSchema).optional(),

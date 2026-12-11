@@ -106,12 +106,21 @@ export type AssetPin = {
   revisionId: string;
 };
 
+/**
+ * How much of an actor the condition bundle locks. `low` locks the root path and the heading, `mid` the joints too,
+ * `high` the hands and the surface too.
+ */
+export const PROXY_DETAILS = ["low", "mid", "high"] as const;
+export type ProxyDetail = (typeof PROXY_DETAILS)[number];
+
 export type PosedSubject = SubjectBase & {
   kind: "human" | "object";
   representation: "box" | "sphere" | "mesh" | "marker";
   motion: Motion;
   /** Facial performance on the shot clock. Humans only. */
   face?: FaceTrack;
+  /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
+  proxyDetail?: ProxyDetail;
   /**
    * Persistent instance id. Human maps to an actor, object to an object.
    * Absent on shots saved before the world-lane link; load fills it.

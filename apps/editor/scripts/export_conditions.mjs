@@ -5,6 +5,7 @@
 //
 //   node apps/editor/scripts/export_conditions.mjs --out .local/camera-baseline/bundles
 //   node apps/editor/scripts/export_conditions.mjs --shots eval-h-cross --specs h3-ref2va --out DIR --force
+//   node apps/editor/scripts/export_conditions.mjs --shots eval-k1-low,eval-k1-mid,eval-k1-high --specs h3-ref2va --out DIR
 //
 // Needs playwright-core (PLAYWRIGHT_MODULE, or the package) and Chrome (CHROME_PATH, or the default install).
 import { createHash } from "node:crypto";
@@ -57,9 +58,20 @@ const server = await createServer({
 await server.listen();
 const origin = `http://localhost:${flags.port}`;
 const passes = await server.ssrLoadModule("/src/domain/render/conditionPasses.ts");
+const { proxyDetail } = await server.ssrLoadModule("/src/domain/render/conditionBody.ts");
 
-/** Problems with a bundle's manifest, judged by the editor's spec table. Empty means it is right. */
-const problems = (manifest, shotId, specId) => {
+/** A bundle's manifest and the shot it was exported from. */
+const readBundle = (bytes) => {
+  const files = readTar(bytes);
+  return { manifest: JSON.parse(files.get("manifest.json").toString("utf8")), scene: JSON.parse(files.get("scene.json").toString("utf8")) };
+};
+
+/** Detail of each actor's body in the bundle. A bundle from before details existed shows the actors' meshes. */
+const details = (manifest) => Object.fromEntries(manifest.instances.filter((instance) => instance.role === "actor")
+  .map((instance) => [instance.persistentId, instance.detail ?? "high"]));
+
+/** Problems with a bundle, judged by the editor's spec table and the shot's own actors. Empty means it is right. */
+const problems = ({ manifest, scene }, shotId, specId) => {
   const spec = passes.CONDITION_SPECS[specId];
   const times = passes.conditionFrameSchedule(spec, { fps: manifest.shotFps, durationFrames: manifest.shotDurationFrames });
   const found = [];
@@ -69,6 +81,10 @@ const problems = (manifest, shotId, specId) => {
   if (!spec.sizes.some(([width, height]) => width === manifest.width && height === manifest.height)) found.push(`size ${manifest.width}x${manifest.height}`);
   if (manifest.cameras.length !== times.length) found.push(`${manifest.cameras.length} frames, expected ${times.length}`);
   else if (manifest.cameras.some((camera, index) => Math.abs(camera.shotFrame - times[index]) > 1e-9)) found.push("shot times differ from the schedule");
+  for (const [id, detail] of Object.entries(details(manifest))) {
+    const asked = proxyDetail(scene.subjects.find((subject) => subject.id === id));
+    if (detail !== asked) found.push(`${id} is ${detail}, the shot asks for ${asked}`);
+  }
   return found;
 };
 
@@ -92,8 +108,7 @@ try {
       if (!passes.CONDITION_SPECS[specId]) throw new Error(`Unknown spec ${specId}.`);
       const file = join(out, `${shotId}-${specId}-conditions.tar`);
       if (!flags.force && existsSync(file)) {
-        const manifest = JSON.parse(readTar(readFileSync(file)).get("manifest.json").toString("utf8"));
-        if (problems(manifest, shotId, specId).length === 0) {
+        if (problems(readBundle(readFileSync(file)), shotId, specId).length === 0) {
           results.push({ shotId, specId, file, skipped: "already exported" });
           console.log(JSON.stringify(results.at(-1)));
           continue;
@@ -112,12 +127,13 @@ try {
       await (await download).saveAs(file);
       const seconds = (Date.now() - started) / 1000;
       const bytes = readFileSync(file);
-      const manifest = JSON.parse(readTar(bytes).get("manifest.json").toString("utf8"));
-      const found = problems(manifest, shotId, specId);
+      const bundle = readBundle(bytes);
+      const { manifest } = bundle;
+      const found = problems(bundle, shotId, specId);
       failed ||= found.length > 0;
       results.push({
         shotId, specId, file, seconds, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
-        frames: manifest.cameras.length, size: `${manifest.width}x${manifest.height}`, fps: manifest.fps, problems: found,
+        frames: manifest.cameras.length, size: `${manifest.width}x${manifest.height}`, fps: manifest.fps, details: details(manifest), problems: found,
       });
       console.log(JSON.stringify(results.at(-1)));
     }
