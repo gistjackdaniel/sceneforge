@@ -1,0 +1,14 @@
+[
+ {
+  "subject": "A",
+  "at": 1.6,
+  "text": "<laughs> Hey, <i>there</i> you are.",
+  "delivery": "in a warm, bright voice"
+ },
+ {
+  "subject": "A",
+  "at": 5.2,
+  "text": "<gasp> Wait, <pause> what?",
+  "delivery": "in a startled, breathy voice"
+ }
+]

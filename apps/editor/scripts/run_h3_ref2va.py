@@ -11,6 +11,14 @@ and a run record. A clip whose video and record exist is skipped.
 `--proxy-prompt` leaves out of the reference-format prompt what the control videos carry: the camera clause with a
 depth control, the timed actions with a pose control. The text then does not restate the proxy.
 
+`--expression` picks how an actor's face track becomes text: `named` (a sentence per named expression), `micro` (a
+sentence per beat that names the face parts that move) or `none`. `--lines FILE` adds spoken lines, which may carry
+delivery tags such as `<sighs>`. Both need `--cast`.
+
+`--performance SUBJECT=FILE` gives an actor's face performance as one more reference video: a clay face from
+`performance_mask.py`, put on the shot's clock, with a prompt that says the actor's expressions come from it. H3
+takes three reference videos, the previz included. Needs `--cast`.
+
 `--edit ANCHOR MASK` regenerates only the white region of a mask video from `edit_locality.py` and gives the control
 branch the anchor clip behind it. Composite and measure the result with `edit_locality.py`.
 
@@ -26,6 +34,7 @@ Python that runs ComfyUI (it needs numpy, Pillow and PyAV, which ComfyUI already
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import subprocess
@@ -39,7 +48,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import CHANNEL_CARRIES, CastPicture, back_spans, reference_prompt  # noqa: E402
+from h3_prompt import CHANNEL_CARRIES, EXPRESSION_TEXT, CastPicture, Line, back_spans, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -55,6 +64,7 @@ PDD_STEPS = (8, 6, 4)
 ATTENTION = {"pytorch": [], "ck": ["--use-ck-attention"], "sage": ["--use-sage-attention"]}
 CONTROL_PATCH = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 CONTROL_CHANNELS = ("depth", "depth_background", "pose", "pose_visible")
+REFERENCE_VIDEOS = 3  # MiniMaxH3ReferenceToVideo's ref_videos.
 
 
 def control_spec(value: str) -> tuple[str, float, float]:
@@ -72,6 +82,29 @@ def model_override(pair: str) -> tuple[str, str]:
     if key not in MODELS or not file:
         raise argparse.ArgumentTypeError(f"{pair!r} is not KEY=FILE with KEY one of {', '.join(MODELS)}.")
     return key, file
+
+
+def performance_spec(value: str) -> tuple[str, Path]:
+    """One `--performance` value, `SUBJECT=FILE`."""
+    subject, _, file = value.partition("=")
+    if not subject or not Path(file).is_file():
+        raise argparse.ArgumentTypeError(f"{value!r} is not SUBJECT=FILE with an existing video file.")
+    return subject, Path(file)
+
+
+def conformed(frames: np.ndarray, source_fps: float, fps: float, length: int) -> np.ndarray:
+    """`length` frames at `fps` of a clip recorded at `source_fps`, on the same clock. A clip that ends early holds its last frame."""
+    picks = np.round(np.arange(length) * source_fps / fps).astype(int)
+    return frames[np.minimum(picks, len(frames) - 1)]
+
+
+def read_mp4(path: Path) -> tuple[np.ndarray, float]:
+    """((F, H, W, 3) uint8 frames, frames per second) of a video file."""
+    import av
+
+    with av.open(str(path)) as container:
+        stream = container.streams.video[0]
+        return np.stack([frame.to_ndarray(format="rgb24") for frame in container.decode(stream)]), float(stream.average_rate)
 
 
 def reference_frames(bundle: Bundle, channel: str) -> np.ndarray:
@@ -107,10 +140,11 @@ def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:
 
 def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
           pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = (),
-          edit: tuple[str, str] | None = None) -> dict:
+          edit: tuple[str, str] | None = None, performances: tuple[str, ...] = ()) -> dict:
     """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe.
 
-    `reference` and `pictures` are files in ComfyUI's input folder. Each control is (video file, strength, end percent). The
+    `reference`, `pictures` and `performances` are files in ComfyUI's input folder. The performance videos are the
+    reference videos after `reference`, in order. Each control is (video file, strength, end percent). The
     controls chain on the trunk after the sigma shift, so their end percent reads the sampling curve that the sampler uses.
     `edit` is (anchor clip, mask video). The first control then also gets the mask, white for the region to regenerate,
     and the anchor as the video behind it.
@@ -138,6 +172,10 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
         nodes["load"] = {"class_type": "LoadVideo", "inputs": {"file": reference}}
         nodes["frames"] = {"class_type": "GetVideoComponents", "inputs": {"video": ["load", 0]}}
         nodes["r2v"]["inputs"]["ref_videos.ref_video_0"] = ["frames", 0]
+    for index, performance in enumerate(performances):
+        nodes[f"performance_load{index}"] = {"class_type": "LoadVideo", "inputs": {"file": performance}}
+        nodes[f"performance_frames{index}"] = {"class_type": "GetVideoComponents", "inputs": {"video": [f"performance_load{index}", 0]}}
+        nodes["r2v"]["inputs"][f"ref_videos.ref_video_{index + bool(reference)}"] = [f"performance_frames{index}", 0]
     for index, picture in enumerate(pictures):
         nodes[f"picture{index}"] = {"class_type": "LoadImage", "inputs": {"image": picture}}
         nodes["r2v"]["inputs"][f"ref_images.ref_image_{index}"] = [f"picture{index}", 0]
@@ -235,6 +273,15 @@ def main() -> None:
     parser.add_argument("--proxy-prompt", action="store_true",
                         help="With --cast, the prompt leaves out what the --control videos carry: the camera clause with a depth control, "
                              "the timed actions with a pose control.")
+    parser.add_argument("--expression", choices=list(EXPRESSION_TEXT), default="named",
+                        help="With --cast, how an actor's face track becomes text: a sentence per named expression, a sentence per "
+                             "beat that names the face parts that move, or nothing.")
+    parser.add_argument("--lines", type=Path,
+                        help="With --cast, JSON list of spoken lines {subject, at, text, delivery?, language?}. `at` is seconds on the "
+                             "shot clock. `text` may carry delivery tags such as <sighs> or <i>word</i>.")
+    parser.add_argument("--performance", action="append", default=[], type=performance_spec, metavar="SUBJECT=FILE",
+                        help="With --cast, the actor's face follows FILE, a clay face video from performance_mask.py that starts "
+                             "when the shot starts.")
     parser.add_argument("--edit", nargs=2, type=Path, metavar=("ANCHOR", "MASK"),
                         help="Regenerate only the white region of MASK (edit_locality.py mask) and keep ANCHOR, the approved clip, "
                              "behind it. Rides on the first --control.")
@@ -250,6 +297,18 @@ def main() -> None:
         raise SystemExit(f"--pdd samples in {PDD_STEPS} steps, not {steps}.")
     recipe = args.tag or (f"{args.video}-pdd{steps}" if args.pdd else args.video)
     cast = [CastPicture(**entry) for entry in json.loads(args.cast.read_text())] if args.cast else []
+    if not cast and (args.lines or args.performance or args.expression != "named"):
+        raise SystemExit("--expression, --lines and --performance write into the reference-format prompt: give --cast.")
+    actors = {picture.subject for picture in cast} - {"room"}
+    for subject, _ in args.performance:
+        if subject not in actors:
+            raise SystemExit(f"--performance names {subject!r}, who is not an actor of {args.cast}.")
+    if len(args.performance) + (args.video != "none") > REFERENCE_VIDEOS:
+        raise SystemExit(f"H3 takes {REFERENCE_VIDEOS} reference videos, the --video previz included.")
+    try:
+        lines = tuple(Line(**entry) for entry in json.loads(args.lines.read_text(encoding="utf-8"))) if args.lines else ()
+    except (TypeError, ValueError) as error:
+        raise SystemExit(f"{args.lines}: {error}")
 
     shots = []
     for path in args.bundle:
@@ -307,6 +366,13 @@ def main() -> None:
                 (args.comfy_dir / "input" / file).write_bytes(data)
                 pictures.append(file)
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
+            performances = []
+            for _, source in args.performance:
+                file = f"cb-performance-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}-{length}f{manifest['fps']}.mp4"
+                if not (args.comfy_dir / "input" / file).exists():
+                    frames, source_fps = read_mp4(source)
+                    write_mp4(args.comfy_dir / "input" / file, conformed(frames, source_fps, manifest["fps"], length), manifest["fps"])
+                performances.append(file)
             edit = None
             if args.edit:
                 files = {source: f"cb-edit-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}.mp4" for source in args.edit}
@@ -319,9 +385,12 @@ def main() -> None:
                 names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
                 back = {names[actor]: spans for actor, spans in back_spans(manifest).items() if actor in names}
             delegated = frozenset(CHANNEL_CARRIES[channel] for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
-            prompt = reference_prompt(scene, cast, has_video=bool(reference), back=back, delegated=delegated) if cast else args.prompt
+            prompt = (reference_prompt(scene, cast, has_video=bool(reference), back=back, delegated=delegated,
+                                       expression=args.expression, lines=lines,
+                                       performances=tuple(subject for subject, _ in args.performance)) if cast else args.prompt)
             prefix = f"camera-baseline/{name(manifest, seed)}"
-            nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit)
+            nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
+                          tuple(performances))
             started = time.perf_counter()
             with GpuPeak() as gpu:
                 prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
@@ -349,6 +418,9 @@ def main() -> None:
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
                 "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(delegated),
+                "expression_text": args.expression if cast else None, "lines": [dataclasses.asdict(line) for line in lines],
+                "performances": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "video": video}
+                                 for (subject, source), video in zip(args.performance, performances)],
                 "edit": {role: {"file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
                          for role, source in zip(("anchor", "mask"), args.edit)} if args.edit else None,
                 "bundle": str(path), "spec": manifest["spec"], "shot": shot,

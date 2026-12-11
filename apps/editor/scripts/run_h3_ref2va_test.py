@@ -1,6 +1,8 @@
 import unittest
 
-from run_h3_ref2va import MODELS, graph
+import numpy as np
+
+from run_h3_ref2va import MODELS, conformed, graph
 
 
 def build(**overrides) -> dict:
@@ -67,6 +69,29 @@ class GraphTest(unittest.TestCase):
         nodes = build(models=MODELS | {"unet": "trunk.gguf", "clip": "encoder.gguf"})
         self.assertEqual(nodes["unet"], {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "trunk.gguf"}})
         self.assertEqual(nodes["clip"]["class_type"], "CLIPLoaderGGUF")
+
+    def test_a_performance_video_is_the_reference_video_after_the_previz(self):
+        nodes = build(performances=("mask.mp4",))
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_videos.ref_video_0"], ["frames", 0])
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_videos.ref_video_1"], ["performance_frames0", 0])
+        self.assertEqual(nodes["performance_load0"]["inputs"]["file"], "mask.mp4")
+
+    def test_a_performance_video_is_the_first_reference_video_without_a_previz(self):
+        nodes = build(reference=None, performances=("mask.mp4",))
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_videos.ref_video_0"], ["performance_frames0", 0])
+        self.assertNotIn("ref_videos.ref_video_1", nodes["r2v"]["inputs"])
+
+
+class ConformedTest(unittest.TestCase):
+    def test_a_30_fps_take_keeps_its_clock_at_24_fps(self):
+        take = np.arange(60)
+        picked = conformed(take, source_fps=30, fps=24, length=48)
+        self.assertEqual(picked[24], 30)  # One second in.
+        self.assertEqual(picked[-1], 59)
+        self.assertTrue((np.diff(picked) >= 1).all())
+
+    def test_a_take_that_ends_early_holds_its_last_frame(self):
+        self.assertEqual(conformed(np.arange(10), source_fps=24, fps=24, length=14).tolist(), [*range(10), 9, 9, 9, 9])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,53 @@
+{
+ "note": "Expression as text, built from the face track. R3s1xmicro names the face parts that move in each beat. R3s1xtags adds two spoken lines with delivery tags. Pair both with eval-x1-face R3s1 seed 0 (one sentence per named expression) and eval-e-move R3s1 seed 0 (no face track) of the 2026-12-08 moat units. The head is 116 px in this shot, so listen to the tags first and read the face second. H3 adapter plan, unit X2.",
+ "recipes": {
+  "R3s1xmicro": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro"
+   ]
+  },
+  "R3s1xtags": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro",
+    "--lines",
+    "artifacts/h3-lab/lines-x1.json"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R3s1xmicro",
+   "shot": "eval-x1-face",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1xtags",
+   "shot": "eval-x1-face",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}
