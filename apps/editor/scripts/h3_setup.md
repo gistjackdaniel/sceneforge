@@ -151,6 +151,40 @@ Use the model server container of [Run the model server in Docker](photo_avatar_
 
 10. Commit `artifacts/h3-lab/metrics` and the sheets. The clips stay in `.local`.
 
+### Run the K1 probe
+
+The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). Its bundles were exported on the lab PC and are not in the repository.
+
+1. Copy the three bundles (3.05 GB) and check them in the container:
+
+	```sh
+	# on the lab PC, from the repository root
+	scp .local/k1/bundles/eval-k1-*-h3-ref2va-conditions.tar <lab-host>:sceneforge/.local/k1/bundles/
+	# in the container
+	cd /workspace/sceneforge/.local/k1/bundles && sha256sum -c ../../../artifacts/moat-units/k1/bundles-k1.sha256
+	```
+
+2. Generate. The queue makes seed 0 of every arm first: `R2` on low, `R3s1` on mid and high, and `R2` on high.
+
+	```sh
+	python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-k1-probe.json --bundles .local/k1/bundles \
+		--runs .local/k1/runs --comfy-dir /opt/runtimes/ComfyUI --models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+	```
+
+3. Look at each clip under what the model got:
+
+	```sh
+	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/contact_sheet.py --bundle .local/k1/bundles/eval-k1-low-h3-ref2va-conditions.tar \
+		--out artifacts/moat-units/k1/sheets/eval-k1-low-clips.jpg .local/k1/runs/eval-k1-low-*.mp4
+	```
+
+4. Measure the camera of every arm, and the pose of mid and high. A low bundle locks no joints, so its pose numbers say how far the model went from the preview, not how well it followed.
+
+	```sh
+	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-k1-probe.json --bundles .local/k1/bundles \
+		--runs .local/k1/runs --metrics artifacts/moat-units/k1/metrics --camera-models /opt/runtimes/sf-cam/models
+	```
+
 ### Compare with the RTX 5080 results
 
 The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another GPU. The same seed then gives another clip. The 5080 clips were the same bit for bit when run again, but only on that machine.

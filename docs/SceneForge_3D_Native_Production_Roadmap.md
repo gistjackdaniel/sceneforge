@@ -616,6 +616,7 @@ SceneForge의 첫 핵심 데모는 다음을 모두 보여줄 때 성공으로 �
 | 2026-12-11 | **구현** | 연기 마스크를 FLAME과 SPECTRE 없이 만든다. DAViD(MIT)의 표면 법선을 점토로 음영하는 `performance_mask.py`와 H3에 주는 `--performance`다. 예시 take로 RTX 2080 Ti에서 돌렸다. H3 클립은 만들지 않았다. | FLAME 2020과 SPECTRE는 비상업 라이선스다. 같은 문서의 M1 |
 | 2026-12-11 | **결정** | 연기 마스크의 법선은 Sapiens2 Normal이 낸다. 미리보기 프록시의 얼굴은 GNM Head다. 프록시를 만들어 모델에 넘기는 일은 K1을 기준으로 하고 프로브를 먼저 돈다. | GNM Head는 Apache 2.0이다. Sapiens2 License는 사용자가 쓸 수 있다고 판단했다. 같은 문서의 M1, G1, K1 |
 | 2026-12-11 | **구현** | `performance_mask.py --surface sapiens2`와 `gnm_head.py`다. Sapiens2 0.4B와 1B를 RTX 2080 Ti에서 돌렸다. GNM 머리는 에디터의 `faceRig.ts`가 표정 트랙의 52채널로 구동한다. 에디터에는 넣지 않았고 H3 클립은 만들지 않았다. | 표정 트랙의 눈썹 값이 약해서 찡그림은 GNM 머리에도 나오지 않는다(관찰, take 하나). 같은 문서의 M1, G1 |
+| 2026-12-12 | **구현** | 조건 수출이 배우마다 세밀도 low, mid, high를 낸다. mid는 관절 위의 캡슐 마네킹이고 low는 그 마네킹이 팔을 내리고 루트만 따른다. 얼굴은 어느 세밀도에서나 무표정이다. `eval-e-move`를 세 세밀도로 냈다. H3 클립은 만들지 않았다. | `eval-e-move`는 걷기 샷이 아니다. 두 배우가 제자리에 서므로 이 프로브는 루트 경로를 재지 못한다(측정, 루트의 이동 4 cm와 19 cm). 같은 문서의 K1 |
 
 ---
 

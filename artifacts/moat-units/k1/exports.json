@@ -1,0 +1,50 @@
+[
+ {
+  "shotId": "eval-k1-low",
+  "specId": "h3-ref2va",
+  "file": "eval-k1-low-h3-ref2va-conditions.tar",
+  "seconds": 91.061,
+  "bytes": 996992512,
+  "sha256": "883978f5bac53f49f99dceeef5516ed9431939a145a27cee4b19d41719560151",
+  "frames": 192,
+  "size": "1344x768",
+  "fps": 24,
+  "details": {
+   "inst_fixture_actor_a": "low",
+   "inst_fixture_actor_b": "low"
+  },
+  "problems": []
+ },
+ {
+  "shotId": "eval-k1-mid",
+  "specId": "h3-ref2va",
+  "file": "eval-k1-mid-h3-ref2va-conditions.tar",
+  "seconds": 91.317,
+  "bytes": 1004680192,
+  "sha256": "50d9abf7373cb0411b0df328492beb52177dadbcbb324a6d9d0febc6fe8ce933",
+  "frames": 192,
+  "size": "1344x768",
+  "fps": 24,
+  "details": {
+   "inst_fixture_actor_a": "mid",
+   "inst_fixture_actor_b": "mid"
+  },
+  "problems": []
+ },
+ {
+  "shotId": "eval-k1-high",
+  "specId": "h3-ref2va",
+  "file": "eval-k1-high-h3-ref2va-conditions.tar",
+  "seconds": 90.159,
+  "bytes": 1051747840,
+  "sha256": "03cbe2021e4b059028164dc4c24ca942da0d9a82246804d1df29a6c0b61591df",
+  "frames": 192,
+  "size": "1344x768",
+  "fps": 24,
+  "details": {
+   "inst_fixture_actor_a": "high",
+   "inst_fixture_actor_b": "high"
+  },
+  "problems": []
+ }
+]
