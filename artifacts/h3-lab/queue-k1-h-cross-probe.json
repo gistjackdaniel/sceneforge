@@ -1,0 +1,83 @@
+{
+ "note": "K1 probe on the walking shot. eval-h-cross exported three times, both actors at one detail of the condition body: eval-k1-h-cross-low, eval-k1-h-cross-mid, eval-k1-h-cross-high. B walks away from the camera from 2 s to 4 s and stops behind A, so this probe asks what queue-k1-probe.json cannot: whether a low body keeps the actor's root path. A waves in place. Recipes and order are those of queue-k1-probe.json: low runs R2 (depth alone), mid and high run R3s1, and R2 on eval-k1-h-cross-high is the control with low's recipe. eval-k1-h-cross-high is the scene of eval-h-cross. Seed 0 of every arm comes first. H3 adapter plan, unit K1.",
+ "recipes": {
+  "R2": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  },
+  "R3s1": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-h-cross-low",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-h-cross-mid",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-h-cross-low",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-h-cross-mid",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    1,
+    2
+   ]
+  }
+ ]
+}

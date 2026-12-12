@@ -515,6 +515,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 - [ ] 먼저 듣는다. 태그가 숨과 웃음으로 나오는지, 글자로 읽히는지다. 이 샷은 머리가 116 px이라 얼굴의 판정은 약하다.
 - [ ] 얼굴은 [expression_timing.py](../../apps/editor/scripts/expression_timing.py)로 잰다. 판정(제안)은 X1과 같다. 미소 구간 안팎 차가 대조보다 시드 폭 넘게 크다.
 - [ ] 가까운 샷. 머리가 250 px을 넘고 표정 구간에 몸동작이 없는 평가 변형을 [evalShots.ts](../../apps/editor/src/domain/sceneAuthoring/evalShots.ts)에 더해 번들을 낸다. X1의 "다음 시험"과 같은 번들이다.
+  - 2026-12-13: `eval-x2-close`를 더했다. 카메라가 A의 머리로 다가간다. 표정 구간에서 A의 머리 상자는 590–664 px이고, 같은 잣대로 `eval-x1-face`는 115–158 px다(단위 테스트의 투영, 렌더하지 않았다). 표정은 X1과 채널과 세기가 같다. 손 흔들기가 끝난 뒤인 4–5.75초와 6.25–7.75초로 옮겼다. 그 구간에 A의 머리는 5 cm, 손은 12 cm 안에서 움직인다(테스트). 큐는 [queue-expression-close.json](../../artifacts/h3-lab/queue-expression-close.json)이다. 대사도 표정과 같이 옮겨 [lines-x2-close.json](../../artifacts/h3-lab/lines-x2-close.json)에 두었다. 번들은 아직 내지 않았다. B는 화각 밖이지만 cast와 프롬프트에는 남아서 H3가 B를 그려 넣을 수 있다(확인하지 않았다). 돌리기 전에 B를 cast에서 뺄지 정한다.
 - [ ] 태그를 take의 오디오에서 읽는다(제안). 지금 대사와 태그는 사람이 적는다.
 
 #### K1. 거친 조건 프록시 (2026-12-11)
@@ -592,6 +593,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 남은 것.
 
 - 걷는 샷. 위에 적었다.
+  - 2026-12-13: `eval-h-cross`의 변형 셋을 더했다. `eval-k1-h-cross-low`, `eval-k1-h-cross-mid`, `eval-k1-h-cross-high`다. 큐는 [queue-k1-h-cross-probe.json](../../artifacts/h3-lab/queue-k1-h-cross-probe.json)이고 레시피와 시드 순서가 `queue-k1-probe.json`과 같다. 번들은 아직 내지 않았다. `export_conditions.mjs --shots eval-k1-h-cross-low,eval-k1-h-cross-mid,eval-k1-h-cross-high --specs h3-ref2va`로 낸다.
 - low를 재는 도구. 화면 위치와 몸 방향을 재는 것이 없다. [pose_metrics.py](../../apps/editor/scripts/pose_metrics.py)는 세밀도를 읽지 않는다. low 클립의 몸 PCK는 미리보기에서 얼마나 벗어났는지를 말하고, 얼마나 따랐는지를 말하지 않는다. `h3_queue.py measure`를 이 번들에 돌려 보지 않았다.
 - 프롬프트의 배우별 위임. 이 프로브는 번들 안의 배우가 모두 같은 세밀도라서 지금 코드로 된다. R2와 R3s1은 동작 문장을 모두 싣는다.
 - `depth`에서의 앞뒤. 코와 발끝뿐이다. 이 샷의 크기에서 코는 몇 픽셀이다(관찰).

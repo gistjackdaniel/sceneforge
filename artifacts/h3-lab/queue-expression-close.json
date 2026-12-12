@@ -1,0 +1,53 @@
+{
+ "note": "Expression as text on a close shot. eval-x2-close frames A's head at a 590-664 px crop (eval-x1-face: 115-158 px, the same measure) and moves X1's smile and surprise to 4-5.75 s and 6.25-7.75 s, after A's wave, where A stands still. Recipes are those of queue-expression-text.json. R3s1xtags reads lines-x2-close.json: the two lines of lines-x1.json, moved with the expressions. Pair both with queue-expression-text.json's clips to see what the head size does. H3 adapter plan, unit X2.",
+ "recipes": {
+  "R3s1xmicro": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro"
+   ]
+  },
+  "R3s1xtags": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro",
+    "--lines",
+    "artifacts/h3-lab/lines-x2-close.json"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R3s1xmicro",
+   "shot": "eval-x2-close",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1xtags",
+   "shot": "eval-x2-close",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

@@ -149,11 +149,24 @@ const keyedFace = (events: ReadonlyArray<{ from: number; to: number; weights: Re
 
 const BOX: Transform = { position: [1.0, 0.25, 0.6], rotationEuler: [0, 0.4, 0], scale: [0.5, 0.5, 0.5] };
 
+type EvalVariantSpec = {
+  base: EvalShotId;
+  name: string;
+  motions?: { b: keyof typeof EVAL_MOTIONS };
+  box?: Transform;
+  face?: FaceTrack;
+  detail?: ProxyDetail;
+  /** A camera of its own in place of the base's. */
+  camera?: { name: string; keys: EvalShotSpec["keys"] };
+};
+
 /**
  * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
  * of an approved clip: B's action changes, or a box comes in (taking it out again is `eval-e1-box` back to its base).
  * X1 gives actor A a face track and asks whether the expressions reach the clip at their times.
+ * X2 frames A's head close and moves the same expressions after the wave, where A stands still.
  * K1 gives both actors one detail of the condition body and asks what the video model makes of what the bundle leaves out.
+ * `eval-e-move` has no walk, so K1 also runs on `eval-h-cross`, where B walks.
  */
 export const EVAL_VARIANTS = {
   "eval-e1-wave": { base: "eval-e-move", name: "Eval · E1 · B waves instead of bowing", motions: { b: "wave" } },
@@ -166,20 +179,40 @@ export const EVAL_VARIANTS = {
       { from: 5, to: 6.5, weights: { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, jawOpen: 0.6 } },
     ]),
   },
+  "eval-x2-close": {
+    base: "eval-e-move",
+    name: "Eval · X2 · close on A, who smiles, then looks surprised after the wave",
+    // A's wave ends by 3.3 s. The rest of the clip is standing idle, so both expressions sit in it.
+    face: keyedFace([
+      { from: 4, to: 5.75, weights: { mouthSmileLeft: 0.9, mouthSmileRight: 0.9, cheekSquintLeft: 0.4, cheekSquintRight: 0.4 } },
+      { from: 6.25, to: 7.75, weights: { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, jawOpen: 0.6 } },
+    ]),
+    camera: {
+      name: "Slow push in on A's head, 1.05 m to 0.85 m.",
+      keys: [
+        { frame: 0, eye: [0.72, 1.62, 0.45], target: [0.6, 1.5, -0.6] },
+        { frame: LAST, eye: [0.66, 1.6, 0.25], target: [0.6, 1.5, -0.6] },
+      ],
+    },
+  },
   "eval-k1-low": { base: "eval-e-move", name: "Eval · K1 · low condition bodies", detail: "low" },
   "eval-k1-mid": { base: "eval-e-move", name: "Eval · K1 · mid condition bodies", detail: "mid" },
   "eval-k1-high": { base: "eval-e-move", name: "Eval · K1 · high condition bodies", detail: "high" },
-} as const satisfies Record<string, { base: EvalShotId; name: string; motions?: { b: keyof typeof EVAL_MOTIONS }; box?: Transform; face?: FaceTrack; detail?: ProxyDetail }>;
+  "eval-k1-h-cross-low": { base: "eval-h-cross", name: "Eval · K1 · H cross · low condition bodies", detail: "low" },
+  "eval-k1-h-cross-mid": { base: "eval-h-cross", name: "Eval · K1 · H cross · mid condition bodies", detail: "mid" },
+  "eval-k1-h-cross-high": { base: "eval-h-cross", name: "Eval · K1 · H cross · high condition bodies", detail: "high" },
+} as const satisfies Record<string, EvalVariantSpec>;
 
 export type EvalVariantId = keyof typeof EVAL_VARIANTS;
 
 const isVariant = (id: string): id is EvalVariantId => Object.prototype.hasOwnProperty.call(EVAL_VARIANTS, id);
 
 export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP): Shot => {
-  const variant = isVariant(id) ? EVAL_VARIANTS[id] : undefined;
+  const variant: EvalVariantSpec | undefined = isVariant(id) ? EVAL_VARIANTS[id] : undefined;
   const spec: EvalShotSpec = EVAL_SHOTS[variant?.base ?? (id as EvalShotId)];
-  const motions = spec.motions.map((motion) => variant && "motions" in variant && motion.actor === "b" ? { ...motion, clip: variant.motions.b } : motion);
-  const [first, ...rest] = spec.keys.map((key) => ({ frame: key.frame, position: key.eye, rotation: lookRotation(key.eye, key.target), focalLengthMm: FOCAL_MM }));
+  const motions = spec.motions.map((motion) => variant?.motions && motion.actor === "b" ? { ...motion, clip: variant.motions.b } : motion);
+  const camera = variant?.camera ? { id, ...variant.camera } : { id: variant?.base ?? id, name: spec.camera, keys: spec.keys };
+  const [first, ...rest] = camera.keys.map((key) => ({ frame: key.frame, position: key.eye, rotation: lookRotation(key.eye, key.target), focalLengthMm: FOCAL_MM }));
   const shot = createClassroomShot({
     id,
     name: variant?.name ?? spec.name,
@@ -189,21 +222,22 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
       b: classroomActorPlacement(spec.placement.b.at, spec.placement.b.yaw, CLASSROOM_CASTS.photoreal.b.scale),
     },
     cast: "photoreal",
-    take: { id: `cam_${(variant?.base ?? id).replace(/-/g, "_")}`, name: spec.camera, source: "manual", keys: [first, ...rest] },
+    take: { id: `cam_${camera.id.replace(/-/g, "_")}`, name: camera.name, source: "manual", keys: [first, ...rest] },
     focalLengthMm: FOCAL_MM,
     motions: motions.map((motion) => ({ actor: motion.actor, source: EVAL_MOTIONS[motion.clip], startFrame: 0, endFrame: EVAL_DURATION_FRAMES })),
     timestamp,
   });
-  if (variant && "face" in variant) {
-    return { ...shot, subjects: shot.subjects.map((subject) => subject.id === PHASE1_ACTORS.a && subject.kind === "human" ? { ...subject, face: variant.face } : subject) };
+  const { face, detail, box } = variant ?? {};
+  if (face) {
+    return { ...shot, subjects: shot.subjects.map((subject) => subject.id === PHASE1_ACTORS.a && subject.kind === "human" ? { ...subject, face } : subject) };
   }
-  if (variant && "detail" in variant) {
-    return { ...shot, subjects: shot.subjects.map((subject) => subject.kind === "human" ? { ...subject, proxyDetail: variant.detail } : subject) };
+  if (detail) {
+    return { ...shot, subjects: shot.subjects.map((subject) => subject.kind === "human" ? { ...subject, proxyDetail: detail } : subject) };
   }
-  if (variant && "box" in variant) {
+  if (box) {
     // Fixed id clock and bytes, so the box has the same instance id in every export.
     const ids = createPersistentIdFactory({ now: () => 0, randomBytes: (length) => new Uint8Array(length) });
-    const added = applyShotCommand(shot, { type: "ADD_SUBJECT", shotId: shot.id, draft: { kind: "object", id: "subject-eval-box", name: "Box", primitive: "box", placement: variant.box } }, timestamp, { ids });
+    const added = applyShotCommand(shot, { type: "ADD_SUBJECT", shotId: shot.id, draft: { kind: "object", id: "subject-eval-box", name: "Box", primitive: "box", placement: box } }, timestamp, { ids });
     if (!added.ok) throw new Error(added.reason);
     return added.shot;
   }

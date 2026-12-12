@@ -3,10 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { applyCommand } from "../../application/commands/apply";
 import type { Project } from "../project/types";
-import { generateHash, selectedTake } from "../shot";
+import { CONDITION_SPECS, conditionSize } from "../render/conditionPasses";
+import { openposeKeypoints, projectPoint } from "../render/poseKeypoints";
+import { generateHash, resolveCameraTakeFrames, selectedTake } from "../shot";
+import { motionConditionGraph } from "../shot/motionConditions";
 import { parseShot } from "../shot/schema";
+import type { Shot } from "../shot/types";
 import { createEvalShot, EVAL_MOTIONS, EVAL_SHOTS, EVAL_VARIANTS, type EvalShotId, type EvalVariantId } from "./evalShots";
+import { addVec3, distance, quatFromAxisAngle, quatMul, quatRotate, type Vec3 } from "./math";
 import { PHASE1_ACTORS, PHASE1_WORLD_ID } from "./phase1Demo";
+import { sampleTimelineMotion } from "./sampleTimelineMotion";
+import { somaHeading, somaJointPose, somaMotionSchema } from "./somaMotion";
 
 const timestamp = "2026-12-01T00:00:00.000Z";
 const empty: Project = {
@@ -67,12 +74,18 @@ const headSpans = (shot: ReturnType<typeof createEvalShot>) =>
 describe("one-change variants of the eval shots", () => {
   const variants = Object.keys(EVAL_VARIANTS) as EvalVariantId[];
 
-  it.each(variants)("%s installs as a parsed shot on its base's camera", (id) => {
+  it.each(variants)("%s installs as a parsed shot on its base's camera, unless it brings its own", (id) => {
     const installed = applyCommand(empty, { type: "INSTALL_DEMO_SHOT", shotId: id }, { timestamp });
     const shot = installed.project.shots?.[id];
     if (!shot) throw new Error(`${id} was not installed.`);
     expect(parseShot(JSON.parse(JSON.stringify(shot)))).toEqual(shot);
-    expect(selectedTake(shot)?.keys).toEqual(selectedTake(createEvalShot(EVAL_VARIANTS[id].base))?.keys);
+    const [own, base] = [selectedTake(shot), selectedTake(createEvalShot(EVAL_VARIANTS[id].base))];
+    if ("camera" in EVAL_VARIANTS[id]) {
+      expect(own?.id).not.toBe(base?.id);
+      expect(own?.keys).not.toEqual(base?.keys);
+    } else {
+      expect(own?.keys).toEqual(base?.keys);
+    }
   });
 
   it("changes only B's clip for the action edit", () => {
@@ -102,18 +115,154 @@ describe("one-change variants of the eval shots", () => {
     expect(at(4.5, "mouthSmileLeft") + at(4.5, "jawOpen")).toBe(0);
   });
 
-  it("sets one condition detail on both actors of the K1 shots and changes nothing else", () => {
-    const base = createEvalShot("eval-e-move");
-    const hashes = (["low", "mid", "high"] as const).map((detail) => {
-      const shot = createEvalShot(`eval-k1-${detail}`);
+  it.each([
+    ["eval-e-move", "eval-k1"],
+    ["eval-h-cross", "eval-k1-h-cross"],
+  ] as const)("sets one condition detail on both actors of the K1 shots of %s and changes nothing else", (baseId, prefix) => {
+    const base = createEvalShot(baseId);
+    const shots = (["low", "mid", "high"] as const).map((detail) => {
+      const shot = createEvalShot(`${prefix}-${detail}`);
+      expect(EVAL_VARIANTS[`${prefix}-${detail}`].base).toBe(baseId);
       expect(shot.subjects.map((subject) => subject.kind === "human" && subject.proxyDetail)).toEqual([detail, detail]);
       const staged = (subjects: typeof shot.subjects) => subjects.map(({ id, uri, placement, visible }) => ({ id, uri, placement, visible }));
       expect(staged(shot.subjects)).toEqual(staged(base.subjects));
       expect(headSpans(shot)).toEqual(headSpans(base));
-      return generateHash(shot);
+      return shot;
     });
-    expect(new Set([...hashes, generateHash(base)]).size).toBe(4);
+    expect(new Set([...shots.map(generateHash), generateHash(base)]).size).toBe(4);
+    // Each shot's own ids reach the hash too, so the detail is checked inside one shot: changing it alone changes the hash.
+    const withDetail = (shot: Shot, detail: "low" | "mid" | "high") => generateHash({ ...shot, subjects: shot.subjects.map((subject) => ({ ...subject, proxyDetail: detail })) });
+    for (const shot of shots) {
+      const hashes = (["low", "mid", "high"] as const).map((detail) => withDetail(shot, detail));
+      expect(new Set(hashes).size).toBe(3);
+      expect(hashes).toContain(generateHash(shot));
+    }
     // A shot saved before the detail existed keeps its hash.
     expect(generateHash({ ...base, subjects: base.subjects.map((subject) => ({ ...subject, proxyDetail: undefined })) })).toBe(generateHash(base));
+  });
+});
+
+/** World SOMA joints of actor A at a shot frame: the clip's skeleton placed the way the viewport rig follows it. */
+const actorJoints = (shot: Shot, frame: number) => {
+  const clips = new Map(Object.entries(shot.motionSources ?? {}).map(([id, source]) =>
+    [id, somaMotionSchema.parse(JSON.parse(readFileSync(new URL(`../../../public${source.uri}`, import.meta.url), "utf8")))]));
+  const actor = shot.subjects.find((subject) => subject.id === PHASE1_ACTORS.a);
+  if (actor?.kind !== "human") throw new Error("Actor A is missing.");
+  const placed = sampleTimelineMotion(shot, actor, frame, motionConditionGraph(shot), clips);
+  if (!placed.source) throw new Error(`Actor A has no clip at frame ${frame}.`);
+  const { motion, sample } = placed.source;
+  const poses = somaJointPose(motion, sample);
+  const fromSource = quatMul(placed.rotation, quatFromAxisAngle([0, 1, 0], -somaHeading(sample)));
+  const floor: Vec3 = [placed.position[0], placed.position[1] + motion.frames[0].rootPosition[1], placed.position[2]];
+  return (name: string): Vec3 | undefined => {
+    const pose = poses[motion.joints.indexOf(name)];
+    if (!pose) return undefined;
+    const local: Vec3 = [pose.position[0] - sample.rootPosition[0], pose.position[1] - sample.rootPosition[1], pose.position[2] - sample.rootPosition[2]];
+    return addVec3(floor, quatRotate(fromSource, local));
+  };
+};
+type ActorJoints = ReturnType<typeof actorJoints>;
+
+const H3_SIZE = conditionSize(CONDITION_SPECS["h3-ref2va"], 16 / 9);
+/** Nose, eyes and ears: the head points `expression_timing.py` crops around. */
+const HEAD_POINTS = [0, 14, 15, 16, 17];
+
+/**
+ * A's head in the H3 frame: the side of `expression_timing.py`'s 0.5 m head crop at the head points' mean depth (the
+ * measure that gave X1's 116 px), that depth, and whether the head points and the crown are all in frame.
+ */
+const headInFrame = (shot: Shot, frame: number) => {
+  const take = selectedTake(shot);
+  if (!take) throw new Error("The shot has no take.");
+  const [camera] = resolveCameraTakeFrames(take, shot, { frames: [frame], imageSize: [H3_SIZE.width, H3_SIZE.height] });
+  const joint = actorJoints(shot, frame);
+  const project = (point: readonly [number, number, number] | undefined) => {
+    const projected = point && projectPoint(point, camera.intrinsics.K, camera.c2w);
+    if (!projected) throw new Error(`A head joint is missing or behind the camera at frame ${frame}.`);
+    return projected;
+  };
+  const body = openposeKeypoints(joint).body;
+  const head = HEAD_POINTS.map((index) => project(body[index]));
+  const crown = project(joint("HeadEnd"));
+  const depth = head.reduce((sum, [, , z]) => sum + z, 0) / head.length;
+  return {
+    box: (camera.intrinsics.fx * 0.5) / depth,
+    depth,
+    inFrame: [...head, crown].every(([u, v]) => u >= 0 && v >= 0 && u < H3_SIZE.width && v < H3_SIZE.height),
+  };
+};
+
+const faceOfA = (shot: Shot) => {
+  const actor = shot.subjects.find((subject) => subject.id === PHASE1_ACTORS.a);
+  if (actor?.kind !== "human" || !actor.face) throw new Error("Actor A has no face track.");
+  return actor.face;
+};
+
+/** A's expressions as runs of consecutive shot frames where any channel is above zero. */
+const expressionSpans = (shot: Shot) => faceOfA(shot).samples.reduce<number[][]>((all, levels, frame) => {
+  if (!levels.some((level) => level > 0)) return all;
+  const last = all[all.length - 1];
+  if (last && last[last.length - 1] === frame - 1) last.push(frame);
+  else all.push([frame]);
+  return all;
+}, []);
+
+/** How far A's head travels, and each hand relative to the hips, over the frames (m). */
+const travel = (shot: Shot, frames: readonly number[]) => {
+  const joints = frames.map((frame) => actorJoints(shot, frame));
+  const spread = (point: (joint: ActorJoints) => Vec3) => {
+    const points = joints.map(point);
+    return Math.max(...points.flatMap((a) => points.map((b) => distance(a, b))));
+  };
+  const at = (joint: ActorJoints, name: string): Vec3 => {
+    const point = joint(name);
+    if (!point) throw new Error(`Joint ${name} is missing.`);
+    return point;
+  };
+  const fromHips = (name: string) => (joint: ActorJoints): Vec3 => {
+    const [point, hips] = [at(joint, name), at(joint, "Hips")];
+    return [point[0] - hips[0], point[1] - hips[1], point[2] - hips[2]];
+  };
+  return { head: spread((joint) => at(joint, "Head")), rightHand: spread(fromHips("RightHand")), leftHand: spread(fromHips("LeftHand")) };
+};
+
+describe("the close X2 shot", () => {
+  const close = createEvalShot("eval-x2-close");
+  const x1 = createEvalShot("eval-x1-face");
+
+  it("gives A alone the expressions of X1, on the same channels and peaks, in two spans", () => {
+    expect(close.subjects.flatMap((subject) => subject.kind === "human" && subject.face ? [subject.id] : [])).toEqual([PHASE1_ACTORS.a]);
+    const peaks = (shot: Shot) => {
+      const { channels, samples } = faceOfA(shot);
+      return Object.fromEntries(channels.map((channel, index) => [channel, Math.max(...samples.map((levels) => levels[index]))]));
+    };
+    expect(peaks(close)).toEqual(peaks(x1));
+    expect(expressionSpans(close)).toHaveLength(2);
+  });
+
+  it("frames A's head over 250 px and wholly inside the 1344x768 H3 frame through every expression", () => {
+    expect(H3_SIZE).toEqual({ width: 1344, height: 768 });
+    const heads = expressionSpans(close).flat().map((frame) => headInFrame(close, frame));
+    const range = (values: number[], digits: number) => `${Math.min(...values).toFixed(digits)}-${Math.max(...values).toFixed(digits)}`;
+    console.info(`eval-x2-close, expression frames: head crop ${range(heads.map((head) => head.box), 0)} px at ${range(heads.map((head) => head.depth), 3)} m`);
+    expect(heads.every((head) => head.inFrame)).toBe(true);
+    expect(Math.min(...heads.map((head) => head.box))).toBeGreaterThan(250);
+  });
+
+  it("measures X1's head crop well under 250 px, near the 116 px of its 12-08 bundle", () => {
+    const boxes = expressionSpans(x1).flat().map((frame) => headInFrame(x1, frame).box);
+    console.info(`eval-x1-face, expression frames: head crop ${Math.min(...boxes).toFixed(0)}-${Math.max(...boxes).toFixed(0)} px`);
+    expect(Math.max(...boxes)).toBeLessThan(250);
+  });
+
+  it("holds A's head and hands still through each expression, where X1's smile rides on the wave", () => {
+    for (const span of expressionSpans(close)) {
+      const moved = travel(close, span);
+      expect(moved.head).toBeLessThan(0.05);
+      expect(moved.rightHand).toBeLessThan(0.12);
+      expect(moved.leftHand).toBeLessThan(0.12);
+    }
+    const [smile] = expressionSpans(x1);
+    expect(travel(x1, smile).rightHand).toBeGreaterThan(0.5);
   });
 });
