@@ -1,0 +1,1506 @@
+[
+ {
+  "clip": "pose-eval-both-orbit-h3-R1-s0",
+  "label": "R1",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     4,
+     0.9240892118791928
+    ],
+    "new": [
+     4,
+     0.8902296481635591
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     12,
+     0.9524072465471648
+    ],
+    "new": [
+     12,
+     0.9103452713390282
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9522408438662123
+    ],
+    "new": [
+     0,
+     0.9357991757776385
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.7945735198484352
+    ],
+    "new": [
+     -1,
+     0.7012154860250851
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3-s0",
+  "label": "R3",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     5,
+     0.8159051743235829
+    ],
+    "new": [
+     5,
+     0.5701211965574522
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     2,
+     0.7678888359642155
+    ],
+    "new": [
+     7,
+     0.6247787650824238
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3b-s0",
+  "label": "R3b",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.5300590512365952
+    ],
+    "new": [
+     -12,
+     0.6437167172171776
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.6174607780498206
+    ],
+    "new": [
+     11,
+     0.26680935748775303
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s1-s0",
+  "label": "R3s1",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9619189491603667
+    ],
+    "new": [
+     0,
+     0.9493661421306465
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.8582305242761917
+    ],
+    "new": [
+     -1,
+     0.7750928987044704
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s2-s0",
+  "label": "R3s2",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9580961301348099
+    ],
+    "new": [
+     1,
+     0.9230434430630728
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.7875372157745957
+    ],
+    "new": [
+     0,
+     0.6799289458469899
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-cross-h3-R1-s0",
+  "label": "R1",
+  "shot": "eval-e-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.5675709023372154
+    ],
+    "new": [
+     0,
+     0.6196611268913086
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     9,
+     0.8395537270619441
+    ],
+    "new": [
+     10,
+     0.8791474901536356
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-cross-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-e-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.8216490951952276
+    ],
+    "new": [
+     -1,
+     0.79794198205132
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -11,
+     0.32004243013362793
+    ],
+    "new": [
+     -11,
+     0.4255840771324612
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-cross-h3-R3-s0",
+  "label": "R3",
+  "shot": "eval-e-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -4,
+     0.18766763771131612
+    ],
+    "new": [
+     -4,
+     0.1481951648344829
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -4,
+     0.9629580799326937
+    ],
+    "new": [
+     -4,
+     0.9659265250155593
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-cross-h3-R3b-s0",
+  "label": "R3b",
+  "shot": "eval-e-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -6,
+     0.30205678975747213
+    ],
+    "new": [
+     10,
+     0.19331157077063565
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     1,
+     0.966428834011676
+    ],
+    "new": [
+     0,
+     0.967988718622764
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-cross-h3-R3n-s0",
+  "label": "R3n",
+  "shot": "eval-e-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.47797294681748126
+    ],
+    "new": [
+     0,
+     0.473755886144707
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     -0.25225253895127714
+    ],
+    "new": [
+     8,
+     -0.14412813285537515
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-move-h3-R1-s0",
+  "label": "R1",
+  "shot": "eval-e-move",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.9554717087991137
+    ],
+    "new": [
+     12,
+     0.8457373813731954
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     12,
+     0.9768874477896796
+    ],
+    "new": [
+     12,
+     0.9603027825294792
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-move-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-e-move",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.8761277204792383
+    ],
+    "new": [
+     -2,
+     0.6805986277271435
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.8950050229751305
+    ],
+    "new": [
+     -1,
+     0.8876774769673341
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-move-h3-R3-s0",
+  "label": "R3",
+  "shot": "eval-e-move",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     2,
+     0.8906153264978871
+    ],
+    "new": [
+     -2,
+     0.8212636807007903
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     1,
+     0.6128143106125004
+    ],
+    "new": [
+     1,
+     0.35300001526758723
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-e-move-h3-R3b-s0",
+  "label": "R3b",
+  "shot": "eval-e-move",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -5,
+     0.73947029328564
+    ],
+    "new": [
+     -2,
+     0.8538450914573809
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.603687685392892
+    ],
+    "new": [
+     -12,
+     0.02266806242181509
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R1-s0",
+  "label": "R1",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.7915594991436607
+    ],
+    "new": [
+     11,
+     0.888512487263793
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     12,
+     0.410350259570809
+    ],
+    "new": [
+     11,
+     0.4212723157000393
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9539473709887932
+    ],
+    "new": [
+     0,
+     0.920900786154542
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.425657636396672
+    ],
+    "new": [
+     -12,
+     0.4127424817412109
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3-s0",
+  "label": "R3",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     2,
+     0.7483385073647425
+    ],
+    "new": [
+     2,
+     0.8314618478020896
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     7,
+     -0.1559680614149579
+    ],
+    "new": [
+     -11,
+     -0.20796948959776926
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3b-s0",
+  "label": "R3b",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.6728357584316884
+    ],
+    "new": [
+     12,
+     0.6348806080490367
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     -0.07177429148861277
+    ],
+    "new": [
+     10,
+     -0.002706036041965121
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3n-s0",
+  "label": "R3n",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.25761157731633566
+    ],
+    "new": [
+     1,
+     0.8647000769694237
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -11,
+     -0.25639315136526014
+    ],
+    "new": [
+     5,
+     -0.240094909655175
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1-s0",
+  "label": "R3s1",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9750889142179754
+    ],
+    "new": [
+     -1,
+     0.9788986588772823
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.20296234218250842
+    ],
+    "new": [
+     -12,
+     0.27198495799720257
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s2-s0",
+  "label": "R3s2",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9394234296281924
+    ],
+    "new": [
+     1,
+     0.8994144808763183
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     8,
+     0.2151666329108153
+    ],
+    "new": [
+     -12,
+     0.1082289145257237
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R4-s0",
+  "label": "R4",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9795842915007512
+    ],
+    "new": [
+     0,
+     0.9834391332596639
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.2965602816794204
+    ],
+    "new": [
+     -12,
+     0.3825757382606576
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R1-s0",
+  "label": "R1",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.8245477213605259
+    ],
+    "new": [
+     -1,
+     0.9541618700253232
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.8689115966213072
+    ],
+    "new": [
+     -1,
+     0.8945203985656613
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     6,
+     0.33853006157731697
+    ],
+    "new": [
+     6,
+     0.07333947685798425
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.4712820726032936
+    ],
+    "new": [
+     -12,
+     0.5307494694071165
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R3-s0",
+  "label": "R3",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -10,
+     0.5219728040306092
+    ],
+    "new": [
+     -10,
+     0.4742879224003372
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     12,
+     0.2089431073662658
+    ],
+    "new": [
+     8,
+     0.3902703641422334
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R3b-s0",
+  "label": "R3b",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -12,
+     0.26418260180118586
+    ],
+    "new": [
+     -12,
+     0.2041799116767253
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     12,
+     0.8493217618232942
+    ],
+    "new": [
+     12,
+     0.861683805968441
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R4-s0",
+  "label": "R4",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.17599593045080172
+    ],
+    "new": [
+     12,
+     -0.14407764693874126
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.04284882960084152
+    ],
+    "new": [
+     -4,
+     0.03925509896808882
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-both-orbit",
+  "label": "floor-photoreal",
+  "shot": "eval-both-orbit",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9864176031079555
+    ],
+    "new": [
+     0,
+     0.9911226959280197
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9722529655461044
+    ],
+    "new": [
+     0,
+     0.9270357293636443
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-e-cross",
+  "label": "floor-photoreal",
+  "shot": "eval-e-cross",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9497631158367654
+    ],
+    "new": [
+     0,
+     0.9441784854910512
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     null,
+     null
+    ],
+    "new": [
+     null,
+     null
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-e-move",
+  "label": "floor-photoreal",
+  "shot": "eval-e-move",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9981109874414289
+    ],
+    "new": [
+     0,
+     0.9920897813354439
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9899603344416316
+    ],
+    "new": [
+     0,
+     0.9813661614656051
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-h-cross",
+  "label": "floor-photoreal",
+  "shot": "eval-h-cross",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9864872308664786
+    ],
+    "new": [
+     0,
+     0.9971217693955199
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9949438175808879
+    ],
+    "new": [
+     0,
+     0.9853073327850979
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-p-occlude",
+  "label": "floor-photoreal",
+  "shot": "eval-p-occlude",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.8934044844331009
+    ],
+    "new": [
+     0,
+     0.9686261515667294
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.9946759052925602
+    ],
+    "new": [
+     -1,
+     0.9939147630503384
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s1-s1",
+  "label": "R3s1",
+  "shot": "eval-both-orbit",
+  "seed": 1,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9630640410955936
+    ],
+    "new": [
+     0,
+     0.9549633923518102
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.9018058937666483
+    ],
+    "new": [
+     -1,
+     0.7930150483862781
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s1bg-s0",
+  "label": "R3s1bg",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9674451782647221
+    ],
+    "new": [
+     0,
+     0.958872127192297
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -2,
+     0.8778713246367981
+    ],
+    "new": [
+     -2,
+     0.8071637837561155
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s1flip-s0",
+  "label": "R3s1flip",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.955196316297145
+    ],
+    "new": [
+     0,
+     0.956194058863579
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -2,
+     0.8449091230039719
+    ],
+    "new": [
+     -2,
+     0.7662138868646311
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-both-orbit-h3-R3s1x20-s0",
+  "label": "R3s1x20",
+  "shot": "eval-both-orbit",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.960891703073234
+    ],
+    "new": [
+     0,
+     0.9527833076971055
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -1,
+     0.8231712242281207
+    ],
+    "new": [
+     -1,
+     0.7698824185967471
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1-s1",
+  "label": "R3s1",
+  "shot": "eval-h-cross",
+  "seed": 1,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9674071852984742
+    ],
+    "new": [
+     1,
+     0.9654356965054354
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -4,
+     -0.25764636838878596
+    ],
+    "new": [
+     9,
+     -0.0658882261073524
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1back-s0",
+  "label": "R3s1back",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9674824768460886
+    ],
+    "new": [
+     -1,
+     0.9781298537052208
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.30083892464161505
+    ],
+    "new": [
+     -12,
+     0.3619224201950188
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1bg-s0",
+  "label": "R3s1bg",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9775660746343506
+    ],
+    "new": [
+     0,
+     0.9825274304819797
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.22480381043332953
+    ],
+    "new": [
+     -12,
+     0.3314495092336742
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1face-s0",
+  "label": "R3s1face",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9582625228754473
+    ],
+    "new": [
+     1,
+     0.9615413797901284
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     1,
+     -0.07803553928606116
+    ],
+    "new": [
+     1,
+     0.6288487916573128
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1flip-s0",
+  "label": "R3s1flip",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9685847873990815
+    ],
+    "new": [
+     0,
+     0.9759800130812255
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.1973531747640057
+    ],
+    "new": [
+     -12,
+     0.28852718980880887
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1r-s0",
+  "label": "R3s1r",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9750889142179754
+    ],
+    "new": [
+     -1,
+     0.9788986588772823
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.20296234218250842
+    ],
+    "new": [
+     -12,
+     0.27198495799720257
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-h-cross-h3-R3s1x20-s0",
+  "label": "R3s1x20",
+  "shot": "eval-h-cross",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9660192964443999
+    ],
+    "new": [
+     -1,
+     0.9670916231115583
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.19376713525837963
+    ],
+    "new": [
+     -12,
+     0.2919407900383007
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R3s1-s0",
+  "label": "R3s1",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.14501547434798434
+    ],
+    "new": [
+     10,
+     -0.19917343819696914
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.027485002749854603
+    ],
+    "new": [
+     9,
+     -0.14790955916134543
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R3s1back-s0",
+  "label": "R3s1back",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     12,
+     0.08622274376367009
+    ],
+    "new": [
+     -1,
+     -0.22035549143513888
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.08937775349931248
+    ],
+    "new": [
+     0,
+     0.10580800626838871
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-p-occlude-h3-R3s1face-s0",
+  "label": "R3s1face",
+  "shot": "eval-p-occlude",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     7,
+     0.35858121275656335
+    ],
+    "new": [
+     8,
+     0.6194926789337384
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -5,
+     0.24129477563817137
+    ],
+    "new": [
+     11,
+     0.256251919470382
+    ]
+   }
+  }
+ }
+]

@@ -1,0 +1,418 @@
+[
+ {
+  "clip": "pose-eval-k1-high-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-k1-high",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.916461313538421
+    ],
+    "new": [
+     0,
+     0.6251116183130728
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9839068350184453
+    ],
+    "new": [
+     2,
+     0.698843824627632
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-high-h3-R3s1-s0",
+  "label": "R3s1",
+  "shot": "eval-k1-high",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9576323312750076
+    ],
+    "new": [
+     0,
+     0.6909751915879617
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9870650062024054
+    ],
+    "new": [
+     0,
+     0.8302843765244646
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-high-h3-R3s1-s1",
+  "label": "R3s1",
+  "shot": "eval-k1-high",
+  "seed": 1,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9669017743467748
+    ],
+    "new": [
+     0,
+     0.821270394605536
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     1,
+     0.9839612538864558
+    ],
+    "new": [
+     0,
+     0.8500462859808355
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-high-h3-R3s1-s2",
+  "label": "R3s1",
+  "shot": "eval-k1-high",
+  "seed": 2,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9433752800755187
+    ],
+    "new": [
+     1,
+     0.7420926982792814
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9819910181654408
+    ],
+    "new": [
+     -1,
+     0.9229202730403462
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-low-h3-R2-s0",
+  "label": "R2",
+  "shot": "eval-k1-low",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -12,
+     0.7972961704393055
+    ],
+    "new": [
+     -6,
+     0.4909484981914787
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.8486828232648194
+    ],
+    "new": [
+     12,
+     0.3755254439833147
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-low-h3-R2-s1",
+  "label": "R2",
+  "shot": "eval-k1-low",
+  "seed": 1,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -12,
+     0.7689458333763349
+    ],
+    "new": [
+     -7,
+     0.46323726184081865
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.8452272952929951
+    ],
+    "new": [
+     9,
+     0.2614563514479646
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-low-h3-R2-s2",
+  "label": "R2",
+  "shot": "eval-k1-low",
+  "seed": 2,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -12,
+     0.6767316697224941
+    ],
+    "new": [
+     -12,
+     0.40494063211851805
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -12,
+     0.8301574040434957
+    ],
+    "new": [
+     -12,
+     -0.1241672835967014
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-mid-h3-R3s1-s0",
+  "label": "R3s1",
+  "shot": "eval-k1-mid",
+  "seed": 0,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9528636735237583
+    ],
+    "new": [
+     1,
+     0.7656362391604151
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     1,
+     0.9824776608691445
+    ],
+    "new": [
+     1,
+     0.7995179906904694
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-mid-h3-R3s1-s1",
+  "label": "R3s1",
+  "shot": "eval-k1-mid",
+  "seed": 1,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9650700934806822
+    ],
+    "new": [
+     0,
+     0.7650391646980895
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9875076170646118
+    ],
+    "new": [
+     2,
+     0.8915108036212126
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-eval-k1-mid-h3-R3s1-s2",
+  "label": "R3s1",
+  "shot": "eval-k1-mid",
+  "seed": 2,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     1,
+     0.9276790463709336
+    ],
+    "new": [
+     0,
+     0.6712538828377456
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9846846720604915
+    ],
+    "new": [
+     0,
+     0.9011061056695439
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-k1-high",
+  "label": "floor-photoreal",
+  "shot": "eval-k1-high",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": true,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9983294455856929
+    ],
+    "new": [
+     0,
+     0.9948918733569542
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     0,
+     0.9968320737601479
+    ],
+    "new": [
+     0,
+     0.9681944572158334
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-k1-low",
+  "label": "floor-photoreal",
+  "shot": "eval-k1-low",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": false,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     -5,
+     0.6263494893903584
+    ],
+    "new": [
+     -5,
+     0.08382761202525668
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -2,
+     0.8337019074038841
+    ],
+    "new": [
+     -5,
+     0.1539240080271113
+    ]
+   }
+  }
+ },
+ {
+  "clip": "pose-floor-photoreal-eval-k1-mid",
+  "label": "floor-photoreal",
+  "shot": "eval-k1-mid",
+  "seed": null,
+  "old_from": "stored",
+  "reproduced": true,
+  "timing_old": false,
+  "timing_new": true,
+  "actors": {
+   "inst_fixture_actor_a": {
+    "old": [
+     0,
+     0.9938377632849552
+    ],
+    "new": [
+     0,
+     0.9663581520303067
+    ]
+   },
+   "inst_fixture_actor_b": {
+    "old": [
+     -10,
+     0.6631837373513877
+    ],
+    "new": [
+     -1,
+     0.4959367505648613
+    ]
+   }
+  }
+ }
+]

@@ -2,10 +2,51 @@ import unittest
 
 import numpy as np
 
+from joint_pass import LAG_R_MIN
 from pose_metrics import LIMBS, best_lag, match, score_clip, stance_pixels, torso_center
 
 FRAMES = 96
 WIDTH, HEIGHT = 1344, 768
+# OpenPose COCO-18 joints of a person standing at the origin, in meters, OpenCV axes (y down). The feet are at y 0.
+REST = np.array([[0, -1.65, 0], [0, -1.45, 0], [-0.2, -1.45, 0], [-0.25, -1.15, 0], [-0.25, -0.9, 0], [0.2, -1.45, 0],
+                 [0.25, -1.15, 0], [0.25, -0.9, 0], [-0.12, -0.95, 0], [-0.12, -0.5, 0], [-0.12, -0.08, 0], [0.12, -0.95, 0],
+                 [0.12, -0.5, 0], [0.12, -0.08, 0], [-0.04, -1.68, 0], [0.04, -1.68, 0], [-0.08, -1.66, 0], [0.08, -1.66, 0]])
+UPPER = [0, 1, 2, 3, 4, 5, 6, 7, 14, 15, 16, 17]
+
+
+def waving(t: np.ndarray) -> np.ndarray:
+    """(F, 18, 3) joints of a person who waves the right hand above the head."""
+    body = np.repeat(REST[None], len(t), 0)
+    body[:, 3] = np.stack([-0.35 + 0 * t, -1.6 + 0 * t, 0 * t], 1)
+    body[:, 4] = np.stack([-0.4 + 0.15 * np.sin(t / 6), -1.85 + 0.1 * np.cos(t / 9), 0 * t], 1)
+    return body
+
+
+def bowing(t: np.ndarray) -> np.ndarray:
+    """(F, 18, 3) joints of a person who bows toward the camera once, around frame 48. The torso shortens on screen."""
+    body = np.repeat(REST[None], len(t), 0)
+    angle = 0.9 * np.exp(-(((t - 48) / 14) ** 2))[:, None]
+    hips = (REST[8] + REST[11]) / 2
+    offset = body[:, UPPER] - hips
+    body[:, UPPER, 1] = hips[1] + offset[..., 1] * np.cos(angle) - offset[..., 2] * np.sin(angle)
+    body[:, UPPER, 2] = hips[2] + offset[..., 1] * np.sin(angle) + offset[..., 2] * np.cos(angle)
+    return body
+
+
+def dolly(frames: int, start: float = 7.0, end: float = 3.5) -> list[dict]:
+    """Shot cameras that move straight toward people standing at z 0, from `start` to `end` meters, at chest height."""
+    return [{"K": [[1000, 0, 672], [0, 1000, 384], [0, 0, 1]],
+             "c2w": [[1, 0, 0, 0], [0, 1, 0, -1.0], [0, 0, 1, -distance], [0, 0, 0, 1]]} for distance in np.linspace(start, end, frames)]
+
+
+def projected(world: np.ndarray, cameras: list[dict]) -> np.ndarray:
+    """(F, 18, 2) pixels of (F, 18, 3) world joints."""
+    out = []
+    for joints, camera in zip(world, cameras):
+        c2w, K = np.array(camera["c2w"], float), np.array(camera["K"], float)
+        local = (joints - c2w[:3, 3]) @ c2w[:3, :3]
+        out.append(local[:, :2] / local[:, 2:] * [K[0, 0], K[1, 1]] + [K[0, 2], K[1, 2]])
+    return np.array(out)
 
 
 def person(actor: str, frame: int, delay: int = 0, x0: float = 400) -> dict:
@@ -36,6 +77,43 @@ class PoseMetricsTest(unittest.TestCase):
         late = np.stack([40 * np.sin((t - 3) / 6), 20 * np.cos((t - 3) / 9)], 1)
         self.assertEqual(best_lag([truth], [late])[0], 3)
         self.assertEqual(best_lag([late], [truth])[0], -3)
+
+    SHOT = dolly(FRAMES)
+    PLACES = {"a": [-0.6, 0, 0], "b": [0.6, 0, 0]}
+
+    def against_the_shot(self, drawn: dict[str, np.ndarray], cameras: list[dict]) -> dict:
+        """score_clip's actors for a clip that draws each actor's (F, 18, 3) joints through `cameras`, against the shot,
+        where A waves and B bows while the camera moves in from 7 m to 3.5 m. The clip's points jitter by about a pixel,
+        as a detector's do."""
+        t = np.arange(FRAMES)
+        shot = {"a": projected(waving(t) + self.PLACES["a"], self.SHOT), "b": projected(bowing(t) + self.PLACES["b"], self.SHOT)}
+        clip = {actor: projected(joints + self.PLACES[actor], cameras) + np.random.default_rng(0).normal(0, 1, (FRAMES, 18, 2))
+                for actor, joints in drawn.items()}
+
+        def as_person(actor: str, pixels: np.ndarray) -> dict:
+            return {"persistentId": actor, "body": [{"pixel": list(p), "visible": True} for p in pixels],
+                    "leftHand": [None] * 21, "rightHand": [None] * 21}
+
+        people = [[as_person(actor, shot[actor][f]) for actor in shot] for f in range(FRAMES)]
+        detections = [[as_detection(as_person(actor, clip[actor][f])) for actor in clip] for f in range(FRAMES)]
+        return score_clip(people, detections, WIDTH, HEIGHT)["actors"]
+
+    def test_a_body_that_stands_still_under_a_camera_that_moves_in_has_no_confident_lag(self):
+        still = np.repeat(REST[None], FRAMES, 0)
+        for actor, values in self.against_the_shot({"a": still, "b": still}, self.SHOT).items():
+            self.assertTrue(values["lag_r"] is None or values["lag_r"] < LAG_R_MIN, f"{actor}: {values['lag_frames']}, {values['lag_r']}")
+
+    def test_a_late_gesture_under_a_camera_that_moves_in_reads_as_late(self):
+        t = np.arange(FRAMES) - 3
+        for actor, values in self.against_the_shot({"a": waving(t), "b": bowing(t)}, self.SHOT).items():
+            self.assertEqual(values["lag_frames"], 3, actor)
+            self.assertGreaterEqual(values["lag_r"], LAG_R_MIN, actor)
+
+    def test_a_late_gesture_reads_as_late_when_the_clip_camera_stays_back(self):
+        t = np.arange(FRAMES) - 3
+        for actor, values in self.against_the_shot({"a": waving(t), "b": bowing(t)}, [self.SHOT[0]] * FRAMES).items():
+            self.assertEqual(values["lag_frames"], 3, actor)
+            self.assertGreaterEqual(values["lag_r"], LAG_R_MIN, actor)
 
     def test_match_pairs_people_by_position_whatever_the_detector_order(self):
         a, b = np.full((60, 2), np.nan), np.full((60, 2), np.nan)

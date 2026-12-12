@@ -7,8 +7,10 @@ family, COCO-WholeBody 133 points), run once with fixed weights for every clip.
 - PCK: a visible truth keypoint is right when the detection of the matched person lies within 0.05 of the image
   diagonal (protocol §3). Body uses the 12 limb joints. Hands are reported apart.
 - Gesture lag: the frame shift that best aligns the detected and true trajectories of the wrists (relative to the
-  shoulder center) and ankles (relative to the hip center). Relative positions keep camera motion out. A positive lag
-  means the clip moves later than the shot.
+  shoulder center) and ankles (relative to the hip center). Relative positions keep the travel of the camera and the
+  body out. Each frame's offsets are divided by the body's size on screen in that frame, measured on the same series,
+  so a camera that moves in or a body that walks toward it does not read as a gesture, whether or not the clip's camera
+  follows the shot's. A positive lag means the clip moves later than the shot.
 - Facing agreement: the share of frames where the clip's person faces the same way as the shot's, toward the camera
   or away from it. A person who faces the camera has the left shoulder and hip on the right of the image. A clip that
   draws the front of an actor who shows the back scores near 0.
@@ -56,6 +58,8 @@ LIMBS = {2: 6, 3: 8, 4: 10, 5: 5, 6: 7, 7: 9, 8: 12, 9: 14, 10: 16, 11: 11, 12: 
 LEFT_HAND, RIGHT_HAND = range(91, 112), range(112, 133)
 # Trajectories for the lag: (OpenPose index, the two OpenPose indices whose midpoint is the anchor).
 TRACKS = {"right_wrist": (4, (2, 5)), "left_wrist": (7, (2, 5)), "right_ankle": (10, (8, 11)), "left_ankle": (13, (8, 11))}
+# Segments whose lengths give the body's size on screen: shoulders, hips, torso sides, thighs, shins.
+SIZE_SEGMENTS = [(2, 5), (8, 11), (2, 8), (5, 11), (8, 9), (9, 10), (11, 12), (12, 13)]
 TORSO = [2, 5, 8, 11]
 ACTION_FRACTION = 0.025
 
@@ -141,9 +145,25 @@ def pck(truth_points: np.ndarray, visible: np.ndarray, detected: np.ndarray, ind
     return int(np.sum(distance <= threshold)), len(indices)
 
 
-def relative_track(points: np.ndarray, joint: int, anchor: tuple[int, int]) -> np.ndarray:
-    """(F, 2) joint position minus the anchor midpoint, NaN where any of them is missing."""
-    return points[:, joint] - (points[:, anchor[0]] + points[:, anchor[1]]) / 2
+def body_scale(points: np.ndarray) -> np.ndarray:
+    """(F,) size of the body on screen in each frame of (F, 60, 2) pixels, relative to its median over the clip.
+
+    Each segment's length is divided by its own median over the clip, and the frame takes the median over segments, so a
+    segment that a gesture shortens on screen (the torso in a bow) or that the detector misses moves it little. NaN where
+    no segment is found.
+    """
+    lengths = np.stack([np.linalg.norm(points[:, a] - points[:, b], axis=1) for a, b in SIZE_SEGMENTS], 1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a segment or a frame with nothing found
+        return np.nanmedian(lengths / np.nanmedian(lengths, 0), 1)
+
+
+def relative_track(points: np.ndarray, joint: int, anchor: tuple[int, int], scale: np.ndarray) -> np.ndarray:
+    """(F, 2) joint position minus the anchor midpoint, over the (F,) body scale: pixels at the body's median size.
+
+    NaN where any of them is missing.
+    """
+    return (points[:, joint] - (points[:, anchor[0]] + points[:, anchor[1]]) / 2) / scale[:, None]
 
 
 def best_lag(truth_tracks: list[np.ndarray], detected_tracks: list[np.ndarray], max_lag: int = MAX_LAG,
@@ -234,11 +254,14 @@ def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[li
     actors = {}
     for actor in ids:
         truth_points, found_points = np.stack(tracks_truth[actor]), np.stack(tracks_detected[actor])
-        lag, r = best_lag([relative_track(truth_points, j, anchor) for j, anchor in TRACKS.values()],
-                          [relative_track(found_points, j, anchor) for j, anchor in TRACKS.values()])
-        # Facing and the torso center read every projected joint, hidden or not: neither depends on what covers the body.
-        agreement, pairs, toward = facing(np.stack(projected[actor]), found_points, FACING_MIN_WIDTH * width)
-        center_px, center_within, center_frames = torso_center(np.stack(projected[actor]), found_points, threshold)
+        # The body's size, facing and the torso center read every projected joint, hidden or not: none depends on what
+        # covers the body.
+        all_points = np.stack(projected[actor])
+        truth_scale, found_scale = body_scale(all_points), body_scale(found_points)
+        lag, r = best_lag([relative_track(truth_points, j, anchor, truth_scale) for j, anchor in TRACKS.values()],
+                          [relative_track(found_points, j, anchor, found_scale) for j, anchor in TRACKS.values()])
+        agreement, pairs, toward = facing(all_points, found_points, FACING_MIN_WIDTH * width)
+        center_px, center_within, center_frames = torso_center(all_points, found_points, threshold)
         limbs = list(LIMBS)
         stance = stance_pixels(np.stack(worlds[actor]), cameras)[:, limbs] if cameras else np.full(truth_points[:, limbs].shape, np.nan)
         shot, found = truth_points[:, limbs], found_points[:, limbs]
