@@ -1,0 +1,11 @@
+{
+ "label": "R3s1",
+ "shot": "eval-k1-mid",
+ "seed": 1,
+ "video": ".local/k1/runs/eval-k1-mid-h3-R3s1-s1.mp4",
+ "room": "artifacts/h3-a5/references/room-s1.png",
+ "cut": 1.5238311340781168,
+ "room0": 76.98307037353516,
+ "room1": 76.75260162353516,
+ "room_copy": false
+}

@@ -171,7 +171,7 @@ The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another G
 
 ## Run the K1 probe
 
-The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). It runs on the RTX 5080 PC (decided 2026-12-12). H3 is installed there, and the 2026-12-08 controls of this shot ran there. These steps were written on the lab PC and have not run on the 5080.
+The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). It runs on the RTX 5080 PC (decided 2026-12-12). H3 is installed there, and the 2026-12-08 controls of this shot ran there. These steps were written on the lab PC. They ran on the 5080 on 2026-12-13: 10 clips in 2 hours 43 minutes, no VRAM failure ([results](../../../docs/research/2026-12-13-k1-probe.md)).
 
 1. Export the three bundles, from the repository root. A bundle took 90 seconds on the lab PC and 87–94 seconds on the 5080, and is about 1 GB. The script needs `playwright-core`. On the 5080 it is unpacked in `.local/phase2-tools/package`, so `PLAYWRIGHT_MODULE` names that folder.
 
