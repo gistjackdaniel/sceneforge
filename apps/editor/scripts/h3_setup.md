@@ -139,6 +139,15 @@ Use the model server container of [Run the model server in Docker](photo_avatar_
 		--comfy-dir /opt/runtimes/ComfyUI --models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
 	```
 
+	A queue makes one clip at a time. To use several GPUs, start one queue file on each, with its own GPU and its own ComfyUI port. The runners share ComfyUI's `input` folder and stage each file under another name first, so none reads a file that another is still writing. Two ComfyUI servers started from one folder on two ports on the lab PC (2026-12-12). No two clips have been generated at once yet.
+
+	```sh
+	CUDA_VISIBLE_DEVICES=1 python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-proxy-prompt.json --runs .local/camera-baseline/runs/h3-lab \
+		--comfy-dir /opt/runtimes/ComfyUI --models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors --server http://127.0.0.1:8191
+	```
+
+	Do not start one queue file twice. Both processes would make the same clips.
+
 9. Measure with the estimator environment, then judge:
 
 	```sh
@@ -151,40 +160,6 @@ Use the model server container of [Run the model server in Docker](photo_avatar_
 
 10. Commit `artifacts/h3-lab/metrics` and the sheets. The clips stay in `.local`.
 
-### Run the K1 probe
-
-The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). Its bundles were exported on the lab PC and are not in the repository.
-
-1. Copy the three bundles (3.05 GB) and check them in the container:
-
-	```sh
-	# on the lab PC, from the repository root
-	scp .local/k1/bundles/eval-k1-*-h3-ref2va-conditions.tar <lab-host>:sceneforge/.local/k1/bundles/
-	# in the container
-	cd /workspace/sceneforge/.local/k1/bundles && sha256sum -c ../../../artifacts/moat-units/k1/bundles-k1.sha256
-	```
-
-2. Generate. The queue makes seed 0 of every arm first: `R2` on low, `R3s1` on mid and high, and `R2` on high.
-
-	```sh
-	python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-k1-probe.json --bundles .local/k1/bundles \
-		--runs .local/k1/runs --comfy-dir /opt/runtimes/ComfyUI --models clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
-	```
-
-3. Look at each clip under what the model got:
-
-	```sh
-	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/contact_sheet.py --bundle .local/k1/bundles/eval-k1-low-h3-ref2va-conditions.tar \
-		--out artifacts/moat-units/k1/sheets/eval-k1-low-clips.jpg .local/k1/runs/eval-k1-low-*.mp4
-	```
-
-4. Measure the camera of every arm, and the pose of mid and high. A low bundle locks no joints, so its pose numbers say how far the model went from the preview, not how well it followed.
-
-	```sh
-	/opt/runtimes/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-k1-probe.json --bundles .local/k1/bundles \
-		--runs .local/k1/runs --metrics artifacts/moat-units/k1/metrics --camera-models /opt/runtimes/sf-cam/models
-	```
-
 ### Compare with the RTX 5080 results
 
 The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another GPU. The same seed then gives another clip. The 5080 clips were the same bit for bit when run again, but only on that machine.
@@ -193,6 +168,43 @@ The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another G
 - Seed 0 of `R3s1` and `R3s1face` also ran on the 5080, and their results are in `artifacts/h3-a5/metrics` and `artifacts/h3-probes/metrics`. The difference between the two machines on those clips is the machine gap. The seed gap on the 5080 was 0.015–0.030 m of camera and at most 0.002 of body PCK. While the machine gap stays inside it, 5080 and lab results can share a table.
 - Keep the INT8 trunk, PDD 8 steps and `--attention pytorch`. Another trunk or attention changes the clips again.
 - Do not compare the time per clip between machines.
+
+## Run the K1 probe
+
+The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). It runs on the RTX 5080 PC (decided 2026-12-12). H3 is installed there, and the 2026-12-08 controls of this shot ran there. These steps were written on the lab PC and have not run on the 5080.
+
+1. Export the three bundles, from the repository root. On the lab PC a bundle took 90 seconds and is about 1 GB.
+
+	```sh
+	node apps/editor/scripts/export_conditions.mjs --shots eval-k1-low,eval-k1-mid,eval-k1-high --specs h3-ref2va --out .local/k1/bundles
+	```
+
+	Export all three on one machine. `artifacts/moat-units/k1/bundles-k1.sha256` lists the lab PC's export of 2026-12-12. It does not match another export, because the checksum of a bundle changes every time.
+
+2. Generate. The queue makes seed 0 of every arm first: `R2` on low, `R3s1` on mid and high, and `R2` on high. By the 2026-12-03 times of `R2` and `R3s1`, seed 0 takes about 55 minutes and all 10 clips about 2 hours 20 minutes.
+
+	```sh
+	.local/comfyui/venv/Scripts/python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-k1-probe.json \
+		--bundles .local/k1/bundles --runs .local/k1/runs
+	```
+
+3. Look at each clip under what the model got. Steps 3 and 4 run with the estimator environment, which is `~/sf-cam` in WSL on the 5080.
+
+	```sh
+	~/sf-cam/env/bin/python apps/editor/scripts/contact_sheet.py --bundle .local/k1/bundles/eval-k1-low-h3-ref2va-conditions.tar \
+		--out artifacts/moat-units/k1/sheets/eval-k1-low-clips.jpg .local/k1/runs/eval-k1-low-*.mp4
+	```
+
+4. Measure the camera of every arm, and the pose of mid and high. A low bundle locks no joints, so its pose numbers say how far the model went from the preview, not how well it followed.
+
+	```sh
+	~/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-k1-probe.json --bundles .local/k1/bundles \
+		--runs .local/k1/runs --metrics artifacts/moat-units/k1/metrics
+	```
+
+5. Commit `artifacts/moat-units/k1/metrics` and the sheets. The clips stay in `.local`.
+
+On the lab server, the same steps run in the container with the `--comfy-dir`, `--models` and `/opt/runtimes/sf-cam` paths of [Run on the lab server](#run-on-the-lab-server).
 
 ## Machines
 

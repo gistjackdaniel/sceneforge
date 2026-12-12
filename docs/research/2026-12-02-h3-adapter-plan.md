@@ -442,6 +442,8 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 - 연기 마스크는 [M1](#m1-연기-마스크-2026-12-11)의 명령으로 서버에서 다시 만든다. take는 Emotion Control 저장소의 예시 원본이고 이 저장소에는 넣지 않았다. 랜드마크 JSON 셋은 랩 PC의 `.local/face/work/expressive/`에서 복사한다. 서버에 Chrome이 있으면 거기서 만든다.
 - 돌릴 것은 셋이다. X2의 큐, M1의 `R3s1xmask`, K1의 프로브다. K1은 수출이 먼저다. 가까운 샷 번들과 사람이 찍은 take는 아직 없다.
 - 2026-12-12: K1의 번들 셋(3.05 GB)을 랩 PC에서 냈다. 랩 PC의 `.local/k1/bundles`에 있고 저장소에는 없다. 복사와 실행은 [h3_setup.md](../../apps/editor/scripts/h3_setup.md)의 "Run the K1 probe"에 있다.
+- 2026-12-12(같은 날 뒤): 기계를 나눈다(사용자 결정). K1의 프로브는 5080에서 돈다. 오래 걸리거나 병렬로 돌 큐는 랩 서버에서 돈다. 랩 서버의 GPU와 드라이버는 아직 보지 못했다. 들어가서 `nvidia-smi`부터 본다. 드라이버가 580보다 낮으면 H3는 거기서 돌지 않는다.
+- 병렬은 큐 파일 하나를 GPU 하나에 띄운다. `CUDA_VISIBLE_DEVICES`와 `--server`의 포트를 큐마다 다르게 준다. `h3_queue.py`는 한 번에 한 클립만 돈다. 실행기들은 ComfyUI의 `input` 폴더를 함께 쓴다. 예전 실행기는 제어 영상을 그 이름으로 바로 썼다. 같은 샷을 두 실행기가 함께 돌면 하나가 쓰다 만 파일을 다른 하나가 읽을 수 있었다(코드에서 읽음). 이제 다른 이름으로 쓰고 이름을 바꾼다([run_h3_ref2va.py](../../apps/editor/scripts/run_h3_ref2va.py)의 `put`). 두 프로세스가 한 이름에 함께 써도 그 이름의 파일은 없거나 온전했다(측정, 랩 PC). 기록의 GPU 메모리는 `CUDA_VISIBLE_DEVICES`의 GPU를 읽는다. GPU가 하나인 랩 PC에서만 돌려 봤다. ComfyUI 서버 둘이 한 폴더에서 두 포트로 떴다(측정, 랩 PC의 ComfyUI `3b91771`). 두 클립을 동시에 생성해 보지는 않았다.
 
 1. 설치. `apps/editor/scripts/h3_setup.md`의 순서대로 ComfyUI 0.47.0(`2d06125c9`), 모델 네 개, PDD 파일, Union 2.0 int8(`minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors`)을 받는다. `check_h3_runtime.py`가 모두 PASS인지 본다.
 2. 번들. `node apps/editor/scripts/export_conditions.mjs --specs h3-ref2va --out <dir>`로 다섯 샷을 다시 수출한다. 사실적인 배우의 메시는 커밋돼 있다. 수출은 GPU 브라우저로 한 샷에 약 80초, 번들 하나에 약 1 GB다.
@@ -527,6 +529,8 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 
 2026-12-12: 1번을 했다. 수출을 만들고 `eval-e-move`를 세 세밀도로 냈다. H3는 돌리지 않았다. 아래 "수출"에 있다.
 
+2026-12-12(같은 날 뒤): 2번은 랩 서버가 아니라 5080에서 돈다(사용자 결정). H3가 설치돼 있고 12-08의 대조가 거기서 돌았다. 번들은 5080에서 다시 낸다. 세 번들을 한 기계에서 내면 프로브 안의 비교는 그대로다. 12-03의 클립당 시간으로 셈하면 시드 0의 네 클립이 약 55분, 열 클립이 약 2시간 20분이다(계산). 순서는 [h3_setup.md](../../apps/editor/scripts/h3_setup.md)의 "Run the K1 probe"에 있다. 5080에서 돌려 보지 않고 적었다.
+
 - [x] 조건 수출에 배우의 세밀도(`low`, `mid`, `high`)를 더한다. 뷰포트는 그대로다. 매니페스트가 배우마다 적는다. 고칠 자리는 [conditionPasses.ts](../../apps/editor/src/domain/render/conditionPasses.ts)와 [poseKeypoints.ts](../../apps/editor/src/domain/render/poseKeypoints.ts)다. 2026-12-12: 했다. 렌더러는 고치지 않았다. 캡처가 배우의 자리에 대역 몸을 세운다.
 - [x] 어느 세밀도에서나 조건 렌더의 얼굴 morph를 끈다. 지금은 표정이 `depth`의 메시 변형에 들어간다. 2026-12-12: 했다.
 - [x] low의 블록 몸을 정한다. 캡슐, 팔을 내린 마네킹, 상자가 후보다. 앞뒤가 `depth`에서 읽혀야 한다. 2026-12-12: 팔을 내린 마네킹이다.
@@ -573,7 +577,7 @@ A5 전에 평가 샷 다섯의 배우 A와 B를 바꿨다. 이전 배우는 Quat
 - 옛 번들(측정). 세밀도 칸을 지운 번들은 수출 스크립트가 건너뛴다. 세밀도를 틀리게 적은 번들은 다시 낸다.
 - 테스트. 에디터 508개가 통과한다. Python은 106개 가운데 104개가 통과한다. 둘은 이 PC의 환경에 scipy가 없어서 떨어지고, 이 변경 전에도 같다.
 
-랩 서버에서. 번들 셋을 복사하고 [queue-k1-probe.json](../../artifacts/h3-lab/queue-k1-probe.json)을 돈다. 순서는 [h3_setup.md](../../apps/editor/scripts/h3_setup.md)의 "Run the K1 probe"에 있다.
+랩 서버에서. 번들 셋을 복사하고 [queue-k1-probe.json](../../artifacts/h3-lab/queue-k1-probe.json)을 돈다. 순서는 [h3_setup.md](../../apps/editor/scripts/h3_setup.md)의 "Run the K1 probe"에 있다. 같은 날 뒤에 5080으로 옮겼다. 번들은 복사하지 않고 그 PC에서 다시 낸다. 큐와 아래 표는 그대로다.
 
 | 클립 | 번들 | 레시피 | 보는 것 |
 | --- | --- | --- | --- |
