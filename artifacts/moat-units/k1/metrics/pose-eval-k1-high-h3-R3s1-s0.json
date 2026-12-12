@@ -11,7 +11,7 @@
    "visible_hands": 4297,
    "detection_rate": 1.0,
    "lag_frames": 0,
-   "lag_r": 0.9576323312750076,
+   "lag_r": 0.6909751915879617,
    "facing_agreement": 1.0,
    "facing_pairs": 384,
    "truth_facing_camera": 1.0,
@@ -30,7 +30,7 @@
    "visible_hands": 5410,
    "detection_rate": 1.0,
    "lag_frames": 0,
-   "lag_r": 0.9870650062024054,
+   "lag_r": 0.8302843765244646,
    "facing_agreement": 1.0,
    "facing_pairs": 384,
    "truth_facing_camera": 1.0,
@@ -49,5 +49,5 @@
  "bundle": ".local/k1/bundles/eval-k1-high-h3-ref2va-conditions.tar",
  "video": ".local/k1/runs/eval-k1-high-h3-R3s1-s0.mp4",
  "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
- "detector_seconds": 105.740129615
+ "detector_seconds": 40.22297413199999
 }
