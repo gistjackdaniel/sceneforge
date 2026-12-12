@@ -37,6 +37,7 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -139,6 +140,18 @@ def write_mp4(path: Path, frames: np.ndarray, fps: int) -> None:
         container.mux(stream.encode())
 
 
+def put(path: Path, write) -> None:
+    """Make `path` if it is not there, whole or not at all: `write` fills a file beside it, which then takes its name.
+
+    Runners on other GPUs share ComfyUI's input folder, and none may read a file that another is still writing. The
+    caller names a file by what goes in it, so a file that is there is the same file."""
+    if path.exists():
+        return
+    part = path.with_name(f"{path.stem}.{os.getpid()}.part{path.suffix}")
+    write(part)
+    os.replace(part, path)
+
+
 def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
           pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = (),
           edit: tuple[str, str] | None = None, performances: tuple[str, ...] = ()) -> dict:
@@ -239,8 +252,11 @@ class GpuPeak:
         self._thread = threading.Thread(target=self._poll, daemon=True)
 
     def _poll(self):
+        # nvidia-smi lists every GPU of the machine. A runner pinned to one reads that one.
+        pinned = os.environ.get("CUDA_VISIBLE_DEVICES")
+        query = ["nvidia-smi", *(["-i", pinned] if pinned else []), "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
         while not self._stop.wait(0.5):
-            out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout
+            out = subprocess.run(query, capture_output=True, text=True).stdout
             if out.strip():
                 self.peak_mib = max(self.peak_mib, int(out.split()[0]))
 
@@ -355,8 +371,7 @@ def main() -> None:
                 """The channel's video in ComfyUI's input folder, named by the bundle file and its time so a re-export never reuses old frames."""
                 key = hashlib.sha1(f"{path.resolve()}:{path.stat().st_mtime_ns}".encode()).hexdigest()[:8]
                 file = f"cb-{shot}-{channel}-{key}.mp4"
-                if not (args.comfy_dir / "input" / file).exists():
-                    write_mp4(args.comfy_dir / "input" / file, reference_frames(bundle, channel), manifest["fps"])
+                put(args.comfy_dir / "input" / file, lambda part: write_mp4(part, reference_frames(bundle, channel), manifest["fps"]))
                 return file
 
             reference = staged(args.video) if args.video != "none" else None
@@ -364,21 +379,20 @@ def main() -> None:
             for picture in cast:
                 data = Path(picture.file).read_bytes()
                 file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{Path(picture.file).suffix}"
-                (args.comfy_dir / "input" / file).write_bytes(data)
+                put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(data))
                 pictures.append(file)
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
             performances = []
             for _, source in args.performance:
                 file = f"cb-performance-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}-{length}f{manifest['fps']}.mp4"
-                if not (args.comfy_dir / "input" / file).exists():
-                    frames, source_fps = read_mp4(source)
-                    write_mp4(args.comfy_dir / "input" / file, conformed(frames, source_fps, manifest["fps"], length), manifest["fps"])
+                put(args.comfy_dir / "input" / file,
+                    lambda part: write_mp4(part, conformed(*read_mp4(source), manifest["fps"], length), manifest["fps"]))
                 performances.append(file)
             edit = None
             if args.edit:
                 files = {source: f"cb-edit-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}.mp4" for source in args.edit}
                 for source, file in files.items():
-                    (args.comfy_dir / "input" / file).write_bytes(source.read_bytes())
+                    put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(source.read_bytes()))
                 edit = (files[args.edit[0]], files[args.edit[1]])
             scene = json.loads(bundle.read("scene.json"))
             back = None

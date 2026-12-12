@@ -1,8 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
-from run_h3_ref2va import MODELS, conformed, graph
+from run_h3_ref2va import MODELS, conformed, graph, put
 
 
 def build(**overrides) -> dict:
@@ -92,6 +94,35 @@ class ConformedTest(unittest.TestCase):
 
     def test_a_take_that_ends_early_holds_its_last_frame(self):
         self.assertEqual(conformed(np.arange(10), source_fps=24, fps=24, length=14).tolist(), [*range(10), 9, 9, 9, 9])
+
+
+class PutTest(unittest.TestCase):
+    def test_a_file_is_written_once_and_has_its_name_only_when_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target, writes = Path(folder) / "cb-depth.mp4", []
+
+            def write(part: Path) -> None:
+                # The encoder reads the format from the suffix.
+                writes.append((target.exists(), part.suffix))
+                part.write_bytes(b"frames")
+
+            put(target, write)
+            put(target, write)
+            self.assertEqual(writes, [(False, ".mp4")])
+            self.assertEqual(target.read_bytes(), b"frames")
+            self.assertEqual([item.name for item in Path(folder).iterdir()], ["cb-depth.mp4"])
+
+    def test_a_failed_write_leaves_nothing_under_the_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "cb-depth.mp4"
+
+            def write(part: Path) -> None:
+                part.write_bytes(b"half")
+                raise RuntimeError("encoder stopped")
+
+            with self.assertRaises(RuntimeError):
+                put(target, write)
+            self.assertFalse(target.exists())
 
 
 if __name__ == "__main__":
