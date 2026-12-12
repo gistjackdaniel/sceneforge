@@ -12,6 +12,22 @@ family, COCO-WholeBody 133 points), run once with fixed weights for every clip.
 - Facing agreement: the share of frames where the clip's person faces the same way as the shot's, toward the camera
   or away from it. A person who faces the camera has the left shoulder and hip on the right of the image. A clip that
   draws the front of an actor who shows the back scores near 0.
+- Torso center: the median distance between the clip's and the shot's torso center (the mean of the shoulders and hips
+  the detector found, and the same joints of the shot), and the share of frames within the PCK threshold. It says
+  whether the actor stands where the shot puts them, whatever the limbs do. An actor exported at `low` detail gets no
+  joints from the bundle, so this and facing are the numbers that judge that actor.
+- Action followed: does the clip do the shot's wave or bow, or does the actor only stand? The stance is each joint's
+  median position over the shot, taken from the hip center and turned by the hips' heading, put back at every frame's
+  hips and projected with the shot camera. An action keypoint is a visible limb joint whose shot position lies more
+  than 0.025 of the image diagonal from the stance. It is followed when the clip's joint is closer to the shot's
+  position than to the stance; a missing detection is not followed. A clip that only stands scores near 0 and one that
+  acts on time near 1, with no floor needed. Body PCK counts every joint of every frame, so an actor who only stands
+  scores high on a shot where the action is short.
+
+The manifest marks a joint visible by testing it against the condition render. An actor exported at `low` detail
+stands in that render as a mannequin with the arms down, so a raised arm reads as hidden. For those actors a joint
+counts as visible when it is inside the frame, and the result says so in `visibility`. Another body in front of the
+actor is then not seen; no shot measured so far has one.
 
 Run in the WSL estimator env (`pip install rtmlib onnxruntime`):
 
@@ -23,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import warnings
 from itertools import permutations
 from pathlib import Path
 
@@ -39,6 +56,8 @@ LIMBS = {2: 6, 3: 8, 4: 10, 5: 5, 6: 7, 7: 9, 8: 12, 9: 14, 10: 16, 11: 11, 12: 
 LEFT_HAND, RIGHT_HAND = range(91, 112), range(112, 133)
 # Trajectories for the lag: (OpenPose index, the two OpenPose indices whose midpoint is the anchor).
 TRACKS = {"right_wrist": (4, (2, 5)), "left_wrist": (7, (2, 5)), "right_ankle": (10, (8, 11)), "left_ankle": (13, (8, 11))}
+TORSO = [2, 5, 8, 11]
+ACTION_FRACTION = 0.025
 
 
 def truth(person: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -50,6 +69,42 @@ def truth(person: dict) -> tuple[np.ndarray, np.ndarray]:
             points[index] = keypoint["pixel"]
             visible[index] = keypoint["visible"]
     return points, visible
+
+
+def in_frame(points: np.ndarray, width: int, height: int) -> np.ndarray:
+    """(60,) True where a point lies inside the image."""
+    with np.errstate(invalid="ignore"):
+        return (points[:, 0] >= 0) & (points[:, 0] < width) & (points[:, 1] >= 0) & (points[:, 1] < height)
+
+
+def world_body(person: dict) -> np.ndarray:
+    """(18, 3) world meters of the body points. NaN where the rig lacks a joint or the manifest has no world position."""
+    return np.array([keypoint["world"] if keypoint and "world" in keypoint else [np.nan] * 3 for keypoint in person["body"]], float)
+
+
+def stance_pixels(world: np.ndarray, cameras: list[dict]) -> np.ndarray:
+    """(F, 18, 2) pixels of the actor's usual stance at each frame, from (F, 18, 3) world joints and the shot cameras.
+
+    Offsets are taken from the hip center and turned by the heading of the right-to-left hip line in the ground plane,
+    so walking and turning stay in the stance. The stance is each joint's median offset over the shot.
+    """
+    hips = (world[:, 8] + world[:, 11]) / 2
+    across = world[:, 11] - world[:, 8]
+    cos, sin = np.cos(np.arctan2(across[:, 2], across[:, 0]))[:, None], np.sin(np.arctan2(across[:, 2], across[:, 0]))[:, None]
+    offset = world - hips[:, None]
+    body = np.stack([offset[..., 0] * cos + offset[..., 2] * sin, offset[..., 1], -offset[..., 0] * sin + offset[..., 2] * cos], -1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a joint the rig lacks is NaN in every frame
+        stance = np.nanmedian(body, 0)
+    placed = hips[:, None] + np.stack([stance[:, 0] * cos - stance[:, 2] * sin, np.broadcast_to(stance[:, 1], cos.shape[:1] + stance.shape[:1]),
+                                       stance[:, 0] * sin + stance[:, 2] * cos], -1)
+    pixels = np.full(world.shape[:2] + (2,), np.nan)
+    for index, camera in enumerate(cameras):
+        c2w, K = np.array(camera["c2w"], float), np.array(camera["K"], float)
+        local = (placed[index] - c2w[:3, 3]) @ c2w[:3, :3]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            pixels[index] = np.where(local[:, 2:] > 0, (local[:, :2] / local[:, 2:]) * [K[0, 0], K[1, 1]] + [K[0, 2], K[1, 2]], np.nan)
+    return pixels
 
 
 def detection_as_truth_order(keypoints: np.ndarray, scores: np.ndarray) -> np.ndarray:
@@ -130,17 +185,39 @@ def facing(truth_points: np.ndarray, found_points: np.ndarray, min_width_px: flo
     return (agree / total, total, toward / total) if total else (None, 0, None)
 
 
+def torso_center(truth_points: np.ndarray, found_points: np.ndarray, threshold: float) -> tuple[float | None, float | None, int]:
+    """(median distance in pixels, share within `threshold`, frames counted) of the torso centers over (F, 60, 2) pixels.
+
+    A frame counts when the detector found at least two torso joints. Both centers average the same found joints.
+    """
+    distances = []
+    for truth_frame, found_frame in zip(truth_points[:, TORSO], found_points[:, TORSO]):
+        found = np.isfinite(found_frame).all(1) & np.isfinite(truth_frame).all(1)
+        if found.sum() >= 2:
+            distances.append(float(np.linalg.norm(found_frame[found].mean(0) - truth_frame[found].mean(0))))
+    if not distances:
+        return None, None, 0
+    return float(np.median(distances)), float(np.mean(np.array(distances) <= threshold)), len(distances)
+
+
 def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[list[tuple[np.ndarray, np.ndarray]]],
-               width: int, height: int) -> dict:
-    """Pose numbers per actor and for the clip, from the manifest's people and the detector output of each frame."""
+               width: int, height: int, in_frame_only: frozenset[str] = frozenset(), cameras: list[dict] | None = None) -> dict:
+    """Pose numbers per actor and for the clip, from the manifest's people and the detector output of each frame.
+
+    For the actors in `in_frame_only`, every joint inside the frame is visible, whatever the manifest says. Without the
+    manifest's `cameras`, the action numbers are None.
+    """
     threshold = PCK_FRACTION * float(np.hypot(width, height))
     ids = [person["persistentId"] for person in people_per_frame[0]]
     tallies = {actor: {"body": [0, 0], "hands": [0, 0], "detected_frames": 0} for actor in ids}
+    worlds = {actor: [] for actor in ids}
     tracks_truth = {actor: [] for actor in ids}
     tracks_detected = {actor: [] for actor in ids}
     projected = {actor: [] for actor in ids}
     for people, detections in zip(people_per_frame, detections_per_frame):
         truths = [truth(person) for person in people]
+        truths = [(points, in_frame(points, width, height) if person["persistentId"] in in_frame_only else visible)
+                  for person, (points, visible) in zip(people, truths)]
         detected = match([points for points, _ in truths], [detection_as_truth_order(k, s) for k, s in detections])
         for person, (points, visible), found in zip(people, truths, detected):
             actor = person["persistentId"]
@@ -153,19 +230,31 @@ def score_clip(people_per_frame: list[list[dict]], detections_per_frame: list[li
             tracks_truth[actor].append(np.where(visible[:, None], points, np.nan))
             tracks_detected[actor].append(found)
             projected[actor].append(points)
+            worlds[actor].append(world_body(person))
     actors = {}
     for actor in ids:
         truth_points, found_points = np.stack(tracks_truth[actor]), np.stack(tracks_detected[actor])
         lag, r = best_lag([relative_track(truth_points, j, anchor) for j, anchor in TRACKS.values()],
                           [relative_track(found_points, j, anchor) for j, anchor in TRACKS.values()])
-        # Facing reads every projected joint, hidden or not: which way a body faces does not depend on what covers it.
+        # Facing and the torso center read every projected joint, hidden or not: neither depends on what covers the body.
         agreement, pairs, toward = facing(np.stack(projected[actor]), found_points, FACING_MIN_WIDTH * width)
+        center_px, center_within, center_frames = torso_center(np.stack(projected[actor]), found_points, threshold)
+        limbs = list(LIMBS)
+        stance = stance_pixels(np.stack(worlds[actor]), cameras)[:, limbs] if cameras else np.full(truth_points[:, limbs].shape, np.nan)
+        shot, found = truth_points[:, limbs], found_points[:, limbs]
+        with np.errstate(invalid="ignore"):
+            in_action = np.linalg.norm(shot - stance, axis=-1) > ACTION_FRACTION * np.hypot(width, height)
+            followed = (np.linalg.norm(found - shot, axis=-1) < np.linalg.norm(found - stance, axis=-1))[in_action]
         tally = tallies[actor]
         actors[actor] = {
             "pck_body": tally["body"][0] / tally["body"][1] if tally["body"][1] else None, "visible_body": tally["body"][1],
             "pck_hands": tally["hands"][0] / tally["hands"][1] if tally["hands"][1] else None, "visible_hands": tally["hands"][1],
             "detection_rate": tally["detected_frames"] / len(people_per_frame), "lag_frames": lag, "lag_r": r,
             "facing_agreement": agreement, "facing_pairs": pairs, "truth_facing_camera": toward,
+            "center_error_px": center_px, "center_within": center_within, "center_frames": center_frames,
+            "action_followed": float(np.mean(followed)) if followed.size else None,
+            "action_keypoints": int(followed.size), "action_frames": int(in_action.any(1).sum()),
+            "visibility": "in frame" if actor in in_frame_only else "manifest",
         }
     body = [sum(tallies[a]["body"][i] for a in ids) for i in (0, 1)]
     hands = [sum(tallies[a]["hands"][i] for a in ids) for i in (0, 1)]
@@ -206,7 +295,8 @@ def main() -> None:
         raise SystemExit(f"The video has {len(frames)} frames; the bundle has {len(cameras)} cameras.")
     started = time.perf_counter()
     detections = detect(frames, args.device)
-    result = score_clip([camera["people"] for camera in cameras], detections, bundle.manifest["width"], bundle.manifest["height"])
+    low = frozenset(instance["persistentId"] for instance in bundle.manifest["instances"] if instance.get("detail") == "low")
+    result = score_clip([camera["people"] for camera in cameras], detections, bundle.manifest["width"], bundle.manifest["height"], low, cameras)
     result.update({
         "label": args.label or ("floor" if not args.video else "unlabeled"), "seed": args.seed, "shot": bundle.manifest.get("shotId"),
         "bundle": str(args.bundle), "video": str(args.video) if args.video else "bundle rgb (floor)",

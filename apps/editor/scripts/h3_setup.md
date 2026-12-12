@@ -173,10 +173,10 @@ The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another G
 
 The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). It runs on the RTX 5080 PC (decided 2026-12-12). H3 is installed there, and the 2026-12-08 controls of this shot ran there. These steps were written on the lab PC and have not run on the 5080.
 
-1. Export the three bundles, from the repository root. On the lab PC a bundle took 90 seconds and is about 1 GB.
+1. Export the three bundles, from the repository root. A bundle took 90 seconds on the lab PC and 87–94 seconds on the 5080, and is about 1 GB. The script needs `playwright-core`. On the 5080 it is unpacked in `.local/phase2-tools/package`, so `PLAYWRIGHT_MODULE` names that folder.
 
 	```sh
-	node apps/editor/scripts/export_conditions.mjs --shots eval-k1-low,eval-k1-mid,eval-k1-high --specs h3-ref2va --out .local/k1/bundles
+	PLAYWRIGHT_MODULE="$(pwd)/.local/phase2-tools/package" node apps/editor/scripts/export_conditions.mjs --shots eval-k1-low,eval-k1-mid,eval-k1-high --specs h3-ref2va --out .local/k1/bundles
 	```
 
 	Export all three on one machine. `artifacts/moat-units/k1/bundles-k1.sha256` lists the lab PC's export of 2026-12-12. It does not match another export, because the checksum of a bundle changes every time.

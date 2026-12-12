@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from pose_metrics import LIMBS, best_lag, match, score_clip
+from pose_metrics import LIMBS, best_lag, match, score_clip, stance_pixels, torso_center
 
 FRAMES = 96
 WIDTH, HEIGHT = 1344, 768
@@ -84,6 +84,78 @@ class PoseMetricsTest(unittest.TestCase):
         result = score_clip(side_on, [[as_detection(frame[0])] for frame in side_on], WIDTH, HEIGHT)
         self.assertIsNone(result["actors"]["a"]["facing_agreement"])
         self.assertEqual(result["actors"]["a"]["facing_pairs"], 0)
+
+    def test_torso_center_is_right_where_the_body_stands_whatever_the_arms_do(self):
+        truth = np.full((4, 60, 2), np.nan)
+        truth[:, [2, 5, 8, 11]] = [[380, 200], [420, 200], [385, 400], [415, 400]]
+        found = truth.copy()
+        found[:, 4] = [900, 50]  # a wrist far from the shot's
+        median, within, frames = torso_center(truth, found, 77.0)
+        self.assertEqual((median, within, frames), (0.0, 1.0, 4))
+
+    def test_torso_center_counts_a_body_drawn_elsewhere_and_skips_frames_without_it(self):
+        truth = np.full((3, 60, 2), np.nan)
+        truth[:, [2, 5, 8, 11]] = [[380, 200], [420, 200], [385, 400], [415, 400]]
+        found = truth + [200.0, 0.0]
+        found[2] = np.nan
+        median, within, frames = torso_center(truth, found, 77.0)
+        self.assertAlmostEqual(median, 200.0)
+        self.assertEqual((within, frames), (0.0, 2))
+
+    def standing(self, frames: int, turn: float = 0.0) -> np.ndarray:
+        """(F, 18, 3) world joints of a person standing 5 m in front of the camera, the right wrist raised in frames 10-19."""
+        body = np.zeros((frames, 18, 3))
+        body[:, :, 1] = np.linspace(-1.7, -0.1, 18)
+        body[:, 8], body[:, 11] = [-0.15, -1.0, 0], [0.15, -1.0, 0]
+        body[:, 4] = [-0.25, -0.9, 0]
+        body[10:20, 4] = [-0.25, -1.9, 0]
+        rotated = body.copy()
+        rotated[..., 0] = body[..., 0] * np.cos(turn) - body[..., 2] * np.sin(turn)
+        rotated[..., 2] = body[..., 0] * np.sin(turn) + body[..., 2] * np.cos(turn)
+        return rotated + [0.0, 0.0, 5.0]
+
+    CAMERA = {"K": [[1000, 0, 672], [0, 1000, 384], [0, 0, 1]], "c2w": np.eye(4).tolist()}
+
+    def project(self, world: np.ndarray) -> np.ndarray:
+        return world[..., :2] / world[..., 2:] * 1000 + [672, 384]
+
+    def test_the_stance_keeps_the_raised_wrist_down_whichever_way_the_body_faces(self):
+        for turn in (0.0, 0.6):
+            world = self.standing(40, turn)
+            stance = stance_pixels(world, [self.CAMERA] * 40)
+            np.testing.assert_allclose(stance[15, 4], self.project(world[5, 4]), atol=1e-6)
+            np.testing.assert_allclose(stance[15, 2], self.project(world[15, 2]), atol=1e-6)
+
+    def scored(self, at_stance: bool) -> dict:
+        world = self.standing(40)
+        shot, rest = self.project(world), self.project(world[5])
+        people, detections = [], []
+        for f in range(40):
+            p = person("a", 0)
+            for index in range(18):
+                p["body"][index] = {"pixel": list(shot[f, index]), "visible": True, "world": list(world[f, index])}
+            people.append([p])
+            drawn = dict(p, body=[dict(k, pixel=list(rest[i])) if at_stance and i == 4 else k for i, k in enumerate(p["body"])])
+            detections.append([as_detection(drawn)])
+        return score_clip(people, detections, WIDTH, HEIGHT, cameras=[self.CAMERA] * 40)["actors"]["a"]
+
+    def test_a_clip_that_only_stands_does_not_follow_the_action_and_one_that_acts_does(self):
+        stands, acts = self.scored(at_stance=True), self.scored(at_stance=False)
+        self.assertEqual((stands["action_followed"], stands["action_keypoints"], stands["action_frames"]), (0.0, 10, 10))
+        self.assertEqual(acts["action_followed"], 1.0)
+        self.assertGreater(stands["pck_body"], 0.9)
+
+    def test_a_low_actor_counts_every_joint_in_the_frame_as_visible(self):
+        people = []
+        for f in range(FRAMES):
+            p = person("a", f)
+            p["body"][4] = dict(p["body"][4], visible=False)
+            people.append([p])
+        detections = [[as_detection(person("a", f))] for f in range(FRAMES)]
+        manifest_says = score_clip(people, detections, WIDTH, HEIGHT)["actors"]["a"]
+        in_frame = score_clip(people, detections, WIDTH, HEIGHT, frozenset({"a"}))["actors"]["a"]
+        self.assertEqual(in_frame["visible_body"] - manifest_says["visible_body"], FRAMES)
+        self.assertEqual((manifest_says["visibility"], in_frame["visibility"]), ("manifest", "in frame"))
 
 
 if __name__ == "__main__":
