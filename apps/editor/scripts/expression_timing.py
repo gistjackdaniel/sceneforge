@@ -12,9 +12,15 @@ The clip's expression is read by MediaPipe's face landmarker, in Chrome, from a 
 
 Run `crops` on the bundle's own `rgb` (`--video rgb`) for the floor: what the landmarker reads from the previz render.
 
+`score --take ACTOR=TRACK` scores that actor against a performer's take instead of the bundle's track. TRACK is the face
+track that `performance_mask.py render` writes beside a mask (`faceTrack.ts`): the same landmarker read it from the take.
+Its `startFrame` places it on the shot clock, and `render` writes 0, the instant `run_h3_ref2va.py --performance` starts
+the mask at. Frames of the actor outside the take are left out. ACTOR is the actor's persistent id, as in the crops' names.
+
     python expression_timing.py crops --bundle B.tar --video clip.mp4 --out DIR
     node expression_landmarker.mjs DIR
     python expression_timing.py score DIR --label R3s1 --out expression.json
+    python expression_timing.py score DIR --label F1a --take inst_fixture_actor_a=mask-face-track.json --out expression-take.json
 """
 from __future__ import annotations
 
@@ -112,6 +118,47 @@ def score_actor(frames: list[dict], fps: float, track: dict, shot_fps: float) ->
     return result
 
 
+def score_index(index: dict, detected: dict) -> dict:
+    """Numbers per actor of a crops folder: its `index.json` and the landmarker's `detected.json`."""
+    actors = {}
+    for entry in index["crops"]:
+        weights = detected.get(entry["file"]) if entry["file"] else None
+        actors.setdefault(entry["actor"], []).append({**entry, "detected": weights})
+    return {actor: score_actor(frames, index["fps"], index["tracks"][actor], index["shotFps"]) for actor, frames in actors.items()}
+
+
+def take_spec(value: str) -> tuple[str, Path]:
+    """One `--take` value, `ACTOR=TRACK`."""
+    actor, _, file = value.partition("=")
+    if not actor or not Path(file).is_file():
+        raise argparse.ArgumentTypeError(f"{value!r} is not ACTOR=TRACK with an existing face track file.")
+    return actor, Path(file)
+
+
+def load_take(path: Path) -> dict:
+    """A face track file in the `faceTrack.ts` format."""
+    track = json.loads(path.read_text())
+    if not isinstance(track, dict) or not {"fps", "startFrame", "channels", "samples"} <= track.keys():
+        raise SystemExit(f"{path} is not a face track: it needs fps, startFrame, channels and samples (faceTrack.ts).")
+    return track
+
+
+def with_take(index: dict, actor: str, track: dict) -> dict:
+    """`index` with `actor`'s truth read from `track` on the shot clock. The actor's crops outside the track drop out."""
+    if actor not in index["tracks"]:
+        raise SystemExit(f"The crops have no actor {actor!r}. They have {', '.join(sorted(index['tracks']))}.")
+    crops = []
+    for entry in index["crops"]:
+        if entry["actor"] == actor:
+            # `seconds` is on the shot clock: frame / fps of the bundle, which spans the shot.
+            truth = sample_track(track, entry["seconds"] * index["shotFps"], index["shotFps"])
+            if truth is None:
+                continue
+            entry = {**entry, "truth": truth}
+        crops.append(entry)
+    return {**index, "tracks": {**index["tracks"], actor: track}, "crops": crops}
+
+
 def main() -> None:
     from edit_locality import read_video
     from PIL import Image
@@ -125,6 +172,9 @@ def main() -> None:
     score_command = commands.add_parser("score")
     score_command.add_argument("folder", type=Path)
     score_command.add_argument("--label", required=True)
+    score_command.add_argument("--take", action="append", default=[], type=take_spec, metavar="ACTOR=TRACK",
+                               help="Score ACTOR against TRACK, a take's face track from performance_mask.py render, in place "
+                                    "of the bundle's track.")
     score_command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -159,13 +209,12 @@ def main() -> None:
     else:
         index = json.loads((args.folder / "index.json").read_text())
         detected = json.loads((args.folder / "detected.json").read_text())
-        actors = {}
-        for entry in index["crops"]:
-            weights = detected.get(entry["file"]) if entry["file"] else None
-            actors.setdefault(entry["actor"], []).append({**entry, "detected": weights})
-        record = {"label": args.label, "bundle": index["bundle"], "video": index["video"],
-                  "actors": {actor: score_actor(frames, index["fps"], index["tracks"][actor], index["shotFps"])
-                             for actor, frames in actors.items()}}
+        for actor, path in args.take:
+            index = with_take(index, actor, load_take(path))
+        record = {"label": args.label, "bundle": index["bundle"], "video": index["video"]}
+        if args.take:
+            record["takes"] = {actor: str(path) for actor, path in args.take}
+        record["actors"] = score_index(index, detected)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(record, indent=1))
         print(json.dumps(record))
