@@ -40,9 +40,9 @@ const recorded = (startFrame: number, endFrame: number, aim: [number, number, nu
   },
   checks: { lostBody: 0, frozen: 1, jitterDegrees: 0 },
 });
-const playing = (shot: Shot, frame: number) => actorPerformanceAt(actor(shot), frame, 24).take?.id;
 
 const actor = (shot: Shot) => shot.subjects.find((subject) => subject.id === actorId) as PosedSubject;
+const playing = (shot: Shot, frame: number) => actorPerformanceAt(actor(shot), frame, 24).take?.id;
 const record = (shot: Shot, take: RecordedTake) => step(shot, { type: "RECORD_PERFORMANCE_TAKE", shotId: shot.id, subjectId: actorId, take });
 
 describe("performance takes on the shot", () => {

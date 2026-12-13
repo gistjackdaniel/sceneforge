@@ -283,32 +283,35 @@ export type RecordedFrame = { face?: Readonly<Record<string, number>>; body?: Bo
 export const WEBCAM_BODY_READER = "mediapipe-pose-landmarker-lite";
 
 /**
- * A body track from webcam bone directions at shot frames. A joint the camera lost holds its last rotation, and before
- * it was first seen it takes its first one. The shot-frame samples are resampled to 30 fps.
+ * A body track from webcam bone directions at the shot frames the recorder reached, resampled to 30 fps from the first
+ * frame that saw the body. Between two frames that saw a joint, its rotation turns evenly; past the last it holds. A
+ * sample is observed when the nearest recorded frame saw the body. Frames playback skipped are not lost frames.
  */
 export const bodyTrackFromFrames = (skeleton: SomaSkeleton, recorded: ReadonlyMap<number, BoneAims>, shotFps: number): BodyTrack | undefined => {
-  const seenFrames = [...recorded.keys()].filter((frame) => Object.keys(recorded.get(frame) ?? {}).length > 0).sort((a, b) => a - b);
-  if (seenFrames.length === 0) return undefined;
-  const [first, last] = [seenFrames[0], Math.max(...recorded.keys())];
-  const read = new Map(seenFrames.map((frame) => [frame, rotationsFromAims(skeleton, recorded.get(frame) ?? {})]));
-  const firstSeen: Record<string, Quat> = {};
-  for (const rotations of read.values()) for (const [joint, rotation] of Object.entries(rotations)) firstSeen[joint] ??= rotation;
-  const decides = skeleton.joints.filter((joint) => firstSeen[joint]);
+  const sampled = [...recorded.keys()].sort((a, b) => a - b);
+  const read = new Map(sampled.flatMap((frame) => {
+    const aims = recorded.get(frame) ?? {};
+    return Object.keys(aims).length > 0 ? [[frame, rotationsFromAims(skeleton, aims)] as const] : [];
+  }));
+  const keys = new Map(skeleton.joints.map((joint) => [joint, [...read].flatMap(([frame, rotations]) => (rotations[joint] ? [{ frame, rotation: rotations[joint] }] : []))]));
+  const decides = skeleton.joints.filter((joint) => keys.get(joint)?.length);
   if (decides.length === 0) return undefined;
-  // One held row per shot frame, then a 30 fps sample between neighbouring rows.
-  const rows: Array<{ rotations: Quat[]; seen: boolean }> = [];
-  let held = firstSeen;
-  for (let frame = first; frame <= last; frame += 1) {
-    held = { ...held, ...read.get(frame) };
-    rows.push({ rotations: decides.map((joint) => held[joint]), seen: read.has(frame) });
-  }
-  const count = Math.floor(((last - first) / shotFps) * KIMODO_FPS + 1e-9) + 1;
+  const at = (joint: string, frame: number): Quat => {
+    const list = keys.get(joint) ?? [];
+    const next = list.findIndex((key) => key.frame >= frame);
+    if (next === 0) return list[0].rotation;
+    if (next < 0) return list[list.length - 1].rotation;
+    const [from, to] = [list[next - 1], list[next]];
+    return quatSlerp(from.rotation, to.rotation, (frame - from.frame) / (to.frame - from.frame));
+  };
+  const nearest = (frame: number) => sampled.reduce((best, candidate) => (Math.abs(candidate - frame) < Math.abs(best - frame) ? candidate : best));
+  const first = Math.min(...read.keys());
+  const count = Math.floor(((sampled[sampled.length - 1] - first) / shotFps) * KIMODO_FPS + 1e-9) + 1;
   const frames = Array.from({ length: count }, (_, sample) => {
-    const position = Math.min(rows.length - 1, (sample / KIMODO_FPS) * shotFps);
-    const [from, to] = [rows[Math.floor(position)], rows[Math.min(rows.length - 1, Math.floor(position) + 1)]];
+    const frame = first + (sample / KIMODO_FPS) * shotFps;
     return {
-      rotations: from.rotations.map((rotation, column) => quatNormalize(quatSlerp(rotation, to.rotations[column], position - Math.floor(position))).map((value) => round(value, 6)) as Quat),
-      observed: { body: rows[Math.round(position)].seen, leftHand: false, rightHand: false },
+      rotations: decides.map((joint) => quatNormalize(at(joint, frame)).map((value) => round(value, 6)) as Quat),
+      observed: { body: read.has(nearest(frame)), leftHand: false, rightHand: false },
     };
   });
   return {

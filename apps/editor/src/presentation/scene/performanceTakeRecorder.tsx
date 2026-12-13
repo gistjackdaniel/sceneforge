@@ -57,7 +57,7 @@ const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 const describeTake = (take: RecordedTake) => [
   `${take.span.startFrame}–${take.span.endFrame}f`,
-  take.body ? `몸 ${take.body.joints.length}관절` : "몸 없음",
+  take.body ? `몸 ${take.body.decides.length}관절` : "몸 없음",
   ...(take.face ? ["표정"] : []),
   ...(take.video ? [`영상 ${(take.video.durationMs / 1000).toFixed(1)}초`] : []),
   ...(take.body ? [`몸 놓침 ${percent(take.checks.lostBody)}`, `정지 ${percent(take.checks.frozen)}`, `떨림 ${take.checks.jitterDegrees.toFixed(1)}°`] : []),
@@ -131,7 +131,8 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
     setNotice("녹화를 취소했습니다.");
   };
 
-  const finish = async () => {
+  /** Saves the take. Reaching the span's end keeps the whole span; stopping early keeps the frames that played. */
+  const finish = async (reachedEnd: boolean) => {
     const run = capture.current;
     if (!run) return;
     capture.current = null;
@@ -155,8 +156,7 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
           ...(fps ? { fps } : {}), audio: Boolean(run.microphone?.getAudioTracks().length),
         };
       }
-      // Stopped early, the take covers the frames that played.
-      const recordedSpan = { startFrame: run.span.startFrame, endFrame: Math.min(run.span.endFrame, Math.max(run.span.startFrame + 1, run.lastFrame + 1)) };
+      const recordedSpan = reachedEnd ? run.span : { startFrame: run.span.startFrame, endFrame: Math.min(run.span.endFrame, Math.max(run.span.startFrame + 1, run.lastFrame + 1)) };
       if (!run.skeleton) throw new Error("SOMA 골격이 없어 몸을 저장하지 못했습니다.");
       const take = takeFromRecording({ span: recordedSpan, shotFps: shot.time.fps, skeleton: run.skeleton, frames: run.frames, createdAt: new Date().toISOString(), video });
       if (!take) {
@@ -191,13 +191,18 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
     return () => window.clearTimeout(timer);
   }, [session]);
 
-  // One sample per shot frame that plays. The take ends at the span's end, when playback wraps, or when it pauses.
+  // One sample per shot frame that plays. Playback may skip frames. The take ends when the playhead passes the span's
+  // end or wraps, or early when playback pauses.
   useEffect(() => {
     const run = capture.current;
     if (session.phase !== "recording" || !run) return;
     if (playing) run.sawPlaying = true;
-    if ((run.sawPlaying && !playing) || frame < run.lastFrame || frame >= run.span.endFrame) {
-      void finish();
+    if (frame < run.lastFrame || frame >= run.span.endFrame) {
+      void finish(true);
+      return;
+    }
+    if (run.sawPlaying && !playing) {
+      void finish(false);
       return;
     }
     const live = liveFace.current?.subjectId === actor.id ? liveFace.current : null;
@@ -206,7 +211,7 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
       ...(live?.body && Object.keys(live.body).length > 0 ? { body: { ...live.body } } : {}),
     });
     run.lastFrame = frame;
-    if (frame >= run.span.endFrame - 1) void finish();
+    if (frame >= run.span.endFrame - 1) void finish(true);
   }, [session, frame, playing]);
 
   const clearFace = () => {
@@ -216,7 +221,7 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
   const shown = appliedTakeAt(takes, frame);
 
   return (
-    <div className="performance-take">
+    <div className="performance-take" role="group" aria-label="연기 take">
       <div className="production-row">
         <label>연기 시작 프레임<input type="number" min={0} max={duration - 1} value={span.startFrame} disabled={busy}
           onChange={(event) => setSpan({ ...span, startFrame: Number(event.target.value) })} /></label>
@@ -224,12 +229,12 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
           onChange={(event) => setSpan({ ...span, endFrame: Number(event.target.value) })} /></label>
       </div>
       <button type="button" aria-pressed={busy} disabled={actor.locked || session.phase === "saving"}
-        onClick={() => (session.phase === "countdown" ? cancel() : session.phase === "recording" ? void finish() : void start())}>
+        onClick={() => (session.phase === "countdown" ? cancel() : session.phase === "recording" ? void finish(false) : void start())}>
         {session.phase === "countdown" ? "녹화 취소" : session.phase === "recording" ? "녹화 멈추기" : "연기 녹화"}
       </button>
       {session.phase === "countdown" && <output className="performance-countdown" aria-label="녹화 카운트다운">{session.left}</output>}
       <span role="status">{notice}</span>
-      {takes.length > 0 && <ul className="performance-takes" aria-label="연기 take">
+      {takes.length > 0 && <ul className="performance-takes" aria-label="연기 take 목록">
         {takes.map((take) => <li key={take.id}>
           <button type="button" aria-pressed={take.applied} aria-label={`${take.name} 적용`} disabled={actor.locked || busy}
             onClick={() => onCommand({ type: "APPLY_PERFORMANCE_TAKE", shotId: shot.id, subjectId: actor.id, takeId: take.id, applied: !take.applied })}>

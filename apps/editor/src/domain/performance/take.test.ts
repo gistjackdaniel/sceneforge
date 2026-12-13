@@ -71,7 +71,7 @@ describe("performance take body", () => {
     const frames = new Map<number, RecordedFrame>([
       [10, { body: { LeftArm: up, LeftForeArm: up }, face: { jawOpen: 0.5 } }],
       [11, {}],
-      [12, { body: { LeftArm: down, LeftForeArm: forward }, face: { jawOpen: 1 } }],
+      [12, { body: { LeftArm: forward, LeftForeArm: forward }, face: { jawOpen: 1 } }],
       [13, { body: { LeftArm: outLeft, LeftForeArm: outLeft } }],
     ]);
     // A 30 fps shot, so each shot frame is one sample of the track.
@@ -81,12 +81,15 @@ describe("performance take body", () => {
     const body = recorded.body;
     expect({ decides: body.decides, fps: body.fps, startFrame: body.startFrame, frames: body.frames.length })
       .toEqual({ decides: ["LeftArm", "LeftForeArm"], fps: 30, startFrame: 10, frames: 4 });
-    // Frame 11 was lost, so it holds frame 10.
+    // Frame 11 saw no body: it is not observed, and the arm turns from frame 10's pose to frame 12's through it.
     expect(body.frames.map((frame) => frame.observed.body)).toEqual([true, false, true, true]);
     expect(recorded.checks.lostBody).toBe(0.25);
     const at = (shotFrame: number) => layBodyTrack(undefined, body, shotFrame, 30).sample.localRotations;
-    expect(dot(boneDirection(at(11), "LeftArm", "LeftForeArm"), up)).toBeGreaterThan(0.9999);
-    expect(dot(boneDirection(at(12), "LeftArm", "LeftForeArm"), down)).toBeGreaterThan(0.9999);
+    expect(dot(boneDirection(at(10), "LeftArm", "LeftForeArm"), up)).toBeGreaterThan(0.9999);
+    const halfway = boneDirection(at(11), "LeftArm", "LeftForeArm");
+    expect(Math.acos(dot(halfway, up))).toBeCloseTo(Math.acos(dot(halfway, forward)), 4);
+    expect(dot(halfway, up)).toBeGreaterThan(0.5);
+    expect(dot(boneDirection(at(12), "LeftArm", "LeftForeArm"), forward)).toBeGreaterThan(0.9999);
     expect(dot(boneDirection(at(12), "LeftForeArm", "LeftHand"), forward)).toBeGreaterThan(0.9999);
     expect(dot(boneDirection(at(13), "LeftForeArm", "LeftHand"), outLeft)).toBeGreaterThan(0.9999);
     expect(actorPerformanceAt({ performanceTakes: [{ ...recorded, id: "take-1", name: "Take 1", applied: true }] }, 12, 30).face).toEqual({ jawOpen: 1 });
@@ -101,6 +104,17 @@ describe("performance take body", () => {
     const at = (shotFrame: number) => layBodyTrack(undefined, track, shotFrame, 24).sample.localRotations;
     expect(dot(boneDirection(at(0), "LeftArm", "LeftForeArm"), up)).toBeGreaterThan(0.9999);
     expect(dot(boneDirection(at(4), "LeftArm", "LeftForeArm"), down)).toBeGreaterThan(0.9999);
+  });
+
+  it("fills shot frames that playback skipped by turning between the frames it reached, without calling them lost", () => {
+    const frames = new Map<number, RecordedFrame>([[0, { body: { LeftArm: up } }], [4, { body: { LeftArm: forward } }]]);
+    const recorded = takeFromRecording({ span: { startFrame: 0, endFrame: 5 }, shotFps: 30, skeleton, frames, createdAt: "now" });
+    if (!recorded?.body) throw new Error("Expected a body track.");
+    expect(recorded.checks.lostBody).toBe(0);
+    expect(recorded.body.frames.every((frame) => frame.observed.body)).toBe(true);
+    const halfway = boneDirection(layBodyTrack(undefined, recorded.body, 2, 30).sample.localRotations, "LeftArm", "LeftForeArm");
+    expect(Math.acos(dot(halfway, up))).toBeCloseTo(Math.acos(dot(halfway, forward)), 4);
+    expect(recorded.checks.frozen).toBe(0);
   });
 
   it("saves nothing when the camera saw nothing inside the span", () => {
