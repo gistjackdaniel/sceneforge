@@ -5,7 +5,7 @@ import {
 } from "../../domain/render/conditionPasses";
 import { proxyDetail } from "../../domain/render/conditionBody";
 import { OPENPOSE_BODY, OPENPOSE_HAND_JOINTS } from "../../domain/render/poseKeypoints";
-import { sampleFaceTrack } from "../../domain/performance/faceTrack";
+import { actorPerformanceAt } from "../../domain/performance/take";
 import { generateHash, resolveCameraTakeFrames, selectedTake, type Shot } from "../../domain/shot";
 import type { OpenConditionCapture } from "./StageViewport";
 
@@ -62,7 +62,7 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
     const cameraTruth = resolveCameraTakeFrames(take, shot, { frames: times, imageSize: [size.width, size.height] });
     const faceAt = (persistentId: string, time: number) => {
       const subject = shot.subjects.find((item) => item.id === persistentId);
-      return subject?.kind === "human" && subject.face ? sampleFaceTrack(subject.face, time, shot.time.fps) : undefined;
+      return subject?.kind === "human" ? actorPerformanceAt(subject, time, shot.time.fps).face : undefined;
     };
     setBusy(true);
     // The capture names each instance by its subject id.

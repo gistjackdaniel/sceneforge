@@ -1,6 +1,7 @@
 import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
 import type { FaceTrack } from "../performance/faceTrack";
+import type { PerformanceTake, RecordedTake } from "../performance/take";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
@@ -117,8 +118,13 @@ export type PosedSubject = SubjectBase & {
   kind: "human" | "object";
   representation: "box" | "sphere" | "mesh" | "marker";
   motion: Motion;
-  /** Facial performance on the shot clock. Humans only. */
+  /** Facial performance on the shot clock. Humans only. An applied performance take's face plays over it. */
   face?: FaceTrack;
+  /**
+   * Performances recorded for this actor, each on one span of the shot clock. An applied take moves the actor's body
+   * in its span on top of the shot's motion; the root stays the scene's. Humans only.
+   */
+  performanceTakes?: readonly PerformanceTake[];
   /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
   proxyDetail?: ProxyDetail;
   /**
@@ -515,4 +521,7 @@ export type ShotCommand =
   | { type: "UPDATE_SHOT_OVERRIDE"; shotId: ShotId; eventId: string; newEffector: string }
   | { type: "REMOVE_SHOT_OVERRIDE"; shotId: ShotId; eventId: string }
   | { type: "SET_TIMELINE_MOTION"; shotId: ShotId; edits: readonly MotionEdit[] }
+  /** Adds the take to the actor and applies it, releasing the applied takes its span overlaps. */
+  | { type: "RECORD_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; take: RecordedTake }
+  | { type: "APPLY_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; takeId: string; applied: boolean }
   | { type: "REVERT_SHOT_REVISION"; shotId: ShotId; revisionId: string };

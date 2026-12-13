@@ -52,7 +52,8 @@ import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
-import { sampleFaceTrack } from "../../domain/performance/faceTrack";
+import { actorPerformanceAt, layBodyTrack } from "../../domain/performance/take";
+import type { ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
 import { KimodoTimeline, type KimodoEditor } from "./KimodoTimeline";
@@ -151,13 +152,16 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   const motion = useShotMotion(shot);
+  // The shot's motion with an applied performance take laid over it inside the take's span. The condition capture reads the same poses.
   const actorMotion = useMemo(() => {
-    const poses = new Map<string, ReturnType<typeof sampleTimelineMotion>>();
-    if (!shot || previewOnly || !motion.graph) return poses;
+    const poses = new Map<string, ViewportActorMotion>();
+    if (!shot || previewOnly) return poses;
     for (const subject of shot.subjects) {
       if (subject.kind !== "human" || draft?.id === subject.id) continue;
       const pose = sampleTimelineMotion(shot, subject, frame, motion.graph, motion.clips);
-      if (pose.source) poses.set(subject.id, pose);
+      const body = actorPerformanceAt(subject, frame, shot.time.fps).take?.body;
+      const source = body ? layBodyTrack(pose.source, body, frame, shot.time.fps) : pose.source;
+      if (source) poses.set(subject.id, { ...pose, source });
     }
     return poses;
   }, [shot, previewOnly, frame, motion.graph, motion.clips, draft?.id]);
@@ -165,7 +169,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     const faces = new Map<string, LiveFaceFrame>();
     if (!shot || previewOnly) return faces;
     for (const subject of shot.subjects) {
-      const weights = subject.kind === "human" && subject.face ? sampleFaceTrack(subject.face, frame, shot.time.fps) : undefined;
+      const weights = subject.kind === "human" ? actorPerformanceAt(subject, frame, shot.time.fps).face : undefined;
       if (weights) faces.set(subject.id, { subjectId: subject.id, weights });
     }
     return faces;
@@ -892,10 +896,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         </div>
       )}
     </div>
-    {shot && canEdit && <SceneShotControls key={shot.id} shot={shot} world={world} aspect={ui.outputAspect} frame={frame}
+    {shot && canEdit && <SceneShotControls key={shot.id} shot={shot} world={world} aspect={ui.outputAspect} frame={frame} playing={playing}
       active={!recording && showShotControls} ready={sceneControlsReady} motion={motion} support={actorSupport} liveFace={liveFace} selectedId={selectedId}
       kimodo={kimodo} onKimodo={setKimodo}
       onCommand={(command) => dispatch({ type: "agent-execute-commands", commands: [command] })}
+      onSeek={(value) => { setPlaying(false); scrub(value); }} onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)} onClose={() => setShowShotControls(false)} />}
     </div>
     {!recording && canEdit && fps !== undefined && <div className="scene-shot-transport">

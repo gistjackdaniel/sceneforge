@@ -4,7 +4,7 @@ import { DEFAULT_CLIP_FPS } from "../timeline/timing";
 import { resolveVirtualKeyframes } from "./cameraTrack";
 import { detectTrackingLoss } from "./trackingContinuity";
 import { motionConditionGraph } from "./motionConditions";
-import type { CameraInterpolation, CameraTake, Quat, Shot, ShotCamera, TrackingState, Transform, Vec3 } from "./types";
+import type { CameraInterpolation, CameraTake, PosedSubject, Quat, Shot, ShotCamera, TrackingState, Transform, Vec3 } from "./types";
 
 /** The only frame rate recording and export may read. */
 export const readShotTimeFps = (shot: Pick<Shot, "time">): number => {
@@ -348,6 +348,12 @@ const fnv = (text: string) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
+/** Spans and body tracks of the actor's applied takes, which the condition render shows. Faces render neutral. */
+const appliedBodies = (subject: PosedSubject) => {
+  const bodies = (subject.performanceTakes ?? []).flatMap((take) => (take.applied && take.body ? [{ span: take.span, body: take.body }] : []));
+  return bodies.length > 0 ? bodies : undefined;
+};
+
 /** Ignores display names, take names, and render receipts. */
 export const generateHash = (shot: Shot): string => {
   const take = selectedTake(shot);
@@ -368,6 +374,7 @@ export const generateHash = (shot: Shot): string => {
         placement: subject.placement,
         motion: subject.motion,
         proxyDetail: subject.proxyDetail,
+        performance: appliedBodies(subject),
       };
     }),
     camera: take

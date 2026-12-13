@@ -15,6 +15,7 @@ import {
   reservedInstanceIds,
   revisionIdForAssetVersion,
 } from "./instanceLink";
+import { nextTakeLabel, setTakeApplied } from "../performance/take";
 import { parseShot } from "./schema";
 import { generateHash, readShotTimeFps } from "./queries";
 import { mintCameraTakeId, reservedCameraTakeIds } from "./takeId";
@@ -553,6 +554,30 @@ export const applyShotCommand = (
         return fail("Shot record is invalid.");
       }
       return { ok: true, shot: edited.shot, inverse: { type: "REPLACE_SHOT", shotId: shot.id, shot }, changed: true };
+    }
+    case "RECORD_PERFORMANCE_TAKE": {
+      const actor = subjectAt(command.subjectId);
+      if (actor?.kind !== "human") return fail("Only an actor can hold a performance take.");
+      if (command.take.span.endFrame > shot.time.durationFrames) return fail("The take runs past the end of the shot.");
+      const takes = actor.performanceTakes ?? [];
+      const label = nextTakeLabel(takes);
+      const performanceTakes = setTakeApplied([...takes, { ...command.take, ...label, applied: false }], label.id, true);
+      return finish(
+        replaceSubject(shot, { ...actor, performanceTakes }),
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject: actor },
+        true,
+      );
+    }
+    case "APPLY_PERFORMANCE_TAKE": {
+      const actor = subjectAt(command.subjectId);
+      const performanceTakes = actor?.kind === "human" && setTakeApplied(actor.performanceTakes ?? [], command.takeId, command.applied);
+      if (!actor || !performanceTakes) return fail("Performance take not found.");
+      if (JSON.stringify(performanceTakes) === JSON.stringify(actor.performanceTakes)) return finish(shot, undefined, false);
+      return finish(
+        replaceSubject(shot, { ...actor, performanceTakes }),
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject: actor },
+        true,
+      );
     }
     case "SET_SHOT_TIME":
       if (!(command.fps > 0) || command.durationFrames < 1) return fail("Shot time is invalid.");

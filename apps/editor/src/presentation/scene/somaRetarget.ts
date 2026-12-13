@@ -124,7 +124,7 @@ export function bindSomaRig(root: Object3D): SomaRig {
 }
 
 /** Apply one body pose to the mapped rig. The caller supplies the actor's world position and heading. */
-export function applySomaFrame(rig: SomaRig, motion: SomaMotion, frame: SomaFrame): void {
+export function applySomaFrame(rig: SomaRig, motion: Pick<SomaMotion, "joints" | "jointParents" | "jointOffsets">, frame: SomaFrame): void {
   const poses = somaJointPose(motion, frame);
   const index = new Map(motion.joints.map((name, joint) => [name, joint]));
   const pose = (name: string) => poses[index.get(name) ?? -1];
