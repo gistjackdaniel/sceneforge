@@ -2,33 +2,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Bone, Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { sampleSomaMotion, somaHeading, somaJointPose, somaMotionSchema } from "../../domain/sceneAuthoring/somaMotion";
+import { sampleSomaMotion, somaHeading, somaJointPose } from "../../domain/sceneAuthoring/somaMotion";
 import waveWalkRoot from "../../domain/sceneAuthoring/fixtures/wave-walk-root.json";
+import { loadPhase1Actor as loadActorFixture, loadPublicMotion as loadMotion } from "./phase1ActorFixture";
 import { applySomaFrame, bindSomaRig } from "./somaRetarget";
-
-const loadMotion = (name: string) => somaMotionSchema.parse(JSON.parse(readFileSync(
-  new URL(`../../../public/motions/${name}.json`, import.meta.url), "utf8",
-)));
-
-function loadActorFixture() {
-  const bytes = readFileSync(new URL("../../../public/meshes/phase1/actor-b.glb", import.meta.url));
-  const glb: {
-    nodes: Array<{ name?: string; translation?: number[]; rotation?: number[]; scale?: number[]; children?: number[] }>;
-    scenes: Array<{ nodes: number[] }>;
-    skins: Array<{ joints: number[] }>;
-  } = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString("utf8"));
-  const bones = new Set(glb.skins[0].joints);
-  const nodes = glb.nodes.map((source, index) => {
-    const node = bones.has(index) ? new Bone() : new Object3D();
-    node.name = source.name ?? "";
-    if (source.translation) node.position.fromArray(source.translation);
-    if (source.rotation) node.quaternion.fromArray(source.rotation);
-    if (source.scale) node.scale.fromArray(source.scale);
-    return node;
-  });
-  glb.nodes.forEach(({ children }, index) => children?.forEach((id) => nodes[index].add(nodes[id])));
-  return new Object3D().add(...glb.scenes[0].nodes.map((id) => nodes[id]));
-}
 
 describe("Kimodo SOMA-77 clips", () => {
   it("retains the original Actor A root at every source frame", () => {
