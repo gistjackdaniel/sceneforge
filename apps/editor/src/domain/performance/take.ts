@@ -59,7 +59,7 @@ export const takeSpanSchema = z.object({
 export const takeChecksSchema = z.object({
   /** Share of recorded frames in which the camera saw none of the body. */
   lostBody: z.number().min(0).max(1),
-  /** Share of steps between samples in which no decided joint turned more than `FROZEN_DEGREES`. */
+  /** Share of steps between samples in which every decided joint turned slower than `STILL_DEGREES_PER_SECOND`. */
   frozen: z.number().min(0).max(1),
   /** Mean angle, in degrees, between each decided joint's rotation and the midpoint of its two neighbouring samples. */
   jitterDegrees: z.number().nonnegative(),
@@ -255,8 +255,11 @@ const round = (value: number, places: number) => Math.round(value * 10 ** places
 const angleBetween = (a: readonly number[], b: readonly number[]) =>
   2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) * 180 / Math.PI;
 
-/** A joint that turns less than this between samples counts as still. */
-export const FROZEN_DEGREES = 0.5;
+/**
+ * A joint turning slower than this is still. At the tip of a 25 cm forearm it is about 4 mm/s, near the 5 mm/s that
+ * the bundle's naturalness check (scripts/motion_naturalness.py) calls still.
+ */
+export const STILL_DEGREES_PER_SECOND = 1;
 
 const bodyChecks = (track: BodyTrack | undefined): Omit<z.infer<typeof takeChecksSchema>, "lostBody"> => {
   if (!track || track.frames.length < 2) return { frozen: 0, jitterDegrees: 0 };
@@ -264,7 +267,7 @@ const bodyChecks = (track: BodyTrack | undefined): Omit<z.infer<typeof takeCheck
   const columns = track.decides.map((_, column) => column);
   let still = 0;
   for (let row = 1; row < track.frames.length; row += 1) {
-    if (columns.every((column) => angleBetween(at(row - 1, column), at(row, column)) < FROZEN_DEGREES)) still += 1;
+    if (columns.every((column) => angleBetween(at(row - 1, column), at(row, column)) * track.fps < STILL_DEGREES_PER_SECOND)) still += 1;
   }
   const wobble: number[] = [];
   for (let row = 1; row + 1 < track.frames.length; row += 1) {

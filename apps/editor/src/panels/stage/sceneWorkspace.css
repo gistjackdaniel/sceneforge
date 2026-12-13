@@ -195,6 +195,7 @@
 .performance-countdown { font: 700 40px/1 ui-monospace, monospace; color: #f3d36b; text-align: center; }
 .performance-takes { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .performance-takes li { display: flex; gap: 6px; align-items: baseline; }
+.performance-takes button { flex: none; white-space: nowrap; }
 .performance-takes button[aria-pressed="true"] { border-color: #3e644b; color: #c1ecce; background: #1d2a21; }
 @container (max-width: 740px) {
   .scene-stage-layout { flex-direction: column; }

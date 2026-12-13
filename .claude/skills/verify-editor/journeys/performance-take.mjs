@@ -122,8 +122,17 @@ export default async ({ page, stage, evidence, assert, shot, capture }) => {
     await controls.getByRole("spinbutton", { name: "연기 시작 프레임" }).fill(String(SPAN.startFrame));
     await controls.getByRole("spinbutton", { name: "연기 끝 프레임 미포함" }).fill(String(SPAN.endFrame));
     await controls.getByRole("button", { name: "연기 녹화" }).click();
-    await controls.getByLabel("녹화 카운트다운").waitFor({ timeout: 20_000 });
-    await capture(`${name}-countdown`, takePanel);
+    const countdown = controls.getByLabel("녹화 카운트다운");
+    await countdown.waitFor({ timeout: 20_000 });
+    // Software rendering can take longer to screenshot than the countdown lasts, so the shown numbers are read too.
+    const screenshot = capture(`${name}-countdown`, takePanel);
+    const shown = [];
+    for (let text = await countdown.textContent({ timeout: 1000 }).catch(() => null); text !== null; text = await countdown.textContent({ timeout: 1000 }).catch(() => null)) {
+      if (shown.at(-1) !== text) shown.push(text);
+      await page.waitForTimeout(100);
+    }
+    report[`${name}Countdown`] = shown;
+    await screenshot;
     const saved = controls.getByText(/연기 take를 저장하고 적용했습니다/);
     await saved.waitFor({ timeout: 120_000 });
     report[`${name}Notice`] = await saved.textContent();

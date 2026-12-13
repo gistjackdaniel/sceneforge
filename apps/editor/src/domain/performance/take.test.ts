@@ -151,6 +151,11 @@ describe("performance take body", () => {
     const recorded = (aim: (frame: number) => Vec3) => takeFromRecording({ span, shotFps: 30, skeleton, createdAt: "now",
       frames: new Map(Array.from({ length: 6 }, (_, frame): [number, RecordedFrame] => [frame, { body: { LeftArm: aim(frame) } }])) });
     expect(recorded(() => [1, 0, 0])?.checks).toEqual({ lostBody: 0, frozen: 1, jitterDegrees: 0 });
+    // 0.4° a frame at 30 fps is a slow gesture, 12°/s, not a frozen arm.
+    const slow = (frame: number): Vec3 => [Math.cos(frame * 0.4 * Math.PI / 180), Math.sin(frame * 0.4 * Math.PI / 180), 0];
+    expect(recorded(slow)?.checks.frozen).toBe(0);
+    // 0.02° a frame is 0.6°/s: still.
+    expect(recorded((frame) => [Math.cos(frame * 0.02 * Math.PI / 180), Math.sin(frame * 0.02 * Math.PI / 180), 0])?.checks.frozen).toBe(1);
     const shaking = recorded((frame) => (frame % 2 ? [Math.cos(0.2), Math.sin(0.2), 0] : [1, 0, 0]));
     expect(shaking?.checks.frozen).toBe(0);
     // Each inner sample sits 0.2 rad from the midpoint of its neighbours.
