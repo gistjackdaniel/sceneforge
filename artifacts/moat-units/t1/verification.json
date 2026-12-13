@@ -1,0 +1,145 @@
+{
+  "shot": "eval-e-move",
+  "span": {
+    "startFrame": 24,
+    "endFrame": 56
+  },
+  "fakeCamera": "pexels-10149176 seconds 2-9 as a 640x360 24 fps Y4M (artifacts/takes/sources.json), a stock clip of a real person, not a take by the user",
+  "actor": "inst_fixture_actor_a",
+  "baselineSeconds": 771,
+  "take-1Notice": "연기 take를 저장하고 적용했습니다. 24–56f · 몸 5관절 · 표정 · 영상 12.4초 · 몸 놓침 0% · 정지 0% · 떨림 0.1°",
+  "take-2Notice": "연기 take를 저장하고 적용했습니다. 24–56f · 몸 5관절 · 표정 · 영상 6.8초 · 몸 놓침 0% · 정지 41% · 떨림 0.0°",
+  "afterSecondTake": {
+    "take1": "false",
+    "take2": "true"
+  },
+  "afterPickingTake1": {
+    "take1": "true",
+    "take2": "false"
+  },
+  "viewportChangedPixels": {
+    "outside": 0,
+    "inside": 1031
+  },
+  "takeSeconds": 830,
+  "videoAfterReload": {
+    "readyState": 4,
+    "width": 640,
+    "height": 360
+  },
+  "takesAfterReload": [
+    {
+      "id": "take-1",
+      "name": "Take 1",
+      "applied": true,
+      "span": {
+        "startFrame": 24,
+        "endFrame": 56
+      },
+      "source": "webcam",
+      "video": {
+        "hash": "9775cd112cb672a368c318dafc471ac0f2a1e64228ff63659f1c4f78bea14cda",
+        "mime": "video/webm",
+        "durationMs": 12433,
+        "preRollMs": 8294,
+        "fps": 24,
+        "audio": true
+      },
+      "face": true,
+      "checks": {
+        "lostBody": 0,
+        "frozen": 0,
+        "jitterDegrees": 0.06
+      },
+      "body": {
+        "decides": [
+          "Chest",
+          "LeftArm",
+          "LeftForeArm",
+          "RightArm",
+          "RightForeArm"
+        ],
+        "covers": "upper",
+        "fps": 30,
+        "sourceFps": 16,
+        "startFrame": 24,
+        "frames": 55,
+        "observedBody": 55,
+        "provenance": {
+          "reader": "mediapipe-pose-landmarker-lite"
+        }
+      }
+    },
+    {
+      "id": "take-2",
+      "name": "Take 2",
+      "applied": false,
+      "span": {
+        "startFrame": 24,
+        "endFrame": 56
+      },
+      "source": "webcam",
+      "video": {
+        "hash": "efbbffa8817ce9a6f65f00ad4f568d771792a4f2378326916b6253aa88e31028",
+        "mime": "video/webm",
+        "durationMs": 6817,
+        "preRollMs": 3657,
+        "fps": 24,
+        "audio": true
+      },
+      "face": true,
+      "checks": {
+        "lostBody": 0,
+        "frozen": 0.4054,
+        "jitterDegrees": 0.03
+      },
+      "body": {
+        "decides": [
+          "Chest",
+          "LeftArm",
+          "LeftForeArm",
+          "RightArm",
+          "RightForeArm"
+        ],
+        "covers": "upper",
+        "fps": 30,
+        "sourceFps": 16,
+        "startFrame": 24,
+        "frames": 38,
+        "observedBody": 38,
+        "provenance": {
+          "reader": "mediapipe-pose-landmarker-lite"
+        }
+      }
+    }
+  ],
+  "people": {
+    "framesInside": 32,
+    "framesOutside": 49,
+    "outsideLargestJointChangeM": 0,
+    "insideLargestLowerBodyChangeM": 0,
+    "insideSmallestArmChangeM": 0.14430000000000004,
+    "insideLargestArmChangeM": 0.7263000000000001,
+    "elbowAngleChecks": 64,
+    "elbowAngleLargestErrorDegrees": 0.036,
+    "sample": {
+      "shotFrame": 40,
+      "inside": true,
+      "allJoints": 0.16769999999999996,
+      "lower": 0,
+      "arms": 0.16769999999999996,
+      "elbows": {
+        "Left": {
+          "predicted": 45.823,
+          "measured": 45.811,
+          "baseline": 16.724
+        },
+        "Right": {
+          "predicted": 40.118,
+          "measured": 40.115,
+          "baseline": 26.378
+        }
+      }
+    }
+  }
+}

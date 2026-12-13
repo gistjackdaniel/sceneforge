@@ -1,0 +1,1002 @@
+[
+  {
+    "shotFrame": 0,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 1,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 2,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 3,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 4,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 5,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 6,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 7,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 8,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 9,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 10,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 11,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 12,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 13,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 14,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 15,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 16,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 17,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 18,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 19,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 20,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 21,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 22,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 23,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 24,
+    "inside": true,
+    "allJoints": 0.5078,
+    "lower": 0,
+    "arms": 0.5078,
+    "elbows": {
+      "Left": {
+        "predicted": 74.068,
+        "measured": 74.074,
+        "baseline": 15.292
+      },
+      "Right": {
+        "predicted": 83.937,
+        "measured": 83.923,
+        "baseline": 69.545
+      }
+    }
+  },
+  {
+    "shotFrame": 25,
+    "inside": true,
+    "allJoints": 0.5265,
+    "lower": 0,
+    "arms": 0.5265,
+    "elbows": {
+      "Left": {
+        "predicted": 70.015,
+        "measured": 70.008,
+        "baseline": 15.182
+      },
+      "Right": {
+        "predicted": 77.231,
+        "measured": 77.245,
+        "baseline": 42.93
+      }
+    }
+  },
+  {
+    "shotFrame": 26,
+    "inside": true,
+    "allJoints": 0.5668,
+    "lower": 0,
+    "arms": 0.5668,
+    "elbows": {
+      "Left": {
+        "predicted": 66.018,
+        "measured": 66.017,
+        "baseline": 16.305
+      },
+      "Right": {
+        "predicted": 70.652,
+        "measured": 70.652,
+        "baseline": 46.092
+      }
+    }
+  },
+  {
+    "shotFrame": 27,
+    "inside": true,
+    "allJoints": 0.6119000000000001,
+    "lower": 0,
+    "arms": 0.6119000000000001,
+    "elbows": {
+      "Left": {
+        "predicted": 62.087,
+        "measured": 62.068,
+        "baseline": 16.727
+      },
+      "Right": {
+        "predicted": 64.242,
+        "measured": 64.23,
+        "baseline": 55.341
+      }
+    }
+  },
+  {
+    "shotFrame": 28,
+    "inside": true,
+    "allJoints": 0.6452,
+    "lower": 0,
+    "arms": 0.6452,
+    "elbows": {
+      "Left": {
+        "predicted": 58.237,
+        "measured": 58.225,
+        "baseline": 17.746
+      },
+      "Right": {
+        "predicted": 58.057,
+        "measured": 58.08,
+        "baseline": 68.934
+      }
+    }
+  },
+  {
+    "shotFrame": 29,
+    "inside": true,
+    "allJoints": 0.6680999999999999,
+    "lower": 0,
+    "arms": 0.6680999999999999,
+    "elbows": {
+      "Left": {
+        "predicted": 54.484,
+        "measured": 54.485,
+        "baseline": 19.376
+      },
+      "Right": {
+        "predicted": 52.178,
+        "measured": 52.158,
+        "baseline": 81.949
+      }
+    }
+  },
+  {
+    "shotFrame": 30,
+    "inside": true,
+    "allJoints": 0.6929000000000001,
+    "lower": 0,
+    "arms": 0.6929000000000001,
+    "elbows": {
+      "Left": {
+        "predicted": 50.85,
+        "measured": 50.865,
+        "baseline": 20.038
+      },
+      "Right": {
+        "predicted": 46.721,
+        "measured": 46.719,
+        "baseline": 87.79
+      }
+    }
+  },
+  {
+    "shotFrame": 31,
+    "inside": true,
+    "allJoints": 0.7224999999999999,
+    "lower": 0,
+    "arms": 0.7224999999999999,
+    "elbows": {
+      "Left": {
+        "predicted": 47.54,
+        "measured": 47.576,
+        "baseline": 18.694
+      },
+      "Right": {
+        "predicted": 42.078,
+        "measured": 42.097,
+        "baseline": 84.34
+      }
+    }
+  },
+  {
+    "shotFrame": 32,
+    "inside": true,
+    "allJoints": 0.7263000000000001,
+    "lower": 0,
+    "arms": 0.7263000000000001,
+    "elbows": {
+      "Left": {
+        "predicted": 47.007,
+        "measured": 47.005,
+        "baseline": 15.777
+      },
+      "Right": {
+        "predicted": 41.225,
+        "measured": 41.217,
+        "baseline": 71.533
+      }
+    }
+  },
+  {
+    "shotFrame": 33,
+    "inside": true,
+    "allJoints": 0.7119000000000001,
+    "lower": 0,
+    "arms": 0.7119000000000001,
+    "elbows": {
+      "Left": {
+        "predicted": 46.656,
+        "measured": 46.655,
+        "baseline": 14.407
+      },
+      "Right": {
+        "predicted": 40.626,
+        "measured": 40.628,
+        "baseline": 65.017
+      }
+    }
+  },
+  {
+    "shotFrame": 34,
+    "inside": true,
+    "allJoints": 0.698,
+    "lower": 0,
+    "arms": 0.698,
+    "elbows": {
+      "Left": {
+        "predicted": 46.309,
+        "measured": 46.29,
+        "baseline": 14.981
+      },
+      "Right": {
+        "predicted": 40.056,
+        "measured": 40.049,
+        "baseline": 78.575
+      }
+    }
+  },
+  {
+    "shotFrame": 35,
+    "inside": true,
+    "allJoints": 0.6432999999999999,
+    "lower": 0,
+    "arms": 0.6432999999999999,
+    "elbows": {
+      "Left": {
+        "predicted": 45.967,
+        "measured": 45.949,
+        "baseline": 15.128
+      },
+      "Right": {
+        "predicted": 39.515,
+        "measured": 39.502,
+        "baseline": 96.989
+      }
+    }
+  },
+  {
+    "shotFrame": 36,
+    "inside": true,
+    "allJoints": 0.5333000000000001,
+    "lower": 0,
+    "arms": 0.5333000000000001,
+    "elbows": {
+      "Left": {
+        "predicted": 45.63,
+        "measured": 45.606,
+        "baseline": 14.649
+      },
+      "Right": {
+        "predicted": 39.005,
+        "measured": 39.038,
+        "baseline": 108.143
+      }
+    }
+  },
+  {
+    "shotFrame": 37,
+    "inside": true,
+    "allJoints": 0.387,
+    "lower": 0,
+    "arms": 0.387,
+    "elbows": {
+      "Left": {
+        "predicted": 45.298,
+        "measured": 45.332,
+        "baseline": 14.79
+      },
+      "Right": {
+        "predicted": 38.527,
+        "measured": 38.529,
+        "baseline": 105.606
+      }
+    }
+  },
+  {
+    "shotFrame": 38,
+    "inside": true,
+    "allJoints": 0.2256999999999999,
+    "lower": 0,
+    "arms": 0.2256999999999999,
+    "elbows": {
+      "Left": {
+        "predicted": 45.045,
+        "measured": 45.055,
+        "baseline": 14.939
+      },
+      "Right": {
+        "predicted": 38.213,
+        "measured": 38.235,
+        "baseline": 87.442
+      }
+    }
+  },
+  {
+    "shotFrame": 39,
+    "inside": true,
+    "allJoints": 0.15350000000000003,
+    "lower": 0,
+    "arms": 0.15350000000000003,
+    "elbows": {
+      "Left": {
+        "predicted": 45.391,
+        "measured": 45.369,
+        "baseline": 15.148
+      },
+      "Right": {
+        "predicted": 39.033,
+        "measured": 39.028,
+        "baseline": 57.629
+      }
+    }
+  },
+  {
+    "shotFrame": 40,
+    "inside": true,
+    "allJoints": 0.16769999999999996,
+    "lower": 0,
+    "arms": 0.16769999999999996,
+    "elbows": {
+      "Left": {
+        "predicted": 45.823,
+        "measured": 45.811,
+        "baseline": 16.724
+      },
+      "Right": {
+        "predicted": 40.118,
+        "measured": 40.115,
+        "baseline": 26.378
+      }
+    }
+  },
+  {
+    "shotFrame": 41,
+    "inside": true,
+    "allJoints": 0.18429999999999996,
+    "lower": 0,
+    "arms": 0.18429999999999996,
+    "elbows": {
+      "Left": {
+        "predicted": 46.266,
+        "measured": 46.264,
+        "baseline": 19.432
+      },
+      "Right": {
+        "predicted": 41.326,
+        "measured": 41.308,
+        "baseline": 11.135
+      }
+    }
+  },
+  {
+    "shotFrame": 42,
+    "inside": true,
+    "allJoints": 0.19229999999999997,
+    "lower": 0,
+    "arms": 0.19229999999999997,
+    "elbows": {
+      "Left": {
+        "predicted": 46.72,
+        "measured": 46.744,
+        "baseline": 24.368
+      },
+      "Right": {
+        "predicted": 42.647,
+        "measured": 42.655,
+        "baseline": 15.528
+      }
+    }
+  },
+  {
+    "shotFrame": 43,
+    "inside": true,
+    "allJoints": 0.20509999999999995,
+    "lower": 0,
+    "arms": 0.20509999999999995,
+    "elbows": {
+      "Left": {
+        "predicted": 47.184,
+        "measured": 47.181,
+        "baseline": 26.063
+      },
+      "Right": {
+        "predicted": 44.07,
+        "measured": 44.101,
+        "baseline": 20.524
+      }
+    }
+  },
+  {
+    "shotFrame": 44,
+    "inside": true,
+    "allJoints": 0.21789999999999998,
+    "lower": 0,
+    "arms": 0.21789999999999998,
+    "elbows": {
+      "Left": {
+        "predicted": 47.658,
+        "measured": 47.647,
+        "baseline": 23.034
+      },
+      "Right": {
+        "predicted": 45.586,
+        "measured": 45.601,
+        "baseline": 20.784
+      }
+    }
+  },
+  {
+    "shotFrame": 45,
+    "inside": true,
+    "allJoints": 0.22049999999999997,
+    "lower": 0,
+    "arms": 0.22049999999999997,
+    "elbows": {
+      "Left": {
+        "predicted": 48.248,
+        "measured": 48.224,
+        "baseline": 20.428
+      },
+      "Right": {
+        "predicted": 47.105,
+        "measured": 47.136,
+        "baseline": 21.652
+      }
+    }
+  },
+  {
+    "shotFrame": 46,
+    "inside": true,
+    "allJoints": 0.21189999999999998,
+    "lower": 0,
+    "arms": 0.21189999999999998,
+    "elbows": {
+      "Left": {
+        "predicted": 49.509,
+        "measured": 49.506,
+        "baseline": 19.196
+      },
+      "Right": {
+        "predicted": 48.201,
+        "measured": 48.208,
+        "baseline": 23.05
+      }
+    }
+  },
+  {
+    "shotFrame": 47,
+    "inside": true,
+    "allJoints": 0.20129999999999998,
+    "lower": 0,
+    "arms": 0.20129999999999998,
+    "elbows": {
+      "Left": {
+        "predicted": 50.949,
+        "measured": 50.966,
+        "baseline": 18.322
+      },
+      "Right": {
+        "predicted": 49.297,
+        "measured": 49.304,
+        "baseline": 23.255
+      }
+    }
+  },
+  {
+    "shotFrame": 48,
+    "inside": true,
+    "allJoints": 0.18869999999999998,
+    "lower": 0,
+    "arms": 0.18869999999999998,
+    "elbows": {
+      "Left": {
+        "predicted": 52.458,
+        "measured": 52.447,
+        "baseline": 18.091
+      },
+      "Right": {
+        "predicted": 50.469,
+        "measured": 50.46,
+        "baseline": 22.436
+      }
+    }
+  },
+  {
+    "shotFrame": 49,
+    "inside": true,
+    "allJoints": 0.17230000000000006,
+    "lower": 0,
+    "arms": 0.17230000000000006,
+    "elbows": {
+      "Left": {
+        "predicted": 54.03,
+        "measured": 54.046,
+        "baseline": 19.168
+      },
+      "Right": {
+        "predicted": 51.712,
+        "measured": 51.715,
+        "baseline": 22.527
+      }
+    }
+  },
+  {
+    "shotFrame": 50,
+    "inside": true,
+    "allJoints": 0.15640000000000004,
+    "lower": 0,
+    "arms": 0.15640000000000004,
+    "elbows": {
+      "Left": {
+        "predicted": 55.659,
+        "measured": 55.666,
+        "baseline": 21.606
+      },
+      "Right": {
+        "predicted": 53.02,
+        "measured": 53.001,
+        "baseline": 24.539
+      }
+    }
+  },
+  {
+    "shotFrame": 51,
+    "inside": true,
+    "allJoints": 0.14580000000000004,
+    "lower": 0,
+    "arms": 0.14580000000000004,
+    "elbows": {
+      "Left": {
+        "predicted": 57.34,
+        "measured": 57.359,
+        "baseline": 24.531
+      },
+      "Right": {
+        "predicted": 54.39,
+        "measured": 54.379,
+        "baseline": 27.271
+      }
+    }
+  },
+  {
+    "shotFrame": 52,
+    "inside": true,
+    "allJoints": 0.14430000000000004,
+    "lower": 0,
+    "arms": 0.14430000000000004,
+    "elbows": {
+      "Left": {
+        "predicted": 59.069,
+        "measured": 59.047,
+        "baseline": 26.867
+      },
+      "Right": {
+        "predicted": 55.816,
+        "measured": 55.824,
+        "baseline": 28.762
+      }
+    }
+  },
+  {
+    "shotFrame": 53,
+    "inside": true,
+    "allJoints": 0.15289999999999998,
+    "lower": 0,
+    "arms": 0.15289999999999998,
+    "elbows": {
+      "Left": {
+        "predicted": 60.484,
+        "measured": 60.494,
+        "baseline": 27.631
+      },
+      "Right": {
+        "predicted": 56.994,
+        "measured": 56.994,
+        "baseline": 28.07
+      }
+    }
+  },
+  {
+    "shotFrame": 54,
+    "inside": true,
+    "allJoints": 0.16519999999999996,
+    "lower": 0,
+    "arms": 0.16519999999999996,
+    "elbows": {
+      "Left": {
+        "predicted": 60.484,
+        "measured": 60.473,
+        "baseline": 26.093
+      },
+      "Right": {
+        "predicted": 56.994,
+        "measured": 57.024,
+        "baseline": 25.343
+      }
+    }
+  },
+  {
+    "shotFrame": 55,
+    "inside": true,
+    "allJoints": 0.1774,
+    "lower": 0,
+    "arms": 0.1774,
+    "elbows": {
+      "Left": {
+        "predicted": 60.484,
+        "measured": 60.476,
+        "baseline": 22.987
+      },
+      "Right": {
+        "predicted": 56.994,
+        "measured": 56.988,
+        "baseline": 22.151
+      }
+    }
+  },
+  {
+    "shotFrame": 56,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 57,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 58,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 59,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 60,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 61,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 62,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 63,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 64,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 65,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 66,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 67,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 68,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 69,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 70,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 71,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 72,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 73,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 74,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 75,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 76,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 77,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 78,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 79,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  },
+  {
+    "shotFrame": 80,
+    "inside": false,
+    "allJoints": 0,
+    "lower": 0,
+    "arms": 0,
+    "elbows": {}
+  }
+]

@@ -1,0 +1,124 @@
+{
+  "shot": "eval-e-move",
+  "span": {
+    "startFrame": 24,
+    "endFrame": 56
+  },
+  "fakeCamera": "pexels-10149176 seconds 2-9 as a 640x360 24 fps Y4M (artifacts/takes/sources.json), a stock clip of a real person, not a take by the user",
+  "actor": "inst_fixture_actor_a",
+  "take-1Countdown": [
+    "3",
+    "2",
+    "1"
+  ],
+  "take-1Notice": "연기 take를 저장하고 적용했습니다. 24–56f · 몸 5관절 · 표정 · 영상 6.6초 · 몸 놓침 0% · 정지 0% · 떨림 0.0°",
+  "take-2Countdown": [
+    "3",
+    "2",
+    "1"
+  ],
+  "take-2Notice": "연기 take를 저장하고 적용했습니다. 24–56f · 몸 5관절 · 표정 · 영상 11.8초 · 몸 놓침 0% · 정지 0% · 떨림 0.0°",
+  "afterSecondTake": {
+    "take1": "false",
+    "take2": "true"
+  },
+  "afterPickingTake1": {
+    "take1": "true",
+    "take2": "false"
+  },
+  "viewportChangedPixels": {
+    "outside": 0,
+    "inside": 1116
+  },
+  "videoAfterReload": {
+    "readyState": 4,
+    "width": 640,
+    "height": 360
+  },
+  "takesAfterReload": [
+    {
+      "id": "take-1",
+      "name": "Take 1",
+      "applied": true,
+      "span": {
+        "startFrame": 24,
+        "endFrame": 56
+      },
+      "source": "webcam",
+      "video": {
+        "hash": "03023e1fbb28c1066f1e327e5a420fc23058f0e83f9512fa33a879a9bc83d96f",
+        "mime": "video/webm",
+        "durationMs": 6631,
+        "preRollMs": 3581,
+        "fps": 24,
+        "audio": true
+      },
+      "face": true,
+      "checks": {
+        "lostBody": 0,
+        "frozen": 0,
+        "jitterDegrees": 0.04
+      },
+      "body": {
+        "decides": [
+          "Chest",
+          "LeftArm",
+          "LeftForeArm",
+          "RightArm",
+          "RightForeArm"
+        ],
+        "covers": "upper",
+        "fps": 30,
+        "sourceFps": 16,
+        "startFrame": 24,
+        "frames": 53,
+        "observedBody": 53,
+        "provenance": {
+          "reader": "mediapipe-pose-landmarker-lite"
+        }
+      }
+    },
+    {
+      "id": "take-2",
+      "name": "Take 2",
+      "applied": false,
+      "span": {
+        "startFrame": 24,
+        "endFrame": 56
+      },
+      "source": "webcam",
+      "video": {
+        "hash": "67d1fa3cffd01f62115ec00aa57d358284d55ddce72eca7aace052da27d3aa97",
+        "mime": "video/webm",
+        "durationMs": 11803,
+        "preRollMs": 8166,
+        "fps": 24,
+        "audio": true
+      },
+      "face": true,
+      "checks": {
+        "lostBody": 0,
+        "frozen": 0,
+        "jitterDegrees": 0.04
+      },
+      "body": {
+        "decides": [
+          "Chest",
+          "LeftArm",
+          "LeftForeArm",
+          "RightArm",
+          "RightForeArm"
+        ],
+        "covers": "upper",
+        "fps": 30,
+        "sourceFps": 16,
+        "startFrame": 24,
+        "frames": 42,
+        "observedBody": 42,
+        "provenance": {
+          "reader": "mediapipe-pose-landmarker-lite"
+        }
+      }
+    }
+  ]
+}
