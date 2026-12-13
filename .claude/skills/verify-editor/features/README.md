@@ -33,3 +33,4 @@
 - [휴대폰 촬영 테이크](./phone-camera-take.md): USB·QR 페어링, 휴대폰 AR·마커·iPhone 앱 경로, 테이크 저장, 렌더 패스 내보내기.
 - [사진 액터](./photo-actor.md): 사진으로 얼굴 맞춤 또는 전신 복원, 웹캠 표정, Kimodo 모션, 리로드 복원.
 - [Kimodo 모션 생성](./kimodo-motion.md): 텍스트 지시로 구간 모션을 생성해 적용한다. UI 경로와 API 경로가 있다.
+- [연기 take](./performance-take.md): 웹캠 연기를 배우와 구간에 묶은 take로 녹화하고, 골라 적용하고, 조건 수출과 리로드 뒤까지 따라간다.

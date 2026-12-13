@@ -60,9 +60,12 @@ if (mode === "feature") {
   const journey = (await import(pathToFileURL(resolve(target)).href)).default;
   // VERIFY_EDITOR_GPU=1 draws WebGL on the local GPU through D3D11. Default is SwiftShader, which runs anywhere.
   const gpu = process.env.VERIFY_EDITOR_GPU === "1";
+  // VERIFY_EDITOR_FAKE_CAMERA=<file.y4m> answers getUserMedia with that video, looped, and a test tone.
+  const camera = process.env.VERIFY_EDITOR_FAKE_CAMERA;
   const browser = await chromium.launch({
     executablePath: chrome, headless: true,
     args: [...(gpu ? ["--use-angle=d3d11", "--ignore-gpu-blocklist"] : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]),
+      ...(camera ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${resolve(camera)}`] : []),
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
   });
   const page = await browser.newPage({ viewport: { width: 1496, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
@@ -87,7 +90,7 @@ if (mode === "feature") {
   } finally {
     await browser.close();
   }
-  const summary = { feature, journey: resolve(target), origin, webgl: gpu ? "d3d11" : "swiftshader", passed: !failure, error: failure?.message, pageErrors: errors, evidence };
+  const summary = { feature, journey: resolve(target), origin, webgl: gpu ? "d3d11" : "swiftshader", fakeCamera: camera, passed: !failure, error: failure?.message, pageErrors: errors, evidence };
   writeFileSync(join(evidence, "run.json"), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary, null, 2));
   if (failure) process.exitCode = 1;

@@ -76,7 +76,7 @@ export default async ({ page, stage, origin, evidence, assert, shot, capture }) 
 node .claude/skills/verify-editor/scripts/drive.mjs journey <journey.mjs 경로> --feature <id>
 ```
 
-실행기는 SwiftShader 플래그로 Chrome을 띄운다. `VERIFY_EDITOR_GPU=1`을 주면 D3D11로 로컬 GPU에서 WebGL을 그린다. 조건 번들 수출처럼 렌더가 많은 여정은 GPU로 몬다. `run.json`의 `webgl`에 어느 쪽으로 몰았는지 남는다. 실패하면 `failure.png`를 남기고, 페이지 예외(`pageerror`)가 하나라도 있으면 실패로 본다.
+실행기는 SwiftShader 플래그로 Chrome을 띄운다. `VERIFY_EDITOR_GPU=1`을 주면 D3D11로 로컬 GPU에서 WebGL을 그린다. 조건 번들 수출처럼 렌더가 많은 여정은 GPU로 몬다. `run.json`의 `webgl`에 어느 쪽으로 몰았는지 남는다. `VERIFY_EDITOR_FAKE_CAMERA=<Y4M>`을 주면 Chrome이 그 영상을 웹캠으로, 시험음을 마이크로 쓴다. 실패하면 `failure.png`를 남기고, 페이지 예외(`pageerror`)가 하나라도 있으면 실패로 본다.
 
 안정 핸들(접근성 이름은 UI 문자열 그대로, 한국어 포함):
 

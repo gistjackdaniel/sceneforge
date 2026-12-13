@@ -2,7 +2,7 @@
 // Start, check, and stop a SceneForge editor dev server that belongs to one verification run.
 // Usage: node .claude/skills/verify-editor/scripts/serve.mjs start [--port 4180] | doctor | stop
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,7 +41,7 @@ const commit = () => {
 
 async function run(port) {
   const require = createRequire(join(editor, "package.json"));
-  const { createServer } = await import(pathToFileURL(require.resolve("vite")).href);
+  const { createServer, searchForWorkspaceRoot } = await import(pathToFileURL(require.resolve("vite")).href);
   const startedAt = new Date().toISOString();
   const server = await createServer({
     root: editor,
@@ -49,7 +49,8 @@ async function run(port) {
     // A separate optimizer cache, so this server never rewrites the deps that the shared 4173 server is serving.
     cacheDir: join(editor, "node_modules/.vite-verify-editor"),
     clearScreen: false,
-    server: { port, strictPort: true },
+    // A worktree may link node_modules to the main checkout's. Files there (the MediaPipe wasm) must still be served.
+    server: { port, strictPort: true, fs: { allow: [searchForWorkspaceRoot(editor), realpathSync(join(editor, "node_modules"))] } },
     plugins: [{
       name: "verify-editor-identity",
       configureServer(dev) {
