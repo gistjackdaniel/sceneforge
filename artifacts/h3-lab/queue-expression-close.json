@@ -1,8 +1,8 @@
 {
- "note": "Expression as text on a close shot. eval-x2-close frames A's head at a 590-664 px crop (eval-x1-face: 115-158 px, the same measure) and moves X1's smile and surprise to 4-5.75 s and 6.25-7.75 s, after A's wave, where A stands still. Recipes are those of queue-expression-text.json. R3s1xtags reads lines-x2-close.json: the two lines of lines-x1.json, moved with the expressions. Pair both with queue-expression-text.json's clips to see what the head size does. H3 adapter plan, unit X2.",
+ "note": "Expression as text on a close shot. eval-x2-close frames A's head at a 590-664 px crop (eval-x1-face: 115-158 px, the same measure) and moves X1's smile and surprise to 4-5.75 s and 6.25-7.75 s, after A's wave, where A stands still. Recipes are those of queue-expression-text.json. R3s1xtags reads lines-x2-close.json: the two lines of lines-x1.json, moved with the expressions. Pair both with queue-expression-text.json's clips to see what the head size does. H3 adapter plan, unit X2. The cast is cast-a-room.json, A and the room: B stands outside this shot's frame for the whole clip, so B gets no picture and no sentence and H3 has nothing that asks it to draw B (user decision 2026-12-14).",
  "recipes": {
   "R3s1xmicro": {
-   "cast": "artifacts/h3-a5/cast.json",
+   "cast": "artifacts/h3-a5/cast-a-room.json",
    "args": [
     "--video",
     "none",
@@ -17,7 +17,7 @@
    ]
   },
   "R3s1xtags": {
-   "cast": "artifacts/h3-a5/cast.json",
+   "cast": "artifacts/h3-a5/cast-a-room.json",
    "args": [
     "--video",
     "none",

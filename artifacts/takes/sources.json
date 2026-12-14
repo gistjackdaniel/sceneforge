@@ -1,0 +1,118 @@
+{
+ "note": "Stand-in performance videos for T1 (body from video) and F1 (face path), found on 2026-12-14 until the user records takes. Real people filmed by a camera that does not move. `kind` is upper (chest or waist up, like a webcam), full (whole body) or rejected; `rank` is the order to try within a kind. `seen` is what four frames of the downloaded file show. The files are not in the repository: fetch `file` to `local` and check `sha256`. The people are identifiable, so keep the videos and frames that show their faces out of the public repository.",
+ "license": {
+  "name": "Pexels License",
+  "url": "https://www.pexels.com/license/",
+  "read": "2026-12-14",
+  "allowed": [
+   "All photos and videos on Pexels are free to use.",
+   "Attribution is not required.",
+   "You can modify the photos and videos from Pexels."
+  ],
+  "not_allowed": [
+   "Identifiable people may not appear in a bad light or in a way that is offensive.",
+   "Don't sell unaltered copies of a photo or video, e.g. as a poster, print or on a physical product without modifying it first.",
+   "Don't imply endorsement of your product by people or brands on the imagery.",
+   "Don't redistribute or sell the photos and videos on other stock photo or wallpaper platforms.",
+   "Don't use the photos or videos as part of your trade-mark, design-mark, trade-name, business name or service mark."
+  ]
+ },
+ "clips": [
+  {
+   "id": "pexels-4586958",
+   "kind": "upper",
+   "rank": 1,
+   "page": "https://www.pexels.com/video/a-man-greeting-and-waving-his-hand-4586958/",
+   "file": "https://videos.pexels.com/video-files/4586958/4586958-uhd_2560_1440_25fps.mp4",
+   "media": "2560x1440, 25 fps, 12.9 s, audio",
+   "seen": "Chest up, facing the camera, plain brown background, camera does not move. Neutral face, then a wide smile and a wave with the raised right hand; the hand crosses the face once. The same action as A in eval-e-move.",
+   "bytes": 11241322,
+   "sha256": "4afad129d90281ce45b6cf87c2a75e97ef5324dc739a3df17ae7ecc1c096c866",
+   "local": ".local/takes/candidates/pexels-4586958/clip.mp4"
+  },
+  {
+   "id": "pexels-30400393",
+   "kind": "upper",
+   "rank": 2,
+   "page": "https://www.pexels.com/video/young-man-expressively-speaking-on-green-screen-30400393/",
+   "file": "https://videos.pexels.com/video-files/30400393/13028566_1920_1080_30fps.mp4",
+   "media": "1920x1080, 29.97 fps, 52.2 s, no audio",
+   "seen": "Chest up, facing the camera, green screen. Talks with both hands and a moving brow for the whole clip; the hands leave the bottom of the frame at times.",
+   "bytes": 38284989,
+   "sha256": "bec497fb04a36801bb87849457f70bcfa9d5bd96e8e1f8e4667304a3e95e3a06",
+   "local": ".local/takes/candidates/pexels-30400393/clip.mp4"
+  },
+  {
+   "id": "pexels-10149176",
+   "kind": "upper",
+   "rank": 3,
+   "page": "https://www.pexels.com/video/happy-man-looking-at-the-camera-doing-welcome-gestures-10149176/",
+   "file": "https://videos.pexels.com/video-files/10149176/10149176-uhd_2560_1440_24fps.mp4",
+   "media": "2560x1440, 24 fps, 22.8 s, no audio",
+   "seen": "Waist up, plain gray background. Stands neutral, then smiles, tilts the head and opens both hands in a welcome gesture.",
+   "bytes": 13443615,
+   "sha256": "363e3a5328bcc9626b3b8dac25ae68837c8c619df9f7af2f6005a11e8bd8a4ea",
+   "local": ".local/takes/candidates/pexels-10149176/clip.mp4"
+  },
+  {
+   "id": "pexels-10474610",
+   "kind": "full",
+   "rank": 1,
+   "page": "https://www.pexels.com/video/woman-standing-and-repeatedly-stepping-10474610/",
+   "file": "https://videos.pexels.com/video-files/10474610/10474610-hd_1080_1920_30fps.mp4",
+   "media": "1080x1920, 30 fps, 17.1 s, no audio",
+   "seen": "Whole body with margin, facing the camera, camera does not move. Steps in place and moves the hands to the hair and shoulders: foot contact and arm gestures.",
+   "bytes": 7531242,
+   "sha256": "563081a7b2f5a6ef0f32fc0c46177c8574860fcb3d3d06959d4e517ac0fa13d7",
+   "local": ".local/takes/candidates/pexels-10474610/clip.mp4"
+  },
+  {
+   "id": "pexels-8377696",
+   "kind": "full",
+   "rank": 2,
+   "page": "https://www.pexels.com/video/a-barefooted-man-dancing-in-a-studio-8377696/",
+   "file": "https://videos.pexels.com/video-files/8377696/8377696-hd_1080_1920_24fps.mp4",
+   "media": "1080x1920, 23.98 fps, 15.8 s, audio",
+   "seen": "Whole body, studio. Dances: bends forward, raises both arms, turns. Large motion, a stress case.",
+   "bytes": 9271006,
+   "sha256": "44fbc8337397bbf051dcad1be1ed2fb8533d41b6eb136f19ca79650a5b2ef467",
+   "local": ".local/takes/candidates/pexels-8377696/clip.mp4"
+  },
+  {
+   "id": "pexels-9034585",
+   "kind": "full",
+   "rank": 3,
+   "page": "https://www.pexels.com/video/a-barefooted-woman-standing-9034585/",
+   "file": "https://videos.pexels.com/video-files/9034585/9034585-uhd_1440_2560_24fps.mp4",
+   "media": "1440x2560, 23.98 fps, 12.0 s, no audio",
+   "seen": "Whole body, facing the camera. Stands almost still and turns the head: the floor for jitter and foot lock.",
+   "bytes": 5498158,
+   "sha256": "6a0b4e7117a8b0851ce1cf82cc22ce2d5437247636251fd439b63f09a13f160c",
+   "local": ".local/takes/candidates/pexels-9034585/clip.mp4"
+  },
+  {
+   "id": "pexels-7117426",
+   "kind": "full",
+   "rank": 4,
+   "page": "https://www.pexels.com/video/woman-exercising-in-living-room-7117426/",
+   "file": "https://videos.pexels.com/video-files/7117426/7117426-uhd_2732_1440_30fps.mp4",
+   "media": "2732x1440, 30 fps, 30.1 s, no audio",
+   "seen": "Whole body from the side, living room. Squats with the arms forward: a side view.",
+   "bytes": 20788216,
+   "sha256": "4ca34f7c624d2c2c99779ab140ff03c8cea7779d389ae610617ece1303b31473",
+   "local": ".local/takes/candidates/pexels-7117426/clip.mp4"
+  },
+  {
+   "id": "pexels-8496470",
+   "kind": "rejected",
+   "rank": 0,
+   "page": "https://www.pexels.com/video/a-man-dancing-8496470/",
+   "file": "https://videos.pexels.com/video-files/8496470/8496470-hd_1920_1080_25fps.mp4",
+   "media": "1920x1080, 25 fps, 8.6 s, no audio",
+   "seen": "Found as a full-body candidate, but the frame cuts at the waist.",
+   "bytes": 5657566,
+   "sha256": "061eef0ba6319330a92cb6391d8d0f41d29ee51d8ea2413d9ec9a0e91035693b",
+   "local": ".local/takes/candidates/pexels-8496470/clip.mp4"
+  }
+ ]
+}

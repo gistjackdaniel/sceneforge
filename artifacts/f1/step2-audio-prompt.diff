@@ -1,0 +1,93 @@
+--- a/apps/editor/scripts/h3_prompt.py
++++ b/apps/editor/scripts/h3_prompt.py
+@@ -268,7 +268,7 @@
+ 
+ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple[float, float]]] | None = None,
+                      delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
+-                     performances: tuple[str, ...] = (), room_picture: str = "photo") -> str:
++                     performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False) -> str:
+     """`previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
+ 
+     `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
+@@ -277,7 +277,8 @@
+     it drops the timed actions and who stays in place. `expression` is a key of `EXPRESSION_TEXT`. `lines` are the
+     spoken lines; a speaker gets its `(Sn)` ID in the order the speakers first talk. `performances` names the actors
+     whose face follows a performance video, in the order of those videos, which are numbered after the previz video.
+-    `room_picture` is one of `ROOM_PICTURES`.
++    `room_picture` is one of `ROOM_PICTURES`. With `performance_sound` each performance video brings its sound, the
++    take's, as `<Audio j>` in the same order, and the prompt reuses the performer's voice from it.
+     """
+     if previz is not None and previz not in PREVIZ_ROLES:
+         raise ValueError(f"The previz role {previz!r} is not one of {', '.join(PREVIZ_ROLES)}.")
+@@ -290,6 +291,8 @@
+         if subject not in labels or subject == "room":
+             raise ValueError(f"A performance names {subject!r}, who is not an actor of the cast.")
+     performed = {subject: f"<Video {index}>" for index, subject in enumerate(performances, 2 if previz else 1)}
++    # H3 numbers <Audio j> on its own, so the soundtracks of the performance videos are the only audio.
++    voiced = {subject: f"<Audio {index}>" for index, subject in enumerate(performances, 1)} if performance_sound else {}
+     fps = scene["time"]["fps"]
+     duration = scene["time"]["durationFrames"]
+     names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
+@@ -311,10 +314,12 @@
+         comes = ("whose layout, furniture and wall contents come from <Picture {}>, a 3D previz render of this room without the people"
+                  if room_picture == "plate" else "whose look comes from <Picture {}>").format(cast.index(room) + 1)
+         definitions.append(f"{labels['room']} is {room.description}, {comes}.")
++    definitions.extend(f"{audio} is the synchronized audio track of {performed[subject]}: the sound of {labels[subject]}'s performance."
++                       for subject, audio in voiced.items())
+ 
+     people = " and ".join(labels[picture.subject] for picture in actors)
+     place = f" in {labels['room']}" if room else ""
+-    summary = (f"[reference generation] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
++    summary = (f"[reference generation{' + audio reuse' if voiced else ''}] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
+                "weighted body motion" + ("." if "camera" in delegated else " while the camera moves along a set path."))
+     if previz == "layout":
+         summary += " The camera path and where each person stands come from <Video 1>."
+@@ -340,6 +345,8 @@
+     retention.extend(f"{video} (facial performance of {labels[subject]}): attribute_transfer - the expressions, the movement "
+                      "of the lips, eyes and brows, and the head turns, each at its own time; its gray clay look, black "
+                      "background and close framing are not kept." for subject, video in performed.items())
++    retention.extend(f"{audio}: partially_copy - only the voice and breath of {labels[subject]}, each at its own time and in step "
++                     "with their lips; the room tone of the recording is not kept." for subject, audio in voiced.items())
+ 
+     timeline = []
+     for span in sorted(head.get("motionSpans", []), key=lambda span: span["startFrame"]):
+@@ -401,6 +408,8 @@
+         "retention_analysis: " + " ".join(retention),
+         "detailed_description: " + description,
+         "overall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, "
+-        + ("" if lines else "with no speech, ") + "continuing throughout the video.",
++        + ("" if lines or voiced else "with no speech, ")
++        + "".join(f"with the voice of {labels[subject]} from {audio}, " for subject, audio in voiced.items())
++        + "continuing throughout the video.",
+         "non_diegetic_music: N/A",
+     ])
+--- a/apps/editor/scripts/h3_prompt_test.py
++++ b/apps/editor/scripts/h3_prompt_test.py
+@@ -110,6 +110,17 @@
+         self.assertIn("<Video 2> (facial performance of <Subject 2>)", with_previz)
+         self.assertIn("<Video 1> (camera movement and subject positions)", with_previz)
+ 
++    def test_a_performance_with_its_sound_reuses_the_performer_s_voice(self):
++        prompt = reference_prompt(SCENE, CAST, previz="layout", performances=("B",), performance_sound=True)
++        self.assertIn("<Audio 1> is the synchronized audio track of <Video 2>: the sound of <Subject 2>'s performance.", prompt)
++        self.assertIn("summary: [reference generation + audio reuse] ", prompt)
++        self.assertIn("<Audio 1>: partially_copy - only the voice and breath of <Subject 2>,", prompt)
++        self.assertNotIn("with no speech", prompt)
++        self.assertIn("with the voice of <Subject 2> from <Audio 1>, ", prompt.splitlines()[4])
++        silent = reference_prompt(SCENE, CAST, previz="layout", performances=("B",))
++        self.assertNotIn("<Audio", silent)
++        self.assertIn("summary: [reference generation] ", silent)
++
+     def test_a_performance_must_name_an_actor_of_the_cast(self):
+         for subject in ("C", "room"):
+             with self.assertRaises(ValueError):
+--- a/apps/editor/scripts/run_h3_ref2va.py
++++ b/apps/editor/scripts/run_h3_ref2va.py
+@@ -460,6 +460,7 @@
+             prompt = (reference_prompt(scene, cast, previz=previz, back=back, delegated=delegated,
+                                        expression=args.expression, lines=lines,
+                                        performances=tuple(subject for subject, _ in args.performance),
++                                       performance_sound=args.performance_audio,
+                                        room_picture="plate" if args.room_plate is not None else "photo") if cast else args.prompt)
+             prefix = f"camera-baseline/{name(manifest, seed)}"
+             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
