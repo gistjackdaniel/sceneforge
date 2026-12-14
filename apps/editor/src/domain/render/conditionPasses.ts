@@ -6,7 +6,7 @@ import * as THREE from "three";
  * Every channel is an 8-bit RGB image at the video model's resolution.
  */
 /** Channels the renderer draws from the scene. */
-export const RENDERED_CHANNELS = ["rgb", "depth", "depth_background", "normal", "world_position", "instance", "tracking"] as const;
+export const RENDERED_CHANNELS = ["rgb", "rgb_background", "depth", "depth_background", "normal", "world_position", "instance", "tracking"] as const;
 export type RenderedChannel = (typeof RENDERED_CHANNELS)[number];
 /** Rendered channels plus the skeleton images drawn from the actors' joints. */
 export const CONDITION_CHANNELS = [...RENDERED_CHANNELS, "pose", "pose_visible"] as const;
@@ -14,6 +14,7 @@ export type ConditionChannel = (typeof CONDITION_CHANNELS)[number];
 
 export const CONDITION_ENCODING = {
   rgb: "sRGB previz render.",
+  rgb_background: "The previz render with the actors hidden: the clean plate of the room and objects behind them.",
   depth: "Linear camera z packed in 24 bits: z = depthFar * (R + G/255 + B/65025) / 255. Miss is white.",
   depth_background: "The depth encoding with the actors hidden: the room and objects behind them.",
   normal: "World-space unit normal facing the camera, n * 0.5 + 0.5. Miss is black.",
@@ -263,14 +264,21 @@ export class ConditionPassRenderer {
       renderer.setScissorTest(false);
 
       renderer.setRenderTarget(this.color);
-      renderer.clear();
-      renderer.render(scene, camera);
-      renderer.readRenderTargetPixels(this.color, 0, 0, width, height, this.floats);
-      channels.rgb = this.flip((source, target) => {
-        target[0] = srgbByte(this.floats[source]);
-        target[1] = srgbByte(this.floats[source + 1]);
-        target[2] = srgbByte(this.floats[source + 2]);
-      });
+      const previz = () => {
+        renderer.clear();
+        renderer.render(scene, camera);
+        renderer.readRenderTargetPixels(this.color, 0, 0, width, height, this.floats);
+        return this.flip((source, target) => {
+          target[0] = srgbByte(this.floats[source]);
+          target[1] = srgbByte(this.floats[source + 1]);
+          target[2] = srgbByte(this.floats[source + 2]);
+        });
+      };
+      channels.rgb = previz();
+      const actors = instances.filter((instance) => instance.role === "actor" && instance.root.visible).map((instance) => instance.root);
+      for (const root of actors) root.visible = false;
+      channels.rgb_background = previz();
+      for (const root of actors) root.visible = true;
 
       const members = new Set<THREE.Object3D>();
       const boundsSize = new THREE.Vector3().fromArray(bounds.max).sub(new THREE.Vector3().fromArray(bounds.min));
