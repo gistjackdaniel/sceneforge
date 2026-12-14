@@ -1,0 +1,17 @@
+{
+ "note": "World view background probe (user direction 2026-12-13): the room's picture is the bundle's clean plate at frame 0, the previz room with the actors hidden (rgb_background), not the room photo, and the prompt keeps the room's layout and contents. Runs on eval-k1-high exported on 2026-12-14 with the clean plate channel; its depth, pose, normal and instance frames are byte-identical to the K1 bundle. R2p is depth alone with the plate: compare with the K1 clip eval-k1-high-h3-R2-s0, which has the room photo. R2g5p adds the gray proxy at half strength: compare with eval-k1-high-h3-R2g5-s0. H3 adapter plan, unit W1.",
+ "recipes": {
+  "R2p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "depth:1.0", "--room-plate", "0", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  },
+  "R2g5p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "depth:1.0", "--control", "gray:0.5", "--room-plate", "0", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  }
+ },
+ "runs": [
+  {"recipe": "R2p", "shot": "eval-k1-high", "seeds": [0]},
+  {"recipe": "R2g5p", "shot": "eval-k1-high", "seeds": [0]}
+ ]
+}

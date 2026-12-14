@@ -1,0 +1,35 @@
+{
+ "note": "K1 follow-up after the user's review on 2026-12-13: R2 (depth alone) looked most natural on low and high. high R2 has one seed, so this queue adds seeds 1 and 2. mid R2 asks whether the capsule mannequin with depth alone keeps the action timing that mid R3s1 kept; if it matches high R2, an actor without a mesh can use the mannequin. Bundles are the K1 bundles (eval-k1-mid, eval-k1-high). Clips that already exist are skipped. H3 adapter plan, unit K1.",
+ "recipes": {
+  "R2": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-high",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-mid",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  }
+ ]
+}
