@@ -29,6 +29,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,8 +73,20 @@ def generate_command(clip: Clip, bundles: Path, runs: Path, extra: list[str]) ->
             "--out", str(runs), "--seeds", str(clip.seed), "--tag", clip.recipe, "--cast", str(clip.cast), *clip.args, *extra]
 
 
-def room_picture(cast: Path) -> Path | None:
-    return next((Path(entry["file"]) for entry in json.loads(cast.read_text()) if entry["subject"] == "room"), None)
+def room_picture(clip: Clip, bundles: Path, runs: Path) -> Path | None:
+    """The room picture the clip was generated with.
+
+    That is the cast's room file, or with `--room-plate FRAME` the bundle's clean plate at that frame, copied out under the runs folder.
+    """
+    if "--room-plate" in clip.args:
+        frame = int(clip.args[clip.args.index("--room-plate") + 1])
+        out = runs / "plates" / f"{clip.shot}-f{frame:04d}.png"
+        if not out.exists():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(bundle(bundles, clip.shot)) as tar:
+                out.write_bytes(tar.extractfile(f"rgb_background/{frame:04d}.png").read())
+        return out
+    return next((Path(entry["file"]) for entry in json.loads(clip.cast.read_text()) if entry["subject"] == "room"), None)
 
 
 def measure_commands(clip: Clip, bundles: Path, runs: Path, metrics: Path, families: tuple[str, ...],
@@ -87,9 +100,10 @@ def measure_commands(clip: Clip, bundles: Path, runs: Path, metrics: Path, famil
         "pose": (metrics / f"pose-{clip.name}.json", [py, str(SCRIPTS / "pose_metrics.py"), *common]),
         "leak": (metrics / f"leak-{clip.name}.json", [py, str(SCRIPTS / "leak_probe.py"), *common]),
     }
-    room = room_picture(clip.cast)
+    first = metrics / f"first-{clip.name}.json"
+    room = room_picture(clip, bundles, runs) if "first" in families and not first.exists() else None
     if room is not None:
-        wanted["first"] = (metrics / f"first-{clip.name}.json", [
+        wanted["first"] = (first, [
             py, str(SCRIPTS / "first_frame.py"), "--clip", video, "--room", str(room), "--label", clip.recipe,
             "--shot", clip.shot, "--seed", str(clip.seed), "--patch", str(runs / "patched" / f"{clip.shot}-h3-{clip.recipe}f1-s{clip.seed}.mp4")])
     return [(out, [*command, "--out", str(out)]) for family, (out, command) in wanted.items()

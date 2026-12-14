@@ -10,7 +10,9 @@ of the `EXPRESSION_TEXT` styles. `named` writes a timed sentence per span where 
 (`expression_spans`). `micro` writes one per beat and names the face parts that move (`expression_beats`), so nobody
 types the expression by hand. Spoken lines (`Line`) go in `<d>` with a speaker ID, as the guide asks, and may carry
 `DELIVERY_TAGS`. Each object of the scene gets a
-sentence that names it, because the controls give its shape but not what it is. A reference video, when given, is a weak reference for the camera path and where people stand only.
+sentence that names it, because the controls give its shape but not what it is. The previz reference video, when
+given, has one of the `PREVIZ_ROLES`. `layout` is a weak reference for the camera path and where people stand only.
+`motion` also gives each person's body movement and its timing, as an `attribute_transfer`.
 A performance video (`performance_mask.py`) is a second kind of reference: the actor's definition says that the
 expressions come from it, as the guide's "whose walking motion comes from <Video 1>" does for a body, and its
 retention line is an `attribute_transfer`.
@@ -30,7 +32,13 @@ FACING_PAIRS = ((5, 2), (11, 8))
 # A pair narrower than this share of the image width is side-on and does not vote.
 FACING_MIN_WIDTH = 0.02
 # The signal that each control channel carries, from the condition contract of the H3 adapter plan.
-CHANNEL_CARRIES = {"depth": "camera", "depth_background": "camera", "pose": "body_timing", "pose_visible": "body_timing"}
+CHANNEL_CARRIES = {"depth": ("camera",), "depth_background": ("camera",), "pose": ("body_timing",), "pose_visible": ("body_timing",),
+                   "gray": ("camera", "body_timing")}
+# What the previz reference video, <Video 1>, is for.
+PREVIZ_ROLES = ("layout", "motion")
+# What the room's picture is. `photo` is a photograph of some room, which gives the look. `plate` is the previz render of
+# the shot's own room with the actors hidden, which gives the layout and what is in the room.
+ROOM_PICTURES = ("photo", "plate")
 # Named expressions read from ARKit weights, in the order a sentence names them. A frame shows the expression when the
 # mean of its channels reaches the level.
 EXPRESSIONS = (
@@ -253,54 +261,92 @@ def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple
     return spans
 
 
-def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back: dict[str, list[tuple[float, float]]] | None = None,
-                     delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
-                     performances: tuple[str, ...] = ()) -> str:
-    """`back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
+def delegated_signals(channels) -> frozenset[str]:
+    """The signals that these control channels carry, which a proxy-aware prompt leaves out."""
+    return frozenset(signal for channel in channels for signal in CHANNEL_CARRIES[channel])
 
-    `delegated` holds values of `CHANNEL_CARRIES`. With `camera` the prompt drops the camera clause. With `body_timing`
+
+def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple[float, float]]] | None = None,
+                     delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
+                     performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False) -> str:
+    """`previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
+
+    `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
+
+    `delegated` holds signals of `CHANNEL_CARRIES`. With `camera` the prompt drops the camera clause. With `body_timing`
     it drops the timed actions and who stays in place. `expression` is a key of `EXPRESSION_TEXT`. `lines` are the
     spoken lines; a speaker gets its `(Sn)` ID in the order the speakers first talk. `performances` names the actors
     whose face follows a performance video, in the order of those videos, which are numbered after the previz video.
+    `room_picture` is one of `ROOM_PICTURES`. With `performance_sound` each performance video brings its sound, the
+    take's, as `<Audio j>` in the same order, and the prompt reuses the performer's voice from it.
     """
+    if previz is not None and previz not in PREVIZ_ROLES:
+        raise ValueError(f"The previz role {previz!r} is not one of {', '.join(PREVIZ_ROLES)}.")
+    if room_picture not in ROOM_PICTURES:
+        raise ValueError(f"The room picture {room_picture!r} is not one of {', '.join(ROOM_PICTURES)}.")
     labels = {picture.subject: f"<Subject {index}>" for index, picture in enumerate(cast, 1)}
     room = next((picture for picture in cast if picture.subject == "room"), None)
     actors = [picture for picture in cast if picture.subject != "room"]
     for subject in performances:
         if subject not in labels or subject == "room":
             raise ValueError(f"A performance names {subject!r}, who is not an actor of the cast.")
-    performed = {subject: f"<Video {index}>" for index, subject in enumerate(performances, 2 if has_video else 1)}
+    performed = {subject: f"<Video {index}>" for index, subject in enumerate(performances, 2 if previz else 1)}
+    # H3 numbers <Audio j> on its own, so the soundtracks of the performance videos are the only audio.
+    voiced = {subject: f"<Audio {index}>" for index, subject in enumerate(performances, 1)} if performance_sound else {}
     fps = scene["time"]["fps"]
     duration = scene["time"]["durationFrames"]
     names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
     head = next(revision for revision in scene["revisions"] if revision["id"] == scene["headRevisionId"])
     sources = scene.get("motionSources", {})
 
-    definitions = [f"{labels[picture.subject]} is {picture.description}, whose appearance comes from <Picture {index}>"
-                   + (f" and whose facial expressions, lip movement and head movement come from {performed[picture.subject]}"
-                      if picture.subject in performed else "") + "."
-                   for index, picture in enumerate(cast, 1) if picture.subject != "room"]
+    definitions = []
+    for index, picture in enumerate(cast, 1):
+        if picture.subject == "room":
+            continue
+        origins = [f"whose appearance comes from <Picture {index}>"]
+        if previz == "motion":
+            origins.append("whose body movement comes from their gray figure in <Video 1>")
+        if picture.subject in performed:
+            origins.append(f"whose facial expressions, lip movement and head movement come from {performed[picture.subject]}")
+        listed = origins[0] if len(origins) == 1 else ", ".join(origins[:-1]) + " and " + origins[-1]
+        definitions.append(f"{labels[picture.subject]} is {picture.description}, {listed}.")
     if room:
-        definitions.append(f"{labels['room']} is {room.description}, whose look comes from <Picture {cast.index(room) + 1}>.")
+        comes = ("whose layout, furniture and wall contents come from <Picture {}>, a 3D previz render of this room without the people"
+                 if room_picture == "plate" else "whose look comes from <Picture {}>").format(cast.index(room) + 1)
+        definitions.append(f"{labels['room']} is {room.description}, {comes}.")
+    definitions.extend(f"{audio} is the synchronized audio track of {performed[subject]}: the sound of {labels[subject]}'s performance."
+                       for subject, audio in voiced.items())
 
     people = " and ".join(labels[picture.subject] for picture in actors)
     place = f" in {labels['room']}" if room else ""
-    summary = (f"[reference generation] One continuous {duration / fps:.0f}-second shot{place}: {people} move with natural, "
+    summary = (f"[reference generation{' + audio reuse' if voiced else ''}] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
                "weighted body motion" + ("." if "camera" in delegated else " while the camera moves along a set path."))
-    if has_video:
+    if previz == "layout":
         summary += " The camera path and where each person stands come from <Video 1>."
+    if previz == "motion":
+        summary += " The camera path, where each person stands and how each person's body moves come from <Video 1>."
 
     retention = [f"{labels[picture.subject]} (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing."
                  for picture in actors]
-    if room:
+    if room and room_picture == "plate":
+        retention.append(f"{labels['room']} (appears in [Shot 1]): fully_preserved - the layout, the furniture and everything on "
+                         "the walls, each where the picture shows it; the picture is a 3D previz render, so its flat lighting "
+                         "and plain materials become those of a real photographed room.")
+    elif room:
         retention.append(f"{labels['room']} (appears in [Shot 1]): partially_preserved - materials, colors and lighting; "
                          "the furniture layout follows the shot.")
-    if has_video:
+    if previz == "motion":
+        retention.append("<Video 1> (camera movement, subject positions and body movement): attribute_transfer - the camera "
+                         "path, where the people stand, and each person's body movement, each at its own time; its gray "
+                         "untextured look is not kept.")
+    if previz == "layout":
         retention.append("<Video 1> (camera movement and subject positions): weak_reference - only the camera path and where "
                          "the people stand; its gray untextured look and stiff movement are not kept.")
     retention.extend(f"{video} (facial performance of {labels[subject]}): attribute_transfer - the expressions, the movement "
                      "of the lips, eyes and brows, and the head turns, each at its own time; its gray clay look, black "
                      "background and close framing are not kept." for subject, video in performed.items())
+    retention.extend(f"{audio}: partially_copy - only the voice and breath of {labels[subject]}, each at its own time and in step "
+                     "with their lips; the room tone of the recording is not kept." for subject, audio in voiced.items())
 
     timeline = []
     for span in sorted(head.get("motionSpans", []), key=lambda span: span["startFrame"]):
@@ -325,6 +371,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
     still = [labels[picture.subject] for picture in actors if picture.subject not in moving]
     if "body_timing" in delegated:
         timeline, still = [], []
+    if previz == "motion" and actors:
+        timeline.append("Through the whole shot, each person's body performs what their gray figure in <Video 1> does, moment by moment.")
     timeline.extend(f"Through the whole shot, {labels[subject]}'s face performs what {video} shows, moment by moment."
                     for subject, video in performed.items())
     for subject in scene["subjects"]:
@@ -360,6 +408,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], has_video: bool, back
         "retention_analysis: " + " ".join(retention),
         "detailed_description: " + description,
         "overall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, "
-        + ("" if lines else "with no speech, ") + "continuing throughout the video.",
+        + ("" if lines or voiced else "with no speech, ")
+        + "".join(f"with the voice of {labels[subject]} from {audio}, " for subject, audio in voiced.items())
+        + "continuing throughout the video.",
         "non_diegetic_music: N/A",
     ])

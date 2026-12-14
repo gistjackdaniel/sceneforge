@@ -1,4 +1,6 @@
+import io
 import json
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +52,22 @@ class QueueTest(unittest.TestCase):
         no_room.write_text(json.dumps([{"subject": "A", "file": "a.png", "description": "a"}]))
         outs = [out.name for out, _ in measure_commands(self.clip(no_room), Path("B"), Path("R"), self.metrics, ("first",), [])]
         self.assertEqual(outs, [])
+
+    def test_a_clip_made_with_the_room_plate_is_checked_against_that_plate(self):
+        bundles, runs = self.dir / "bundles", self.dir / "runs"
+        bundles.mkdir()
+        with tarfile.open(bundles / "eval-h-cross-h3-ref2va-conditions.tar", "w") as tar:
+            for name, data in (("rgb_background/0000.png", b"frame 0"), ("rgb_background/0003.png", b"frame 3")):
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+        clip = Clip("R2p", "eval-h-cross", 1, self.cast, (*ARGS, "--room-plate", "3"))
+        [(out, command)] = measure_commands(clip, bundles, runs, self.metrics, ("first",), [])
+        room = Path(command[command.index("--room") + 1])
+        self.assertEqual(room.read_bytes(), b"frame 3")
+        self.assertEqual(out.name, "first-eval-h-cross-h3-R2p-s1.json")
+        [(_, photo)] = measure_commands(self.clip(), bundles, runs, self.metrics, ("first",), [])
+        self.assertEqual(photo[photo.index("--room") + 1], "room.png")
 
     def test_the_patched_copy_is_measured_only_for_a_room_copy(self):
         first = self.metrics / "first-eval-h-cross-h3-R3s1-s1.json"

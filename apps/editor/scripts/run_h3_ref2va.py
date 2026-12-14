@@ -2,11 +2,17 @@
 
 `--video` gives the editor render as `<Video 1>`: the bundle's `rgb` channel turned gray (the gray previz) or its
 depth, encoded at 24 fps, or nothing. `--cast` adds a `<Picture N>` per actor and the room and switches the prompt to
-H3's reference format, built from the shot record (`h3_prompt.py`). Each `--control CHANNEL:STRENGTH[:END]` feeds a
-bundle channel to the Fun ControlNet Union 2.0 control branch (`MiniMaxH3FunControlNetApply`). The graph is ComfyUI's official "MiniMax H3 Reference to Video" template without
+H3's reference format, built from the shot record (`h3_prompt.py`). `--video-role motion` says in that prompt that
+each person's body movement comes from `<Video 1>`; the default `layout` takes only the camera path and where people
+stand from it. Each `--control CHANNEL:STRENGTH[:END]` feeds a
+bundle channel to the Fun ControlNet Union 2.0 control branch (`MiniMaxH3FunControlNetApply`). The `gray` channel is
+the gray previz, frame for frame: Union's Gray condition. The graph is ComfyUI's official "MiniMax H3 Reference to Video" template without
 the turbo LoRA: UNETLoader, CLIPLoader (minimax), MiniMaxH3ReferenceToVideo, res_multistep with the simple
 scheduler, BasicGuider (the checkpoints are CFG-distilled). Each seed writes `<shot>-h3-<channel>-s<seed>.mp4`
 and a run record. A clip whose video and record exist is skipped.
+
+`--room-plate FRAME` gives as the room's picture the bundle's clean plate at that frame (`rgb_background`: the previz
+room with the actors hidden) and not the cast's room file, and the prompt then keeps the room's layout and contents.
 
 `--proxy-prompt` leaves out of the reference-format prompt what the control videos carry: the camera clause with a
 depth control, the timed actions with a pose control. The text then does not restate the proxy.
@@ -17,7 +23,8 @@ delivery tags such as `<sighs>`. Both need `--cast`.
 
 `--performance SUBJECT=FILE` gives an actor's face performance as one more reference video: a clay face from
 `performance_mask.py`, put on the shot's clock, with a prompt that says the actor's expressions come from it. H3
-takes three reference videos, the previz included. Needs `--cast`.
+takes three reference videos, the previz included. Needs `--cast`. `--performance-audio` also gives each file's sound,
+the take's, as the soundtrack of its reference video: H3 then shows it as an `<Audio j>` before that `<Video k>`.
 
 `--edit ANCHOR MASK` regenerates only the white region of a mask video from `edit_locality.py` and gives the control
 branch the anchor clip behind it. Composite and measure the result with `edit_locality.py`.
@@ -49,7 +56,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import CHANNEL_CARRIES, EXPRESSION_TEXT, CastPicture, Line, back_spans, reference_prompt  # noqa: E402
+from h3_prompt import EXPRESSION_TEXT, PREVIZ_ROLES, CastPicture, Line, back_spans, delegated_signals, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -64,7 +71,7 @@ MODELS = {
 PDD_STEPS = (8, 6, 4)
 ATTENTION = {"pytorch": [], "ck": ["--use-ck-attention"], "sage": ["--use-sage-attention"]}
 CONTROL_PATCH = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
-CONTROL_CHANNELS = ("depth", "depth_background", "pose", "pose_visible")
+CONTROL_CHANNELS = ("depth", "depth_background", "pose", "pose_visible", "gray")
 REFERENCE_VIDEOS = 3  # MiniMaxH3ReferenceToVideo's ref_videos.
 
 
@@ -75,6 +82,20 @@ def control_spec(value: str) -> tuple[str, float, float]:
     if channel not in CONTROL_CHANNELS or not strength:
         raise argparse.ArgumentTypeError(f"{value!r} is not CHANNEL:STRENGTH[:END] with CHANNEL one of {', '.join(CONTROL_CHANNELS)}.")
     return channel, float(strength), float(end or 1.0)
+
+
+def picture_file(picture: CastPicture, bundle: Bundle, room_plate: int | None) -> tuple[bytes, str, str]:
+    """A cast picture as (bytes, file suffix, source for the run record).
+
+    With `room_plate` the room's picture is the bundle's clean plate at that frame and not the cast's file.
+    """
+    if picture.subject == "room" and room_plate is not None:
+        name = f"rgb_background/{room_plate:04d}.png"
+        try:
+            return bundle.read(name), ".png", f"{bundle.path}:{name}"
+        except (KeyError, FileNotFoundError):
+            raise SystemExit(f"{bundle.path} has no {name}. Export the bundle again: a bundle from before 2026-12-13 has no clean plate.")
+    return Path(picture.file).read_bytes(), Path(picture.file).suffix, picture.file
 
 
 def model_override(pair: str) -> tuple[str, str]:
@@ -91,6 +112,13 @@ def performance_spec(value: str) -> tuple[str, Path]:
     if not subject or not Path(file).is_file():
         raise argparse.ArgumentTypeError(f"{value!r} is not SUBJECT=FILE with an existing video file.")
     return subject, Path(file)
+
+
+def has_sound(path: Path) -> bool:
+    import av
+
+    with av.open(str(path)) as container:
+        return bool(container.streams.audio)
 
 
 def conformed(frames: np.ndarray, source_fps: float, fps: float, length: int) -> np.ndarray:
@@ -154,7 +182,7 @@ def put(path: Path, write) -> None:
 
 def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
           pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = (),
-          edit: tuple[str, str] | None = None, performances: tuple[str, ...] = ()) -> dict:
+          edit: tuple[str, str] | None = None, performances: tuple[str, ...] = (), soundtracks: tuple[str, ...] = ()) -> dict:
     """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe.
 
     `reference`, `pictures` and `performances` are files in ComfyUI's input folder. The performance videos are the
@@ -162,6 +190,8 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
     controls chain on the trunk after the sigma shift, so their end percent reads the sampling curve that the sampler uses.
     `edit` is (anchor clip, mask video). The first control then also gets the mask, white for the region to regenerate,
     and the anchor as the video behind it.
+    `soundtracks` are files in the input folder too, one per performance video in order. Each one's sound becomes the
+    soundtrack of its performance video, cut to the clip's length.
     """
     if edit and not controls:
         raise ValueError("An edit rides on the control branch, so it needs a control.")
@@ -190,6 +220,12 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
         nodes[f"performance_load{index}"] = {"class_type": "LoadVideo", "inputs": {"file": performance}}
         nodes[f"performance_frames{index}"] = {"class_type": "GetVideoComponents", "inputs": {"video": [f"performance_load{index}", 0]}}
         nodes["r2v"]["inputs"][f"ref_videos.ref_video_{index + bool(reference)}"] = [f"performance_frames{index}", 0]
+    for index, soundtrack in enumerate(soundtracks):
+        nodes[f"soundtrack_load{index}"] = {"class_type": "LoadAudio", "inputs": {"audio": soundtrack}}
+        # H3 spans a reference video over its frames or its sound, whichever is longer, so the sound stops with the frames.
+        nodes[f"soundtrack{index}"] = {"class_type": "TrimAudioDuration", "inputs": {
+            "audio": [f"soundtrack_load{index}", 0], "start_index": 0.0, "duration": length / 24}}
+        nodes["r2v"]["inputs"][f"ref_video_audios.ref_video_audio_{index + bool(reference)}"] = [f"soundtrack{index}", 0]
     for index, picture in enumerate(pictures):
         nodes[f"picture{index}"] = {"class_type": "LoadImage", "inputs": {"image": picture}}
         nodes["r2v"]["inputs"][f"ref_images.ref_image_{index}"] = [f"picture{index}", 0]
@@ -281,8 +317,14 @@ def main() -> None:
     parser.add_argument("--attention", choices=list(ATTENTION), default="pytorch", help="Attention backend that ComfyUI starts with. ck is Comfy Kitchen INT8 attention.")
     parser.add_argument("--reserve-vram", type=float, metavar="GB", help="VRAM that ComfyUI leaves to other programs.")
     parser.add_argument("--video", choices=["gray", "depth", "none"], default="gray", help="What <Video 1> carries.")
+    parser.add_argument("--video-role", choices=list(PREVIZ_ROLES), default="layout",
+                        help="With --cast and a --video, what the prompt takes from <Video 1>: the camera path and where people stand, "
+                             "or with motion also each person's body movement and its timing.")
     parser.add_argument("--cast", type=Path,
                         help="JSON list of {subject, file, description}: one <Picture N> per actor name and the room. Uses the reference-format prompt.")
+    parser.add_argument("--room-plate", type=int, metavar="FRAME",
+                        help="With --cast, the room's picture is the bundle's rgb_background at this frame, the previz room with the "
+                             "actors hidden, and the prompt keeps its layout and contents.")
     parser.add_argument("--facing", action="store_true",
                         help="With --cast, the prompt says when each actor shows the back to the camera, read from the manifest's joints.")
     parser.add_argument("--control", action="append", default=[], type=control_spec, metavar="CHANNEL:STRENGTH[:END]",
@@ -299,6 +341,8 @@ def main() -> None:
     parser.add_argument("--performance", action="append", default=[], type=performance_spec, metavar="SUBJECT=FILE",
                         help="With --cast, the actor's face follows FILE, a clay face video from performance_mask.py that starts "
                              "when the shot starts.")
+    parser.add_argument("--performance-audio", action="store_true",
+                        help="Each --performance FILE also gives its sound, the take's, as the soundtrack of its reference video.")
     parser.add_argument("--edit", nargs=2, type=Path, metavar=("ANCHOR", "MASK"),
                         help="Regenerate only the white region of MASK (edit_locality.py mask) and keep ANCHOR, the approved clip, "
                              "behind it. Rides on the first --control.")
@@ -317,9 +361,15 @@ def main() -> None:
     if not cast and (args.lines or args.performance or args.expression != "named"):
         raise SystemExit("--expression, --lines and --performance write into the reference-format prompt: give --cast.")
     actors = {picture.subject for picture in cast} - {"room"}
-    for subject, _ in args.performance:
+    if args.room_plate is not None and len(actors) == len(cast):
+        raise SystemExit("--room-plate replaces the room's picture: give a --cast with a room.")
+    for subject, source in args.performance:
         if subject not in actors:
             raise SystemExit(f"--performance names {subject!r}, who is not an actor of {args.cast}.")
+        if args.performance_audio and not has_sound(source):
+            raise SystemExit(f"--performance-audio gives the sound of {source}, which has none.")
+    if args.performance_audio and not args.performance:
+        raise SystemExit("--performance-audio gives the sound of the --performance files: give --performance.")
     if len(args.performance) + (args.video != "none") > REFERENCE_VIDEOS:
         raise SystemExit(f"H3 takes {REFERENCE_VIDEOS} reference videos, the --video previz included.")
     try:
@@ -375,19 +425,25 @@ def main() -> None:
                 return file
 
             reference = staged(args.video) if args.video != "none" else None
-            pictures = []
+            pictures, picture_records = [], []
             for picture in cast:
-                data = Path(picture.file).read_bytes()
-                file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{Path(picture.file).suffix}"
+                data, suffix, source = picture_file(picture, bundle, args.room_plate)
+                file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{suffix}"
                 put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(data))
                 pictures.append(file)
+                picture_records.append({"subject": picture.subject, "file": source, "sha256": hashlib.sha256(data).hexdigest()})
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
-            performances = []
+            performances, soundtracks = [], []
             for _, source in args.performance:
                 file = f"cb-performance-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}-{length}f{manifest['fps']}.mp4"
                 put(args.comfy_dir / "input" / file,
                     lambda part: write_mp4(part, conformed(*read_mp4(source), manifest["fps"], length), manifest["fps"]))
                 performances.append(file)
+                if args.performance_audio:
+                    # The file as it is: LoadAudio reads the sound of a video file, which starts with its first frame.
+                    sound = f"cb-sound-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}{source.suffix}"
+                    put(args.comfy_dir / "input" / sound, lambda part: part.write_bytes(source.read_bytes()))
+                    soundtracks.append(sound)
             edit = None
             if args.edit:
                 files = {source: f"cb-edit-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}.mp4" for source in args.edit}
@@ -399,13 +455,16 @@ def main() -> None:
             if args.facing:
                 names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
                 back = {names[actor]: spans for actor, spans in back_spans(manifest).items() if actor in names}
-            delegated = frozenset(CHANNEL_CARRIES[channel] for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
-            prompt = (reference_prompt(scene, cast, has_video=bool(reference), back=back, delegated=delegated,
+            delegated = delegated_signals(channel for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
+            previz = args.video_role if reference else None
+            prompt = (reference_prompt(scene, cast, previz=previz, back=back, delegated=delegated,
                                        expression=args.expression, lines=lines,
-                                       performances=tuple(subject for subject, _ in args.performance)) if cast else args.prompt)
+                                       performances=tuple(subject for subject, _ in args.performance),
+                                       performance_sound=args.performance_audio,
+                                       room_picture="plate" if args.room_plate is not None else "photo") if cast else args.prompt)
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
-                          tuple(performances))
+                          tuple(performances), tuple(soundtracks))
             started = time.perf_counter()
             with GpuPeak() as gpu:
                 prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
@@ -426,15 +485,16 @@ def main() -> None:
                 "backbone": "MiniMax H3 Ref2VA", "models": models, "comfyui_commit": commit,
                 "graph": "video_minimax_h3_r2v template, " + ("PDD recipe" if args.pdd else "turbo LoRA off"),
                 "pdd": args.pdd, "attention": args.attention if server else "set by the running server",
-                "reference_video": reference, "video_channel": args.video, "seed": seed, "steps": steps,
-                "pictures": [{"subject": picture.subject, "file": picture.file, "sha256": hashlib.sha256(Path(picture.file).read_bytes()).hexdigest()}
-                             for picture in cast],
+                "reference_video": reference, "video_channel": args.video, "video_role": previz if cast else None,
+                "seed": seed, "steps": steps,
+                "pictures": picture_records,
                 "controls": [{"channel": channel, "strength": strength, "end_percent": end, "video": video}
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
                 "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(delegated),
                 "expression_text": args.expression if cast else None, "lines": [dataclasses.asdict(line) for line in lines],
-                "performances": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "video": video}
+                "performances": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "video": video,
+                                  "sound": args.performance_audio}
                                  for (subject, source), video in zip(args.performance, performances)],
                 "edit": {role: {"file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
                          for role, source in zip(("anchor", "mask"), args.edit)} if args.edit else None,

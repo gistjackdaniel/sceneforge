@@ -4,7 +4,11 @@ from pathlib import Path
 
 import numpy as np
 
-from run_h3_ref2va import MODELS, conformed, graph, put
+import argparse
+
+from camera_metrics import Bundle
+from h3_prompt import CastPicture
+from run_h3_ref2va import MODELS, conformed, control_spec, graph, has_sound, picture_file, put, write_mp4
 
 
 def build(**overrides) -> dict:
@@ -82,6 +86,72 @@ class GraphTest(unittest.TestCase):
         nodes = build(reference=None, performances=("mask.mp4",))
         self.assertEqual(nodes["r2v"]["inputs"]["ref_videos.ref_video_0"], ["performance_frames0", 0])
         self.assertNotIn("ref_videos.ref_video_1", nodes["r2v"]["inputs"])
+
+    def test_a_soundtrack_is_the_sound_of_its_performance_video_cut_to_the_clip(self):
+        nodes = build(performances=("mask.mp4",), soundtracks=("take.mp4",))
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_video_audios.ref_video_audio_1"], ["soundtrack0", 0])
+        self.assertEqual(nodes["soundtrack_load0"], {"class_type": "LoadAudio", "inputs": {"audio": "take.mp4"}})
+        self.assertEqual(nodes["soundtrack0"]["inputs"], {"audio": ["soundtrack_load0", 0], "start_index": 0.0, "duration": 8.0})
+        without_previz = build(reference=None, performances=("mask.mp4",), soundtracks=("take.mp4",))
+        self.assertEqual(without_previz["r2v"]["inputs"]["ref_video_audios.ref_video_audio_0"], ["soundtrack0", 0])
+
+    def test_a_performance_without_a_soundtrack_gives_no_sound(self):
+        inputs = build(performances=("mask.mp4",))["r2v"]["inputs"]
+        self.assertFalse([name for name in inputs if name.startswith("ref_video_audios.")])
+
+
+class HasSoundTest(unittest.TestCase):
+    def test_a_file_has_sound_only_with_an_audio_stream(self):
+        import av
+
+        with tempfile.TemporaryDirectory() as temp:
+            silent, voiced = Path(temp) / "mask.mp4", Path(temp) / "take.mp4"
+            write_mp4(silent, np.zeros((5, 64, 64, 3), np.uint8), 24)
+            with av.open(str(voiced), "w") as container:
+                audio = container.add_stream("aac", rate=48000)
+                frame = av.AudioFrame.from_ndarray(np.zeros((1, 4800), np.float32), format="fltp", layout="mono")
+                frame.sample_rate, frame.pts = 48000, 0
+                container.mux(audio.encode(frame))
+                container.mux(audio.encode())
+            self.assertFalse(has_sound(silent))
+            self.assertTrue(has_sound(voiced))
+
+
+class ControlSpecTest(unittest.TestCase):
+    def test_the_gray_previz_is_a_control_channel_with_a_strength_and_an_end(self):
+        self.assertEqual(control_spec("gray:0.5:0.6"), ("gray", 0.5, 0.6))
+        self.assertEqual(control_spec("depth:1.0"), ("depth", 1.0, 1.0))
+
+    def test_a_channel_the_bundle_does_not_give_the_control_branch_is_refused(self):
+        for value in ("normal:1.0", "gray"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                control_spec(value)
+
+
+class PictureFileTest(unittest.TestCase):
+    def bundle(self, folder: Path, plate: bool) -> Bundle:
+        (folder / "manifest.json").write_text("{}")
+        if plate:
+            (folder / "rgb_background").mkdir()
+            (folder / "rgb_background" / "0003.png").write_bytes(b"plate")
+        (folder / "room.jpg").write_bytes(b"photo")
+        (folder / "a.png").write_bytes(b"actor")
+        return Bundle(folder)
+
+    def test_the_room_plate_replaces_the_room_file_and_leaves_the_actors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            bundle = self.bundle(folder, plate=True)
+            room, actor = CastPicture("room", str(folder / "room.jpg"), "a room"), CastPicture("A", str(folder / "a.png"), "a woman")
+            self.assertEqual(picture_file(room, bundle, 3), (b"plate", ".png", f"{folder}:rgb_background/0003.png"))
+            self.assertEqual(picture_file(room, bundle, None), (b"photo", ".jpg", str(folder / "room.jpg")))
+            self.assertEqual(picture_file(actor, bundle, 3), (b"actor", ".png", str(folder / "a.png")))
+
+    def test_a_bundle_without_a_clean_plate_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            with self.assertRaises(SystemExit):
+                picture_file(CastPicture("room", str(folder / "room.jpg"), "a room"), self.bundle(folder, plate=False), 0)
 
 
 class ConformedTest(unittest.TestCase):

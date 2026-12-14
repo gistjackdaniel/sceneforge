@@ -16,7 +16,7 @@ from camera_metrics import Bundle
 from contact_sheet import row
 from run_h3_ref2va import CONTROL_CHANNELS, reference_frame
 
-CHANNELS = ("gray", *CONTROL_CHANNELS)
+CHANNELS = tuple(dict.fromkeys(("gray", *CONTROL_CHANNELS)))
 
 
 def main() -> None:
