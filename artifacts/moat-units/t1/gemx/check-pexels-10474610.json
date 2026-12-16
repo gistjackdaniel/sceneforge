@@ -1,0 +1,32 @@
+{
+ "frames": 514,
+ "bones": 63,
+ "pose_degrees": {
+  "median": 0.03002789156968294,
+  "p95": 3.556068424398834,
+  "max": 4.721261584584962
+ },
+ "decided_pose_degrees": {
+  "median": 0.837699646776137,
+  "p95": 4.721243100817013
+ },
+ "rest_degrees": {
+  "median": 0.030017218505463288,
+  "max": 4.721248856742917,
+  "worst": [
+   "LeftFoot",
+   "RightFoot",
+   "RightLeg",
+   "RightHandPinky1",
+   "LeftLeg"
+  ]
+ },
+ "pose_minus_rest_degrees_max": 0.00035206994502567923,
+ "worst_pose_bones": [
+  "LeftFoot",
+  "RightFoot",
+  "RightLeg",
+  "RightHandPinky1",
+  "LeftLeg"
+ ]
+}
