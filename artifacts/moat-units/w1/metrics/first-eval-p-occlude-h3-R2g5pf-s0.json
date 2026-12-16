@@ -1,0 +1,11 @@
+{
+ "label": "R2g5pf",
+ "shot": "eval-p-occlude",
+ "seed": 0,
+ "video": ".local/w1/runs/eval-p-occlude-h3-R2g5pf-s0.mp4",
+ "room": ".local/w1/runs/plates/eval-p-occlude-f0000.png",
+ "cut": 2.810905712056356,
+ "room0": 34.25911331176758,
+ "room1": 36.1328125,
+ "room_copy": false
+}

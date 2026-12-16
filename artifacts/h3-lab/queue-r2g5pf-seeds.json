@@ -1,0 +1,70 @@
+{
+ "note": "Does the facing sentence hold across seeds? On 2026-12-16 one sentence read from the scene state turned both back-facing actors the right way on the 5080 (seed 0 each): facing agreement 0.0 to 1.0, camera and placement no worse. R2g5pf runs at seeds 0-2 on both shots; R2g5p at seed 0 is the control on the same machine, because the lab text encoder is INT8 and its clips do not pair with the 5080's. Gate (proposed): facing agreement 0.9 or more for the back-facing actor in all six clips, no duplicate person on the sheets, cam_trans_m under the floor line. Bundles: artifacts/h3-lab/bundles-w1.sha256.",
+ "recipes": {
+  "R2g5pf": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing"
+   ]
+  },
+  "R2g5p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}
