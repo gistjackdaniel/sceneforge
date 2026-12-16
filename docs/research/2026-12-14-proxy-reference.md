@@ -65,14 +65,36 @@
 
 지금까지의 가장 나은 조합은 R2g5p다. `depth` 1.0, `gray` 0.5, 방의 사진으로 배경 렌더다. 몸짓과 카메라가 프록시에 맞고, 방이 월드뷰와 같고, 첫 프레임이 끊기지 않는다(시드 하나).
 
+## R2g5p 확인 (2026-12-16)
+
+사용자가 R2g5p를 생성 기본값으로 정한 뒤([계획](2026-12-02-h3-adapter-plan.md#r2g5p를-생성-기본값으로-둔다-2026-12-16)) 돌린 확인 큐다. [queue-r2g5p-confirm.json](../../artifacts/h3-lab/queue-r2g5p-confirm.json)의 클립 넷이다. 새 두 샷의 번들은 배경 렌더가 든 판으로 다시 냈다. 클립 하나에 908–1,053초가 걸렸고 최대 VRAM은 15.5 GB였다.
+
+| 샷 | 시드 | `cam_trans_m`(선) | A 따라하기 | B 따라하기 | A 시차, 상관 | B 시차, 상관 | 첫 두 프레임의 차 | 방향 일치 A, B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `eval-k1-high` | 0 | 0.040 (0.059) | 1.00 | 1.00 | 0, 0.75 | 1, 0.91 | 2.0 | 1.00, 1.00 |
+| | 1 | 0.016 | 1.00 | 1.00 | 0, 0.82 | 1, 0.82 | 3.5 | 1.00, 1.00 |
+| | 2 | 0.015 | 1.00 | 1.00 | 0, 0.69 | 0, 0.88 | 5.6 | 1.00, 1.00 |
+| `eval-k1-h-cross-high` | 0 | 0.041 (0.065) | 1.00 | 0.00 (바닥 1.00) | −1, 0.98 | −3, 0.47 | 1.2 | 1.00, **0.00** |
+| `eval-p-occlude` | 0 | 0.030 (0.061) | 0.56 (바닥 1.00) | 0.00 (바닥 0.44) | 1, 0.86 | 1, −0.33 | 2.5 | **0.00**, 1.00 |
+
+선은 그 샷의 바닥(번들의 `rgb`)에 0.05 m를 더한 값이다. 방향 일치는 생성 클립의 어깨와 골반 좌우가 번들의 몸과 같은 쪽인 프레임의 비율이다. 모든 클립에서 첫 프레임이 방의 그림을 옮기지 않았다.
+
+- **정면을 보는 샷에서는 시드 셋 모두 판정을 넘는다(측정).** 카메라 오차가 0.015–0.040 m로 선 안이다. 두 배우의 따라하기가 모두 1.00이고 시차는 0–1프레임이다. 시트([r2g5p-seeds-eval-k1-high.jpg](../../artifacts/moat-units/w1/sheets/r2g5p-seeds-eval-k1-high.jpg))에서 세 시드의 방이 같은 월드뷰의 방이다(관찰).
+- **등을 보여야 하는 배우는 두 샷 모두 정면으로 뒤집힌다(측정, 시트로 확인).** `eval-p-occlude`의 A는 번들에서 샷 내내 등을 보이고 B 쪽으로 절한다. 생성 클립의 A는 카메라를 보고 카메라 쪽으로 절한다([시트](../../artifacts/moat-units/w1/sheets/r2g5p-eval-p-occlude-s0.jpg)). `eval-k1-h-cross-high`의 B는 번들에서 등을 보이며 방 안쪽으로 걷는다. 생성 클립의 B는 카메라를 보고 화면 오른쪽 앞으로 나와 선다. 몸통 중심이 48 px 벗어난다([시트](../../artifacts/moat-units/w1/sheets/r2g5p-eval-k1-h-cross-high-s0.jpg)).
+- 읽기(추론). 회색 프록시 0.5는 뒷머리와 실루엣을 싣지만, 정면 참조 사진과 문장이 가리키는 사람을 이기지 못한다. 앞뒤는 R2g5p가 싣지 못하는 것이다. 12-03(R1)과 12-06(R3s1)에도 같은 뒤집힘이 있었다.
+- 그래서 판정 넷 가운데 "A가 등을 보인다"가 떨어진다. 나머지 셋은 다섯 클립 모두에서 넘는다.
+- 다음 팔. 12-06에 씬 상태에서 읽은 방향 문장(`--facing`)이 두 샷의 방향을 고쳤다. 그때는 B의 복제와 B의 위치가 대신 깨졌다([방향 문장](2026-12-06-realgen-probes.md#방향-문장)). R2g5p에 그 문장을 붙인 R2g5pf를 두 샷에 돌린다. 방향을 아는 것은 씬 상태뿐이다(해자).
+
 ## 다음
 
 결정하지 않은 제안이다.
 
 1. R2g5의 시드 1과 2. 판정 1은 시드 하나다. 같은 시드의 R2가 대조로 필요하다. R2 확인 큐는 사용자 지시로 보류 중이다.
+   - 2026-12-16: 사용자가 R2g5p를 기본값으로 정해 R2 대조는 돌리지 않는다. R2g5p의 시드 1과 2는 돌렸다([R2g5p 확인](#r2g5p-확인-2026-12-16)).
 2. 세기 사다리. `depth` 1.0에 `gray` 0.7과 1.0을 샘플링 내내 건다. 방의 일치와 A의 팔이 어디서 갈리는지 본다.
 3. 사실감. 배경 렌더는 뷰포트 렌더라서 조명이 평평하다. 경로 추적 렌더([코드 렌더 프로브](2026-12-13-code-render.md))에서 배우를 뺀 그림을 방의 사진으로 주면 빛과 재질이 넘어오는지 본다. 그 렌더러는 다른 세션의 것이다.
 4. 앞뒤. `eval-p-occlude`에서 `--facing` 문장 없이 R2와 R2g5를 돌린다. 등을 보이는 A가 등을 보이는지 본다. `depth`가 싣지 못하고 회색 프록시가 싣는 것이다.
+   - 2026-12-16: R2g5p로 돌렸다. 회색 프록시 0.5로는 싣지 못한다. 등을 보여야 할 배우가 두 샷 모두 정면으로 뒤집혔다. 방향 문장을 붙인 R2g5pf를 돌린다.
 5. 뷰포트의 룩이 새는지를 재는 수치와, 생성 클립의 배경이 월드뷰와 같은 방인지를 재는 수치. 둘 다 없다. 지금은 시트로 본다.
 6. R2vm. 16 GB에서 돌지 않는다. 랩 서버에서 돌리거나 버린다.
 
@@ -86,6 +108,9 @@
 PLAYWRIGHT_MODULE="$(pwd)/.local/phase2-tools/package" node apps/editor/scripts/export_conditions.mjs --shots eval-k1-high --specs h3-ref2va --out .local/w1/bundles
 .local/comfyui/venv/Scripts/python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-world-background.json --bundles .local/w1/bundles --runs .local/w1/runs
 ~/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-world-background.json --bundles .local/w1/bundles --runs .local/w1/runs --metrics artifacts/moat-units/w1/metrics   # WSL
+PLAYWRIGHT_MODULE="$(pwd)/.local/phase2-tools/package" node apps/editor/scripts/export_conditions.mjs --shots eval-k1-h-cross-high,eval-p-occlude --specs h3-ref2va --out .local/w1/bundles
+.local/comfyui/venv/Scripts/python apps/editor/scripts/h3_queue.py generate artifacts/h3-lab/queue-r2g5p-confirm.json --bundles .local/w1/bundles --runs .local/w1/runs
+~/sf-cam/env/bin/python apps/editor/scripts/h3_queue.py measure artifacts/h3-lab/queue-r2g5p-confirm.json --bundles .local/w1/bundles --runs .local/w1/runs --metrics artifacts/moat-units/w1/metrics   # WSL
 ```
 
 - 클립은 이 PC의 `.local/k1/runs`와 `.local/w1/runs`에만 있다.
@@ -93,8 +118,8 @@ PLAYWRIGHT_MODULE="$(pwd)/.local/phase2-tools/package" node apps/editor/scripts/
 
 ## 아직 증명되지 않은 것
 
-- 시드 폭. 모든 팔이 시드 하나다.
+- 시드 폭. R2g5p만 `eval-k1-high`에서 시드 셋이다. 나머지 팔과 다른 샷은 시드 하나다.
 - 자연스러움과 실사감의 루브릭. 관찰은 조건을 아는 한 사람이 네 프레임을 본 것이다.
-- 다른 샷. 걷는 샷, 등을 보이는 샷, 가까운 샷에서 돌리지 않았다.
+- 다른 샷. 가까운 샷에서 돌리지 않았다. 걷는 샷과 등을 보이는 샷은 R2g5p로 한 번씩 돌았고 방향이 뒤집혔다.
 - 참조 영상 경로(`--video-role motion`). 돌지 못했다.
 - 랩 서버(INT8 텍스트 인코더)에서도 같은지.

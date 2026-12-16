@@ -1,0 +1,74 @@
+{
+ "note": "Does R2g5p hold beyond one seed and one shot? R2g5p is depth 1.0 + gray proxy 0.5 + the world view plate at frame 0 as the room picture; the user chose it as the generation default on 2026-12-16, on the premise that the proxy itself is natural. eval-k1-high seeds 1-2 test the seed spread (seed 0 is in .local/w1/runs). eval-k1-h-cross-high is the walking shot: does the gray proxy keep the walking path and the feet. eval-p-occlude has A bowing with the back to the camera, which depth alone cannot show (12-03: A faced the camera); it runs without --facing. Bundles must carry rgb_background (exported 2026-12-14 or later). Gates (proposed): cam_trans_m under the floor line, action followed 0.9 or more for every actor in frame, no first-frame cut, A shows the back on eval-p-occlude. H3 adapter plan, the 2026-12-16 section on R2g5p as the generation default. 2026-12-16 result: both back-facing actors turned to face the camera (facing agreement 0.0). R2g5pf adds the facing sentence that run_h3_ref2va.py --facing reads from the manifest (12-06: it turned A's and B's backs on R3s1 and broke placement); it runs on the two back-facing shots.",
+ "recipes": {
+  "R2g5p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  },
+  "R2g5pf": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-k1-high",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

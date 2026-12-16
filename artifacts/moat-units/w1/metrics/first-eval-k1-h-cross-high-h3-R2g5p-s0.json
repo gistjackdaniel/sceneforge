@@ -1,0 +1,11 @@
+{
+ "label": "R2g5p",
+ "shot": "eval-k1-h-cross-high",
+ "seed": 0,
+ "video": ".local/w1/runs/eval-k1-h-cross-high-h3-R2g5p-s0.mp4",
+ "room": ".local/w1/runs/plates/eval-k1-h-cross-high-f0000.png",
+ "cut": 1.2323292608749554,
+ "room0": 33.81163024902344,
+ "room1": 33.68836975097656,
+ "room_copy": false
+}
