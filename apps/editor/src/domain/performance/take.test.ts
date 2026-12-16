@@ -12,6 +12,7 @@ import {
   performanceTakesSchema,
   rotationsFromAims,
   setTakeApplied,
+  takeFromBodyTrack,
   takeFromRecording,
   type BodyTrack,
   type BoneAims,
@@ -160,6 +161,23 @@ describe("performance take body", () => {
     expect(shaking?.checks.frozen).toBe(0);
     // Each inner sample sits 0.2 rad from the midpoint of its neighbours.
     expect(shaking?.checks.jitterDegrees).toBeCloseTo(0.2 * 180 / Math.PI, 1);
+  });
+
+  it("starts a file take's body at the span's first frame and counts frames the reader filled in as lost", () => {
+    const read = trackOf(0, [{ Hips: [0, 0, 0, 1] }, { Hips: [0, 0, 0, 1] }, { Hips: [0, 0, 0, 1] }, { Hips: [0, 0, 0, 1] }]);
+    read.frames[1].observed.body = false;
+    const recorded = takeFromBodyTrack({ span: { startFrame: 24, endFrame: 28 }, body: { ...read, covers: "full" }, createdAt: "now" });
+    expect([recorded.source, recorded.body?.startFrame, recorded.checks.lostBody]).toEqual(["file", 24, 0.25]);
+    expect(performanceTakeSchema.safeParse({ ...recorded, id: "take-1", name: "Take 1", applied: true }).success).toBe(true);
+  });
+
+  it("lays a full-body take over the shot's clip: the take turns the hips and legs, the shot keeps the root where it stands", () => {
+    const below = { motion: wave, sample: sampleSomaMotion(wave, 1.2) };
+    const bent: Quat = [Math.sin(0.4), 0, 0, Math.cos(0.4)];
+    const laid = layBodyTrack(below, trackOf(0, [{ Hips: bent, LeftLeg: bent, RightShin: bent }]), 10, 24);
+    expect(["Hips", "LeftLeg", "RightShin"].map((joint) => laid.sample.localRotations[index(joint)])).toEqual([bent, bent, bent]);
+    expect(laid.sample.rootRotation).toEqual(bent);
+    expect([laid.sample.rootPosition, laid.sample.rootHeading]).toEqual([below.sample.rootPosition, below.sample.rootHeading]);
   });
 
   it("starts the track at the first frame that saw the body and keeps unseen frames after it", () => {

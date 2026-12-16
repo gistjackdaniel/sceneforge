@@ -6,6 +6,7 @@ import { somaMotionSchema } from "../../domain/sceneAuthoring/somaMotion";
 import type { PosedSubject, Shot, ShotCommand } from "../../domain/shot/types";
 import { readTakeVideo, takeVideoSha256, writeTakeVideo } from "../../infrastructure/persistence/takeVideoStore";
 import type { LiveFaceFrame } from "./faceRig";
+import { VideoFileTake } from "./videoFileTake";
 
 const COUNTDOWN_SECONDS = 3;
 /** Every Kimodo clip carries the same SOMA-77 skeleton; this bundled one gives it to takes recorded without a clip. */
@@ -72,9 +73,10 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
   const [span, setSpan] = useState<TakeSpan>({ startFrame: 0, endFrame: duration });
   const [session, setSession] = useState<Session>({ phase: "idle" });
   const [notice, setNotice] = useState("");
+  const [reading, setReading] = useState(false);
   const capture = useRef<Capture | null>(null);
   const takes = actor.performanceTakes ?? [];
-  const busy = session.phase !== "idle";
+  const busy = session.phase !== "idle" || reading;
 
   const release = (run: Capture) => {
     run.microphone?.getTracks().forEach((track) => track.stop());
@@ -228,10 +230,12 @@ export const PerformanceTakeRecorder = ({ shot, actor, frame, playing, webcam, l
         <label>연기 끝 프레임 미포함<input type="number" min={1} max={duration} value={span.endFrame} disabled={busy}
           onChange={(event) => setSpan({ ...span, endFrame: Number(event.target.value) })} /></label>
       </div>
-      <button type="button" aria-pressed={busy} disabled={actor.locked || session.phase === "saving"}
+      <button type="button" aria-pressed={session.phase !== "idle"} disabled={actor.locked || session.phase === "saving" || reading}
         onClick={() => (session.phase === "countdown" ? cancel() : session.phase === "recording" ? void finish(false) : void start())}>
         {session.phase === "countdown" ? "녹화 취소" : session.phase === "recording" ? "녹화 멈추기" : "연기 녹화"}
       </button>
+      <VideoFileTake shot={shot} actor={actor} span={span} disabled={actor.locked || session.phase !== "idle"}
+        onCommand={onCommand} onSeek={onSeek} onNotice={setNotice} onBusy={setReading} />
       {session.phase === "countdown" && <output className="performance-countdown" aria-label="녹화 카운트다운">{session.left}</output>}
       <span role="status">{notice}</span>
       {takes.length > 0 && <ul className="performance-takes" aria-label="연기 take 목록">

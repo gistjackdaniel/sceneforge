@@ -324,6 +324,23 @@ export const bodyTrackFromFrames = (skeleton: SomaSkeleton, recorded: ReadonlyMa
   };
 };
 
+/**
+ * A take from a video file whose body a reader after recording (GEM-X) wrote: the track starts at the span's first frame.
+ * A frame the reader filled in, not saw, counts as a lost one.
+ */
+export const takeFromBodyTrack = (input: { span: TakeSpan; body: BodyTrack; video?: TakeVideo; createdAt: string }): RecordedTake => {
+  const body = { ...input.body, startFrame: input.span.startFrame };
+  const lost = body.frames.filter((frame) => !frame.observed.body).length / body.frames.length;
+  return {
+    span: input.span,
+    source: "file",
+    createdAt: input.createdAt,
+    ...(input.video ? { video: input.video } : {}),
+    body,
+    checks: { lostBody: round(lost, 4), ...bodyChecks(body) },
+  };
+};
+
 /** A take from webcam samples at shot frames inside the span. Undefined when it saw neither the body nor the face. */
 export const takeFromRecording = (input: {
   span: TakeSpan;

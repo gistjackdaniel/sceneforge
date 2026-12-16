@@ -7,6 +7,7 @@ import { kimodoMotionPlugin } from "./server/kimodo";
 import { photoAvatarPlugin } from "./server/photoAvatar";
 import { mobileCameraPlugin } from "./server/mobileCamera";
 import { arucoModule } from "./server/arucoModule";
+import { takeBodyPlugin } from "./server/takeBody";
 import { PHOTO_ACTOR_ENDPOINT } from "./src/domain/worlds/photoActor";
 
 const editorRoot = fileURLToPath(new URL(".", import.meta.url));
@@ -44,7 +45,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(), arucoModule(), kimodoMotionPlugin(editorRoot, mode, modelServer), ardyPlugin(editorRoot, mode),
-      ...(modelServer ? [] : [photoAvatarPlugin(editorRoot, mode)]), mobileCameraPlugin(editorRoot),
+      ...(modelServer ? [] : [photoAvatarPlugin(editorRoot, mode)]), mobileCameraPlugin(editorRoot), takeBodyPlugin(editorRoot, mode),
     ],
     optimizeDeps: { exclude: ["js-aruco2"] },
     build: {
