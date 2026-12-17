@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SCENE_COORDINATE_CONTRACT, mat4Schema, quatSchema, sceneCoordinateContractSchema } from "../worlds/coordinates";
 import { faceTrackSchema } from "../performance/faceTrack";
+import { breathSchema } from "../performance/breath";
 import { performanceTakesSchema } from "../performance/take";
 import { legacyRefSchema } from "../worlds/sceneState";
 import { identityCalibration, identityMapping, samplesFromKeyframes } from "./cameraTrack";
@@ -112,6 +113,7 @@ const subjectSchema = z.discriminatedUnion("kind", [
     motion: motionSchema,
     face: faceTrackSchema.optional(),
     performanceTakes: performanceTakesSchema.optional(),
+    breath: breathSchema.optional(),
     proxyDetail: z.enum(PROXY_DETAILS).optional(),
     instanceId: z.string().min(1).optional(),
     assetRef: assetPinSchema.optional(),

@@ -2,6 +2,7 @@ import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
 import type { FaceTrack } from "../performance/faceTrack";
 import type { PerformanceTake, RecordedTake } from "../performance/take";
+import type { Breath } from "../performance/breath";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
@@ -125,6 +126,8 @@ export type PosedSubject = SubjectBase & {
    * in its span on top of the shot's motion; the root stays the scene's. Humans only.
    */
   performanceTakes?: readonly PerformanceTake[];
+  /** Breathing laid on the body over everything else that moves it. Humans only. */
+  breath?: Breath;
   /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
   proxyDetail?: ProxyDetail;
   /**

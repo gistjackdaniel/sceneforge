@@ -266,3 +266,20 @@ describe("the close X2 shot", () => {
     expect(travel(x1, smile).rightHand).toBeGreaterThan(0.5);
   });
 });
+
+describe("the I2 breath variants", () => {
+  it("differ from their pair only by A's breath, and the breath changes what the bundle renders", () => {
+    for (const [breathing, still] of [["eval-i2-breath", "eval-k1-high"], ["eval-i2-breath-medium", "eval-i2-medium"]] as const) {
+      const [a, b] = [createEvalShot(breathing), createEvalShot(still)];
+      // Ids and legacy refs carry the shot's own id.
+      const bare = (shot: Shot) => shot.subjects.map((subject) => {
+        const { breath: _breath, instanceId: _id, legacyRefs: _refs, ...rest } = subject as typeof subject & { breath?: unknown; instanceId?: unknown; legacyRefs?: unknown };
+        return rest;
+      });
+      expect(bare(a)).toEqual(bare(b));
+      expect(a.subjects.filter((subject) => "breath" in subject && subject.breath).map((subject) => subject.name)).toEqual([b.subjects[0].name]);
+      expect(parseShot(a).subjects.find((subject) => "breath" in subject && subject.breath)).toBeDefined();
+      expect(generateHash(a)).not.toBe(generateHash({ ...b, id: a.id, name: a.name }));
+    }
+  });
+});

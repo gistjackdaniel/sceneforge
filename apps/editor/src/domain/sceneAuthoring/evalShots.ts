@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Breath } from "../performance/breath";
 import type { FaceTrack } from "../performance/faceTrack";
 import { applyShotCommand } from "../shot/evolve";
 import type { MotionSource } from "../shot/motionConditions";
@@ -149,6 +150,21 @@ const keyedFace = (events: ReadonlyArray<{ from: number; to: number; weights: Re
 
 const BOX: Transform = { position: [1.0, 0.25, 0.6], rotationEuler: [0, 0.4, 0], scale: [0.5, 0.5, 0.5] };
 
+/**
+ * I2 of the actor identity plan: does breathing reach the clip, and from what shot size? One breath every 4 s, so A's
+ * idle after the wave (4-8 s) holds one whole breath, deepest at 6 s. The chest leans 3 degrees and each shoulder rises
+ * 5 degrees, about 1.5 cm at the shoulder: a full breath at rest, not a gasp.
+ */
+const BREATH: Breath = { perMinute: 15, chestDegrees: 3, shoulderDegrees: 5, startFrame: 0 };
+/** A from the waist up, 1.5 m away, closing in 10 cm. */
+const WAIST_UP = {
+  name: "A from the waist up, slow push in, 1.5 m to 1.4 m.",
+  keys: [
+    { frame: 0, eye: [0.75, 1.38, 0.85] as Vec3, target: [0.6, 1.3, -0.6] as Vec3 },
+    { frame: 127, eye: [0.73, 1.37, 0.75] as Vec3, target: [0.6, 1.3, -0.6] as Vec3 },
+  ],
+};
+
 type EvalVariantSpec = {
   base: EvalShotId;
   name: string;
@@ -156,6 +172,8 @@ type EvalVariantSpec = {
   box?: Transform;
   face?: FaceTrack;
   detail?: ProxyDetail;
+  /** Breathing laid on actor A. */
+  breath?: Breath;
   /** A camera of its own in place of the base's. */
   camera?: { name: string; keys: EvalShotSpec["keys"] };
 };
@@ -201,6 +219,9 @@ export const EVAL_VARIANTS = {
   "eval-k1-h-cross-low": { base: "eval-h-cross", name: "Eval · K1 · H cross · low condition bodies", detail: "low" },
   "eval-k1-h-cross-mid": { base: "eval-h-cross", name: "Eval · K1 · H cross · mid condition bodies", detail: "mid" },
   "eval-k1-h-cross-high": { base: "eval-h-cross", name: "Eval · K1 · H cross · high condition bodies", detail: "high" },
+  "eval-i2-breath": { base: "eval-e-move", name: "Eval · I2 · A breathes, wide", detail: "high", breath: BREATH },
+  "eval-i2-medium": { base: "eval-e-move", name: "Eval · I2 · A from the waist up, no breath", detail: "high", camera: WAIST_UP },
+  "eval-i2-breath-medium": { base: "eval-e-move", name: "Eval · I2 · A breathes, from the waist up", detail: "high", camera: WAIST_UP, breath: BREATH },
 } as const satisfies Record<string, EvalVariantSpec>;
 
 export type EvalVariantId = keyof typeof EVAL_VARIANTS;
@@ -227,12 +248,14 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
     motions: motions.map((motion) => ({ actor: motion.actor, source: EVAL_MOTIONS[motion.clip], startFrame: 0, endFrame: EVAL_DURATION_FRAMES })),
     timestamp,
   });
-  const { face, detail, box } = variant ?? {};
-  if (face) {
-    return { ...shot, subjects: shot.subjects.map((subject) => subject.id === PHASE1_ACTORS.a && subject.kind === "human" ? { ...subject, face } : subject) };
-  }
-  if (detail) {
-    return { ...shot, subjects: shot.subjects.map((subject) => subject.kind === "human" ? { ...subject, proxyDetail: detail } : subject) };
+  const { face, detail, box, breath } = variant ?? {};
+  if (face || detail || breath) {
+    return { ...shot, subjects: shot.subjects.map((subject) => subject.kind !== "human" ? subject : {
+      ...subject,
+      ...(detail ? { proxyDetail: detail } : {}),
+      ...(subject.id === PHASE1_ACTORS.a && face ? { face } : {}),
+      ...(subject.id === PHASE1_ACTORS.a && breath ? { breath } : {}),
+    }) };
   }
   if (box) {
     // Fixed id clock and bytes, so the box has the same instance id in every export.

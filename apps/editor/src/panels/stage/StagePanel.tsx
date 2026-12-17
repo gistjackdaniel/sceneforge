@@ -52,6 +52,7 @@ import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
+import { layBreath } from "../../domain/performance/breath";
 import { actorPerformanceAt, layBodyTrack } from "../../domain/performance/take";
 import type { ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
@@ -152,7 +153,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   const motion = useShotMotion(shot);
-  // The shot's motion with an applied performance take laid over it inside the take's span. The condition capture reads the same poses.
+  // The shot's motion with an applied performance take laid over it inside the take's span, then the actor's breathing.
+  // The condition capture reads the same poses.
   const actorMotion = useMemo(() => {
     const poses = new Map<string, ViewportActorMotion>();
     if (!shot || previewOnly) return poses;
@@ -160,7 +162,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       if (subject.kind !== "human" || draft?.id === subject.id) continue;
       const pose = sampleTimelineMotion(shot, subject, frame, motion.graph, motion.clips);
       const body = actorPerformanceAt(subject, frame, shot.time.fps).take?.body;
-      const source = body ? layBodyTrack(pose.source, body, frame, shot.time.fps) : pose.source;
+      const taken = body ? layBodyTrack(pose.source, body, frame, shot.time.fps) : pose.source;
+      const source = taken && subject.breath ? layBreath(taken, subject.breath, frame, shot.time.fps) : taken;
       if (source) poses.set(subject.id, { ...pose, source });
     }
     return poses;
