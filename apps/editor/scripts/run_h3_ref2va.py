@@ -361,7 +361,7 @@ def main() -> None:
     if not cast and (args.lines or args.performance or args.expression != "named"):
         raise SystemExit("--expression, --lines and --performance write into the reference-format prompt: give --cast.")
     actors = {picture.subject for picture in cast} - {"room"}
-    if args.room_plate is not None and len(actors) == len(cast):
+    if args.room_plate is not None and all(picture.subject != "room" for picture in cast):
         raise SystemExit("--room-plate replaces the room's picture: give a --cast with a room.")
     for subject, source in args.performance:
         if subject not in actors:
@@ -431,7 +431,8 @@ def main() -> None:
                 file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{suffix}"
                 put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(data))
                 pictures.append(file)
-                picture_records.append({"subject": picture.subject, "file": source, "sha256": hashlib.sha256(data).hexdigest()})
+                picture_records.append({"subject": picture.subject, **({"view": picture.view} if picture.view else {}), "file": source,
+                                        "sha256": hashlib.sha256(data).hexdigest()})
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
             performances, soundtracks = [], []
             for _, source in args.performance:

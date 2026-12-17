@@ -89,13 +89,21 @@ WRAPPING_TAGS = frozenset({"i", "whisper", "humming", "smacks lips"})
 TAG = re.compile(r"<(/?)([^<>]*)>")
 
 
+# The side of an actor a picture shows. An actor may have one picture per view; the room has one picture.
+VIEWS = {"front": "front view", "left": "left side view", "back": "back view", "right": "right side view"}
+
+
 @dataclass(frozen=True)
 class CastPicture:
-    """One `<Picture N>`: an actor of the shot (its `subjects[].name`) or the room."""
+    """One `<Picture N>`: an actor of the shot (its `subjects[].name`) or the room.
+
+    Pictures of one actor share its `subject` and `description` and differ in `view`, a key of `VIEWS`.
+    """
 
     subject: str
     file: str
     description: str  # "the woman in the teal t-shirt and dark jeans"
+    view: str = ""
 
 
 @dataclass(frozen=True)
@@ -284,9 +292,14 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
         raise ValueError(f"The previz role {previz!r} is not one of {', '.join(PREVIZ_ROLES)}.")
     if room_picture not in ROOM_PICTURES:
         raise ValueError(f"The room picture {room_picture!r} is not one of {', '.join(ROOM_PICTURES)}.")
-    labels = {picture.subject: f"<Subject {index}>" for index, picture in enumerate(cast, 1)}
+    for picture in cast:
+        if picture.view and (picture.view not in VIEWS or picture.subject == "room"):
+            raise ValueError(f"The picture {picture.file} has view {picture.view!r}: an actor's view is one of {', '.join(VIEWS)}.")
+    subjects = list(dict.fromkeys(picture.subject for picture in cast))
+    labels = {subject: f"<Subject {index}>" for index, subject in enumerate(subjects, 1)}
     room = next((picture for picture in cast if picture.subject == "room"), None)
-    actors = [picture for picture in cast if picture.subject != "room"]
+    # One entry per actor, its first picture: the description and the order of subjects come from it.
+    actors = [next(picture for picture in cast if picture.subject == subject) for subject in subjects if subject != "room"]
     for subject in performances:
         if subject not in labels or subject == "room":
             raise ValueError(f"A performance names {subject!r}, who is not an actor of the cast.")
@@ -300,10 +313,10 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     sources = scene.get("motionSources", {})
 
     definitions = []
-    for index, picture in enumerate(cast, 1):
-        if picture.subject == "room":
-            continue
-        origins = [f"whose appearance comes from <Picture {index}>"]
+    for picture in actors:
+        shown = [(index, seen.view) for index, seen in enumerate(cast, 1) if seen.subject == picture.subject]
+        named = [f"<Picture {index}>" + (f" ({VIEWS[view]})" if view else "") for index, view in shown]
+        origins = ["whose appearance comes from " + (named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1])]
         if previz == "motion":
             origins.append("whose body movement comes from their gray figure in <Video 1>")
         if picture.subject in performed:

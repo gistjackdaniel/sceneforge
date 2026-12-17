@@ -49,6 +49,22 @@ class ReferencePromptTest(unittest.TestCase):
         self.assertIn("<Subject 1> is the woman in the teal t-shirt, whose appearance comes from <Picture 1>.", prompt)
         self.assertIn("<Subject 3> is an old wooden classroom, whose look comes from <Picture 3>.", prompt)
 
+    def test_binds_every_view_of_an_actor_to_one_subject(self):
+        cast = [CastPicture("A", "a.png", "the woman in the teal t-shirt", "front"), CastPicture("A", "a-back.png", "the woman in the teal t-shirt", "back"),
+                CastPicture("B", "b.png", "the man in the orange t-shirt"), CastPicture("room", "room.png", "an old wooden classroom")]
+        prompt = reference_prompt(SCENE, cast, previz=None)
+        self.assertIn("<Subject 1> is the woman in the teal t-shirt, whose appearance comes from <Picture 1> (front view) and "
+                      "<Picture 2> (back view).", prompt)
+        self.assertIn("<Subject 2> is the man in the orange t-shirt, whose appearance comes from <Picture 3>.", prompt)
+        self.assertIn("<Subject 3> is an old wooden classroom, whose look comes from <Picture 4>.", prompt)
+        self.assertEqual(prompt.count("<Subject 1> (appears in [Shot 1])"), 1)
+        self.assertEqual(prompt.count("<Subject 1> is the woman"), 2)  # its definition and its first sighting in the shot
+
+    def test_refuses_a_view_the_prompt_cannot_name(self):
+        for picture in (CastPicture("A", "a.png", "the woman", "top"), CastPicture("room", "room.png", "a classroom", "back")):
+            with self.assertRaises(ValueError):
+                reference_prompt(SCENE, [picture, CastPicture("B", "b.png", "the man")], previz=None)
+
     def test_times_each_clip_by_its_length_and_clamps_to_the_shot(self):
         prompt = reference_prompt(SCENE, CAST, previz=None)
         self.assertIn("From 0.0 s to 4.0 s, <Subject 1> stands in place and warmly waves their right hand, then holds still.", prompt)

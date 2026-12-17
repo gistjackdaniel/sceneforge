@@ -1,0 +1,43 @@
+{
+ "note": "Four-view reference pictures (user hypothesis 2026-12-18): actors that should show their back turned to the front because each actor had only a front picture. R2g5p4v is R2g5p with four pictures per actor (front photo; left, back and right views rendered from the actor's own mesh and repainted as photographs with Z-Image-Turbo img2img, denoise 0.65) and no facing sentence. Compare with R2g5p seed 0 (facing agreement 0.00 on both back shots) and R2g5pf seed 0 (1.00). eval-k1-high checks that the front-facing shot stays as it was. Picture sources: .local/fourview/photo_pass.py.",
+ "recipes": {
+  "R2g5p4v": {
+   "cast": "artifacts/h3-a5/cast-4view.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5p4v",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p4v",
+   "shot": "eval-k1-h-cross-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p4v",
+   "shot": "eval-k1-high",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

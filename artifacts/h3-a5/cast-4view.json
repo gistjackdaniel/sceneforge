@@ -1,0 +1,55 @@
+[
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-s2.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "view": "front"
+ },
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-left.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "view": "left"
+ },
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-back.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "view": "back"
+ },
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-right.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "view": "right"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/h3-a5/references/actor-b-s2.png",
+  "description": "the man in the orange t-shirt, khaki trousers and brown shoes",
+  "view": "front"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/h3-a5/references/actor-b-left.png",
+  "description": "the man in the orange t-shirt, khaki trousers and brown shoes",
+  "view": "left"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/h3-a5/references/actor-b-back.png",
+  "description": "the man in the orange t-shirt, khaki trousers and brown shoes",
+  "view": "back"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/h3-a5/references/actor-b-right.png",
+  "description": "the man in the orange t-shirt, khaki trousers and brown shoes",
+  "view": "right"
+ },
+ {
+  "subject": "room",
+  "file": "artifacts/h3-a5/references/room-s1.png",
+  "description": "an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks"
+ }
+]
