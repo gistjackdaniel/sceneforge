@@ -95,6 +95,12 @@ class GraphTest(unittest.TestCase):
         without_previz = build(reference=None, performances=("mask.mp4",), soundtracks=("take.mp4",))
         self.assertEqual(without_previz["r2v"]["inputs"]["ref_video_audios.ref_video_audio_0"], ["soundtrack0", 0])
 
+    def test_a_voice_is_a_reference_audio_of_its_own_cut_to_fifteen_seconds(self):
+        nodes = build(voices=("voice.wav",))
+        self.assertEqual(nodes["r2v"]["inputs"]["ref_audios.ref_audio_0"], ["voice0", 0])
+        self.assertEqual(nodes["voice0"]["inputs"], {"audio": ["voice_load0", 0], "start_index": 0.0, "duration": 15.0})
+        self.assertFalse([name for name in nodes["r2v"]["inputs"] if name.startswith("ref_video_audios.")])
+
     def test_a_performance_without_a_soundtrack_gives_no_sound(self):
         inputs = build(performances=("mask.mp4",))["r2v"]["inputs"]
         self.assertFalse([name for name in inputs if name.startswith("ref_video_audios.")])

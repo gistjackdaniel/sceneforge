@@ -182,7 +182,8 @@ def put(path: Path, write) -> None:
 
 def graph(models: dict, reference: str | None, prompt: str, width: int, height: int, length: int, seed: int, steps: int, prefix: str,
           pdd: str | None = None, pictures: tuple[str, ...] = (), controls: tuple[tuple[str, float, float], ...] = (),
-          edit: tuple[str, str] | None = None, performances: tuple[str, ...] = (), soundtracks: tuple[str, ...] = ()) -> dict:
+          edit: tuple[str, str] | None = None, performances: tuple[str, ...] = (), soundtracks: tuple[str, ...] = (),
+          voices: tuple[str, ...] = ()) -> dict:
     """API-format prompt of the official R2V template with its turbo LoRA off. `pdd` names a PDD file and swaps in the PDD sampling recipe.
 
     `reference`, `pictures` and `performances` are files in ComfyUI's input folder. The performance videos are the
@@ -191,7 +192,8 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
     `edit` is (anchor clip, mask video). The first control then also gets the mask, white for the region to regenerate,
     and the anchor as the video behind it.
     `soundtracks` are files in the input folder too, one per performance video in order. Each one's sound becomes the
-    soundtrack of its performance video, cut to the clip's length.
+    soundtrack of its performance video, cut to the clip's length. `voices` are sound files given on their own, each a
+    standalone reference audio after the soundtracks, cut to 15 s.
     """
     if edit and not controls:
         raise ValueError("An edit rides on the control branch, so it needs a control.")
@@ -226,6 +228,10 @@ def graph(models: dict, reference: str | None, prompt: str, width: int, height: 
         nodes[f"soundtrack{index}"] = {"class_type": "TrimAudioDuration", "inputs": {
             "audio": [f"soundtrack_load{index}", 0], "start_index": 0.0, "duration": length / 24}}
         nodes["r2v"]["inputs"][f"ref_video_audios.ref_video_audio_{index + bool(reference)}"] = [f"soundtrack{index}", 0]
+    for index, voice in enumerate(voices):
+        nodes[f"voice_load{index}"] = {"class_type": "LoadAudio", "inputs": {"audio": voice}}
+        nodes[f"voice{index}"] = {"class_type": "TrimAudioDuration", "inputs": {"audio": [f"voice_load{index}", 0], "start_index": 0.0, "duration": 15.0}}
+        nodes["r2v"]["inputs"][f"ref_audios.ref_audio_{index}"] = [f"voice{index}", 0]
     for index, picture in enumerate(pictures):
         nodes[f"picture{index}"] = {"class_type": "LoadImage", "inputs": {"image": picture}}
         nodes["r2v"]["inputs"][f"ref_images.ref_image_{index}"] = [f"picture{index}", 0]
@@ -341,6 +347,9 @@ def main() -> None:
     parser.add_argument("--performance", action="append", default=[], type=performance_spec, metavar="SUBJECT=FILE",
                         help="With --cast, the actor's face follows FILE, a clay face video from performance_mask.py that starts "
                              "when the shot starts.")
+    parser.add_argument("--voice", action="append", default=[], type=performance_spec, metavar="SUBJECT=FILE",
+                        help="With --cast and --lines, the actor speaks in the voice of FILE, a recording given as a voice-timbre "
+                             "reference; its words are not kept. The first 15 s are used.")
     parser.add_argument("--performance-audio", action="store_true",
                         help="Each --performance FILE also gives its sound, the take's, as the soundtrack of its reference video.")
     parser.add_argument("--edit", nargs=2, type=Path, metavar=("ANCHOR", "MASK"),
@@ -368,6 +377,11 @@ def main() -> None:
             raise SystemExit(f"--performance names {subject!r}, who is not an actor of {args.cast}.")
         if args.performance_audio and not has_sound(source):
             raise SystemExit(f"--performance-audio gives the sound of {source}, which has none.")
+    for subject, source in args.voice:
+        if subject not in actors:
+            raise SystemExit(f"--voice names {subject!r}, who is not an actor of {args.cast}.")
+        if not has_sound(source):
+            raise SystemExit(f"--voice gives the sound of {source}, which has none.")
     if args.performance_audio and not args.performance:
         raise SystemExit("--performance-audio gives the sound of the --performance files: give --performance.")
     if len(args.performance) + (args.video != "none") > REFERENCE_VIDEOS:
@@ -431,7 +445,8 @@ def main() -> None:
                 file = f"cb-picture-{hashlib.sha1(data).hexdigest()[:12]}{suffix}"
                 put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(data))
                 pictures.append(file)
-                picture_records.append({"subject": picture.subject, **({"view": picture.view} if picture.view else {}), "file": source,
+                picture_records.append({"subject": picture.subject, **({"view": picture.view} if picture.view else {}),
+                                        **({"expression": picture.expression} if picture.expression else {}), "file": source,
                                         "sha256": hashlib.sha256(data).hexdigest()})
             controls = [(staged(channel), strength, end) for channel, strength, end in args.control]
             performances, soundtracks = [], []
@@ -445,6 +460,11 @@ def main() -> None:
                     sound = f"cb-sound-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}{source.suffix}"
                     put(args.comfy_dir / "input" / sound, lambda part: part.write_bytes(source.read_bytes()))
                     soundtracks.append(sound)
+            voices = []
+            for _, source in args.voice:
+                file = f"cb-voice-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}{source.suffix}"
+                put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(source.read_bytes()))
+                voices.append(file)
             edit = None
             if args.edit:
                 files = {source: f"cb-edit-{hashlib.sha1(source.read_bytes()).hexdigest()[:12]}.mp4" for source in args.edit}
@@ -461,11 +481,11 @@ def main() -> None:
             prompt = (reference_prompt(scene, cast, previz=previz, back=back, delegated=delegated,
                                        expression=args.expression, lines=lines,
                                        performances=tuple(subject for subject, _ in args.performance),
-                                       performance_sound=args.performance_audio,
+                                       performance_sound=args.performance_audio, voices=tuple(subject for subject, _ in args.voice),
                                        room_picture="plate" if args.room_plate is not None else "photo") if cast else args.prompt)
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
-                          tuple(performances), tuple(soundtracks))
+                          tuple(performances), tuple(soundtracks), tuple(voices))
             started = time.perf_counter()
             with GpuPeak() as gpu:
                 prompt_id = call(args.server, "/prompt", {"prompt": nodes})["prompt_id"]
@@ -497,6 +517,8 @@ def main() -> None:
                 "performances": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "video": video,
                                   "sound": args.performance_audio}
                                  for (subject, source), video in zip(args.performance, performances)],
+                "voices": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+                           for subject, source in args.voice],
                 "edit": {role: {"file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
                          for role, source in zip(("anchor", "mask"), args.edit)} if args.edit else None,
                 "bundle": str(path), "spec": manifest["spec"], "shot": shot,

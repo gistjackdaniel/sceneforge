@@ -60,6 +60,27 @@ class ReferencePromptTest(unittest.TestCase):
         self.assertEqual(prompt.count("<Subject 1> (appears in [Shot 1])"), 1)
         self.assertEqual(prompt.count("<Subject 1> is the woman"), 2)  # its definition and its first sighting in the shot
 
+    def test_an_expression_picture_shows_the_face_while_making_it_and_nothing_else(self):
+        cast = [CastPicture("A", "a.png", "the woman"), CastPicture("A", "a-smile.png", "the woman", expression="smiling"),
+                CastPicture("B", "b.png", "the man")]
+        prompt = reference_prompt(SCENE, cast, previz=None)
+        self.assertIn("<Subject 1> is the woman, whose appearance comes from <Picture 1> and whose face when smiling looks as in "
+                      "<Picture 2>.", prompt)
+        self.assertIn("<Subject 2> is the man, whose appearance comes from <Picture 3>.", prompt)
+        self.assertIn("<Picture 2> (<Subject 1> smiling): attribute_transfer", prompt)
+        with self.assertRaises(ValueError):
+            reference_prompt(SCENE, [CastPicture("A", "a.png", "the woman", "front", "smiling")], previz=None)
+
+    def test_a_voice_recording_gives_its_timbre_to_the_actor_who_speaks(self):
+        lines = (Line("B", 2.0, "Hello there."),)
+        prompt = reference_prompt(SCENE, CAST, previz=None, lines=lines, voices=("B",))
+        self.assertIn("<Audio 1> is the voice-timbre reference for <Subject 2> (S1).", prompt)
+        self.assertIn("summary: [reference generation + audio reference]", prompt)
+        self.assertIn("<Audio 1>: reference - <Subject 2> (S1) speaks with the voice timbre and delivery of <Audio 1>", prompt)
+        self.assertIn("<Subject 2> (S1) says: <d>[English] Hello there.</d>", prompt)
+        with self.assertRaises(ValueError):
+            reference_prompt(SCENE, CAST, previz=None, lines=lines, voices=("A",))
+
     def test_refuses_a_view_the_prompt_cannot_name(self):
         for picture in (CastPicture("A", "a.png", "the woman", "top"), CastPicture("room", "room.png", "a classroom", "back")):
             with self.assertRaises(ValueError):

@@ -97,13 +97,15 @@ VIEWS = {"front": "front view", "left": "left side view", "back": "back view", "
 class CastPicture:
     """One `<Picture N>`: an actor of the shot (its `subjects[].name`) or the room.
 
-    Pictures of one actor share its `subject` and `description` and differ in `view`, a key of `VIEWS`.
+    Pictures of one actor share its `subject` and `description` and differ in `view`, a key of `VIEWS`. A picture with an
+    `expression` ("smiling") shows how the actor's face looks while making it; it does not set the actor's look.
     """
 
     subject: str
     file: str
     description: str  # "the woman in the teal t-shirt and dark jeans"
     view: str = ""
+    expression: str = ""
 
 
 @dataclass(frozen=True)
@@ -276,7 +278,8 @@ def delegated_signals(channels) -> frozenset[str]:
 
 def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple[float, float]]] | None = None,
                      delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
-                     performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False) -> str:
+                     performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False,
+                     voices: tuple[str, ...] = ()) -> str:
     """`previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
 
     `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
@@ -286,13 +289,17 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     spoken lines; a speaker gets its `(Sn)` ID in the order the speakers first talk. `performances` names the actors
     whose face follows a performance video, in the order of those videos, which are numbered after the previz video.
     `room_picture` is one of `ROOM_PICTURES`. With `performance_sound` each performance video brings its sound, the
-    take's, as `<Audio j>` in the same order, and the prompt reuses the performer's voice from it.
+    take's, as `<Audio j>` in the same order, and the prompt reuses the performer's voice from it. `voices` names the
+    actors whose voice timbre comes from a recording of its own, an `<Audio j>` numbered after the soundtracks; each needs
+    a line, and the recording's words are not kept.
     """
     if previz is not None and previz not in PREVIZ_ROLES:
         raise ValueError(f"The previz role {previz!r} is not one of {', '.join(PREVIZ_ROLES)}.")
     if room_picture not in ROOM_PICTURES:
         raise ValueError(f"The room picture {room_picture!r} is not one of {', '.join(ROOM_PICTURES)}.")
     for picture in cast:
+        if picture.expression and (picture.view or picture.subject == "room"):
+            raise ValueError(f"The picture {picture.file} shows an expression: it belongs to an actor and has no view.")
         if picture.view and (picture.view not in VIEWS or picture.subject == "room"):
             raise ValueError(f"The picture {picture.file} has view {picture.view!r}: an actor's view is one of {', '.join(VIEWS)}.")
     subjects = list(dict.fromkeys(picture.subject for picture in cast))
@@ -306,6 +313,15 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     performed = {subject: f"<Video {index}>" for index, subject in enumerate(performances, 2 if previz else 1)}
     # H3 numbers <Audio j> on its own, so the soundtracks of the performance videos are the only audio.
     voiced = {subject: f"<Audio {index}>" for index, subject in enumerate(performances, 1)} if performance_sound else {}
+    timbres = {subject: f"<Audio {index}>" for index, subject in enumerate(voices, len(voiced) + 1)}
+    speakers: dict[str, str] = {}
+    for line in sorted(lines, key=lambda line: line.at):
+        if line.subject not in labels or line.subject == "room":
+            raise ValueError(f"A line names {line.subject!r}, who is not an actor of the cast.")
+        speakers.setdefault(line.subject, f"S{len(speakers) + 1}")
+    for subject in voices:
+        if subject not in speakers:
+            raise ValueError(f"A voice is given for {subject!r}, who says no line.")
     fps = scene["time"]["fps"]
     duration = scene["time"]["durationFrames"]
     names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
@@ -314,9 +330,11 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
 
     definitions = []
     for picture in actors:
-        shown = [(index, seen.view) for index, seen in enumerate(cast, 1) if seen.subject == picture.subject]
+        shown = [(index, seen.view) for index, seen in enumerate(cast, 1) if seen.subject == picture.subject and not seen.expression]
         named = [f"<Picture {index}>" + (f" ({VIEWS[view]})" if view else "") for index, view in shown]
         origins = ["whose appearance comes from " + (named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1])]
+        origins.extend(f"whose face when {seen.expression} looks as in <Picture {index}>" for index, seen in enumerate(cast, 1)
+                       if seen.subject == picture.subject and seen.expression)
         if previz == "motion":
             origins.append("whose body movement comes from their gray figure in <Video 1>")
         if picture.subject in performed:
@@ -329,10 +347,11 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
         definitions.append(f"{labels['room']} is {room.description}, {comes}.")
     definitions.extend(f"{audio} is the synchronized audio track of {performed[subject]}: the sound of {labels[subject]}'s performance."
                        for subject, audio in voiced.items())
+    definitions.extend(f"{audio} is the voice-timbre reference for {labels[subject]} ({speakers[subject]})." for subject, audio in timbres.items())
 
     people = " and ".join(labels[picture.subject] for picture in actors)
     place = f" in {labels['room']}" if room else ""
-    summary = (f"[reference generation{' + audio reuse' if voiced else ''}] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
+    summary = (f"[reference generation{' + audio reuse' if voiced else ''}{' + audio reference' if timbres else ''}] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
                "weighted body motion" + ("." if "camera" in delegated else " while the camera moves along a set path."))
     if previz == "layout":
         summary += " The camera path and where each person stands come from <Video 1>."
@@ -341,6 +360,9 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
 
     retention = [f"{labels[picture.subject]} (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing."
                  for picture in actors]
+    retention.extend(f"<Picture {index}> ({labels[seen.subject]} {seen.expression}): attribute_transfer - how this face looks while "
+                     f"{seen.expression}: the shape of the expression and the creases and folds it makes; only while the timeline "
+                     "says so, and not the picture's pose, framing or background." for index, seen in enumerate(cast, 1) if seen.expression)
     if room and room_picture == "plate":
         retention.append(f"{labels['room']} (appears in [Shot 1]): fully_preserved - the layout, the furniture and everything on "
                          "the walls, each where the picture shows it; the picture is a 3D previz render, so its flat lighting "
@@ -360,6 +382,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
                      "background and close framing are not kept." for subject, video in performed.items())
     retention.extend(f"{audio}: partially_copy - only the voice and breath of {labels[subject]}, each at its own time and in step "
                      "with their lips; the room tone of the recording is not kept." for subject, audio in voiced.items())
+    retention.extend(f"{audio}: reference - {labels[subject]} ({speakers[subject]}) speaks with the voice timbre and delivery of "
+                     f"{audio}; its words and its recording are not copied." for subject, audio in timbres.items())
 
     timeline = []
     for span in sorted(head.get("motionSpans", []), key=lambda span: span["startFrame"]):
@@ -392,11 +416,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
         label = labels.get(subject.get("name", ""))
         if label and subject.get("face"):
             timeline.extend(EXPRESSION_TEXT[expression](subject["face"], fps, label))
-    speakers: dict[str, str] = {}
     for line in sorted(lines, key=lambda line: line.at):
-        if line.subject not in labels or line.subject == "room":
-            raise ValueError(f"A line names {line.subject!r}, who is not an actor of the cast.")
-        speaker = speakers.setdefault(line.subject, f"S{len(speakers) + 1}")
+        speaker = speakers[line.subject]
         said = f" {line.delivery}" if line.delivery else ""
         timeline.append(f"At {line.at:.1f} s, {labels[line.subject]} ({speaker}) says{said}: <d>[{line.language}] {line.text}</d>")
     # The depth control alone does not make an object appear (2026-12-08, measured), so the text names each one.
@@ -423,6 +444,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
         "overall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, "
         + ("" if lines or voiced else "with no speech, ")
         + "".join(f"with the voice of {labels[subject]} from {audio}, " for subject, audio in voiced.items())
+        + "".join(f"with {labels[subject]} speaking in the voice of {audio}, " for subject, audio in timbres.items())
         + "continuing throughout the video.",
         "non_diegetic_music: N/A",
     ])
