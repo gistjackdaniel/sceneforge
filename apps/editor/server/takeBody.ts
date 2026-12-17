@@ -14,6 +14,8 @@ import { wslInvocation } from "./photoAvatarProvider";
 
 /** A phone clip of a minute is a few hundred megabytes. GEM-X reads at most 60 seconds of it. */
 const MAX_VIDEO_BYTES = 1_000_000_000;
+/** A part of the body counts as moving when one of its joints turns more than this from its usual rotation. */
+const MOVING_DEGREES = 12;
 /** GEM-X took 169 seconds for 17 seconds of 1080p video on an RTX 5080, loading its 7 GB of weights each run. */
 const READ_TIMEOUT_MS = 900_000;
 
@@ -99,14 +101,14 @@ export function takeBodyPlugin(editorRoot: string, mode: string): Plugin {
       const hash = await receive(request, upload, MAX_VIDEO_BYTES);
       if (!hash) return respond(response, 413, { error: "영상이 1 GB를 넘습니다." });
       response.once("close", cancel);
-      const { covers, start, duration } = query.data;
-      const key = createHash("sha256").update(JSON.stringify([hash, covers, start, duration])).digest("hex");
+      const { covers, start, duration, parts } = query.data;
+      const key = createHash("sha256").update(JSON.stringify([hash, covers, start, duration, parts])).digest("hex");
       const kept = join(bodies, `${key}.json`);
       let payload = await readFile(kept).catch(() => undefined);
       if (!payload) {
         const out = join(job, "body.json");
         const args = [script, "read", upload, "--start", String(start), "--duration", String(duration), "--covers", covers,
-          "--skeleton", skeleton, "--work", job, "--out", out];
+          "--skeleton", skeleton, "--work", job, "--out", out, ...(parts === "moving" ? ["--moving-only", String(MOVING_DEGREES)] : [])];
         const { command, argv, inWsl } = wslInvocation(python, args, repoRoot);
         await run(command, argv, inWsl ? undefined : repoRoot, controller.signal, (tail) => console.error("GEM-X failed:", tail));
         payload = await readFile(out);

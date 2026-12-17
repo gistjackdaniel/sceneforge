@@ -51,6 +51,16 @@ class BodyTrackTest(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(heading(hips[2])), 30.0, places=4)
         np.testing.assert_allclose(column(result, "LeftArm")[1], quaternions(np.array([0.3, -0.2, 0.9])), atol=1e-6)
 
+    def test_a_moving_only_take_leaves_the_arm_that_holds_still_to_the_shot(self):
+        values = params(30, arm=(0.0, 0.0, 1.2))  # the left arm held bent, the same every frame
+        right = SKELETON["joints"].index("RightForeArm") - 1
+        values["body_pose"][:, right] = [(0.0, 0.0, -1.5 * k / 29) for k in range(30)]  # the right forearm lifts
+        decides = body_track(values, np.ones(30, dtype=bool), SKELETON, "upper", 30.0, 0, {}, moving_degrees=10)["decides"]
+        self.assertIn("RightForeArm", decides)
+        self.assertIn("RightShoulder", decides)
+        self.assertFalse(any(joint.startswith("Left") for joint in decides))
+        self.assertNotIn("Chest", decides)
+
     def test_a_turn_past_half_a_circle_plays_the_short_way_between_frames(self):
         values = params(40)
         values["global_orient"] = np.array([(0.0, angle, 0.0) for angle in np.linspace(0, 1.9 * math.pi, 40)])

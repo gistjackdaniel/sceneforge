@@ -35,6 +35,8 @@ LEGS = tuple(f"{side}{part}" for side in ("Left", "Right") for part in ("Leg", "
 # Body Motion has no learned hand or face motion: fingers, jaw and eyes follow the shot's motion. End joints carry no
 # rotation of their own.
 DECIDES = {"upper": TORSO + ARMS, "full": ("Hips",) + TORSO + ARMS + LEGS}
+# Parts a take may leave to the shot when they hold still: a seated performer's resting arm is not part of a gesture.
+PARTS = {"torso": TORSO, "left arm": ARMS[:4], "right arm": ARMS[4:], "legs": ("Hips",) + LEGS}
 
 
 def quaternions(rotvecs: np.ndarray) -> np.ndarray:
@@ -72,9 +74,27 @@ def local_rotations(params: dict) -> np.ndarray:
     return quaternions(np.concatenate([root, body], axis=1))
 
 
+def moving_parts(rotations: np.ndarray, joints: list[str], degrees: float) -> set[str]:
+    """Joints of every part in which some joint turns more than `degrees` away from its median rotation in 5% of the frames."""
+    kept = set()
+    for members in PARTS.values():
+        for joint in members:
+            track = rotations[:, joints.index(joint)]
+            middle = np.median(track * np.where(track @ track[0] < 0, -1.0, 1.0)[:, None], axis=0)
+            middle /= np.linalg.norm(middle)
+            turned = np.degrees(2 * np.arccos(np.clip(np.abs(track @ middle), 0, 1)))
+            if np.percentile(turned, 95) > degrees:
+                kept.update(members)
+                break
+    return kept
+
+
 def body_track(params: dict, observed: np.ndarray, skeleton: dict, covers: str, source_fps: float, start_frame: int,
-               options: dict) -> dict:
-    """The take's body track: the decided joints' rotations, the first frame turned to face +Z."""
+               options: dict, moving_degrees: float | None = None) -> dict:
+    """The take's body track: the decided joints' rotations, the first frame turned to face +Z.
+
+    With `moving_degrees` the take decides only the parts that move (`moving_parts`); the rest follow the shot.
+    """
     rotations = local_rotations(params)
     count = rotations.shape[0]
     if observed.shape != (count,):
@@ -85,6 +105,11 @@ def body_track(params: dict, observed: np.ndarray, skeleton: dict, covers: str, 
     for frame in range(1, count):
         rotations[frame] *= np.where(np.sum(rotations[frame] * rotations[frame - 1], axis=-1, keepdims=True) < 0, -1.0, 1.0)
     decides = list(DECIDES[covers])
+    if moving_degrees is not None:
+        moving = moving_parts(rotations, skeleton["joints"], moving_degrees)
+        decides = [joint for joint in decides if joint in moving]
+        if not decides:
+            raise ValueError(f"No part of the body turns more than {moving_degrees} degrees in this take.")
     columns = [skeleton["joints"].index(joint) for joint in decides]
     root = np.asarray(params["transl"], dtype=np.float64).reshape(count, 3)
     return {
@@ -186,7 +211,9 @@ def read(args: argparse.Namespace) -> None:
     skeleton = json.loads(args.skeleton.read_text(encoding="utf-8"))
     source_fps = float(saved["video"]["source"]["fps"])
     options = {"start": args.start, "duration": args.duration, "cameraMode": "static", "postprocessed": True}
-    track = body_track(params, observed, skeleton, args.covers, source_fps, 0, options)
+    if args.moving_only is not None:
+        options["movingOnlyDegrees"] = args.moving_only
+    track = body_track(params, observed, skeleton, args.covers, source_fps, 0, options, args.moving_only)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(track, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({"frames": len(track["frames"]), "observed": float(observed.mean()), "sourceFps": source_fps}))
@@ -250,6 +277,8 @@ def main() -> None:
     video.add_argument("--skeleton", type=Path, required=True)
     video.add_argument("--covers", choices=sorted(DECIDES), default="full")
     video.add_argument("--work", type=Path, required=True, help="Folder for GEM-X's prediction.")
+    video.add_argument("--moving-only", type=float, metavar="DEGREES",
+                       help="Decide only the parts (torso, each arm, legs) in which a joint turns more than DEGREES.")
     video.add_argument("--gemx-root", type=Path, help="The GEM-X checkout. Default: the folder that holds this Python's venv.")
     video.add_argument("--out", type=Path, required=True)
     test = steps.add_parser("check", help="Compare the track's bones on our skeleton with GEM-X's own SOMA body.")

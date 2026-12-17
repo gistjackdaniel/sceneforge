@@ -5,6 +5,7 @@
 ## Sub-features
 
 - `file-align`: `영상 파일로 연기 take`를 누르고 파일을 고르면 `영상 파일로 연기 take` 그룹이 열린다. `영상의 연기 시작 (초)`와 `지금 위치를 시작으로`가 구간의 첫 프레임에 맞출 영상 시각을 정한다. 아래 줄이 "샷 0–128f ↔ 영상 2.00–10.00초"처럼 짝을 보인다. 영상이 짧으면 채울 수 있는 데까지만 잡는다고 적는다.
+- `file-parts`: `움직인 부위만 얹기`(기본 켬)가 켜져 있으면 take는 몸통, 왼팔, 오른팔, 다리 가운데 실제로 움직인 부분만 정하고, 가만히 있던 부분은 샷의 모션을 따른다. 앉아서 찍은 사람의 쉬는 팔이 서 있는 배우에게 옮겨지지 않게 한다. 끄면 고른 범위를 모두 정한다.
 - `file-read`: `몸 읽기`를 누르면 버튼이 `몸 읽기 취소 (N초)`가 되고, 끝나면 상태 줄에 "영상에서 연기 take를 만들고 적용했습니다"가 뜬다. 취소하면 정렬 화면으로 돌아간다.
 - `file-playback`: take가 적용된 구간에서 배우의 몸이 영상의 연기를 따르고, `Take N 웹캠 영상`이 고른 시각부터 샷 시계에 맞춰 재생된다.
 - `file-export`: 조건 수출 매니페스트의 `cameras[].people`에서 팔꿈치와 무릎의 굽힘이 take의 회전과 같다.
@@ -23,7 +24,7 @@ Preconditions:
 - GPU에 GEM-X가 쓸 4 GB가 비어 있다. H3 생성 중에는 돌리지 않는다.
 - `VERIFY_EDITOR_TAKE_VIDEO`에 사람이 나오는 MP4를 준다. 저장소에는 없다. `artifacts/takes/sources.json`의 Pexels 클립(전신은 `pexels-10474610`)을 `.local/takes/candidates/<id>/clip.mp4`에서 쓴다. 영상과 얼굴이 보이는 프레임은 커밋하지 않는다.
 
-- **여정.** `node .claude/skills/verify-editor/scripts/drive.mjs journey .claude/skills/verify-editor/journeys/video-file-take.mjs --feature video-file-take`. `eval-k1-high`의 배우 A에 샷 전체(128프레임) 전신 take를 영상의 `VERIFY_EDITOR_TAKE_START`초(기본 2)부터 붙인다. `VERIFY_EDITOR_EXPORT=1`이면 take 전후로 H3 조건 번들을 수출해 비교한다. 수출은 `VERIFY_EDITOR_GPU=1`일 때 빠르다.
+- **여정.** `node .claude/skills/verify-editor/scripts/drive.mjs journey .claude/skills/verify-editor/journeys/video-file-take.mjs --feature video-file-take`. `eval-k1-high`의 배우 A에 샷 전체(128프레임) 전신 take를 영상의 `VERIFY_EDITOR_TAKE_START`초(기본 2)부터 붙인다. `VERIFY_EDITOR_EXPORT=1`이면 take 전후로 H3 조건 번들을 수출해 비교한다. `VERIFY_EDITOR_TAKE_SPAN=시작,끝`, `VERIFY_EDITOR_TAKE_COVERS=upper|full`, `VERIFY_EDITOR_TAKE_PARTS=moving|all`이 구간, 몸 범위, 움직인 부위만 얹기를 정한다. 수출은 `VERIFY_EDITOR_GPU=1`일 때 빠르다.
 - **증거.** `verification.json`의 `take`가 localStorage에서 읽은 take 요약이다(`source: "file"`, `covers: "full"`, 관절 수, 관측 프레임, `video.preRollMs`). 수출했다면 `people`의 `limbAngleLargestErrorDegrees`가 판정이다. `take.tar`는 take가 들어간 H3 번들로 그대로 생성에 쓴다. 화면은 `aligning.png`, `saved.png`(미리보기 영상은 가림), `baseline-inside.png`, `take-inside.png`다.
 
 ## Gotchas

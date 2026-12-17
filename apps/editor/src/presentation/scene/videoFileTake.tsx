@@ -7,7 +7,7 @@ import { takeVideoSha256, writeTakeVideo } from "../../infrastructure/persistenc
 type Covers = TakeBodyQuery["covers"];
 
 /** A chosen video and where its performance starts. Reading adds when it began, for the elapsed time. */
-type Chosen = { file: File; url: string; seconds: number; start: number; covers: Covers };
+type Chosen = { file: File; url: string; seconds: number; start: number; covers: Covers; movingOnly: boolean };
 type Session =
   | { phase: "idle" }
   | ({ phase: "aligning" } & Chosen)
@@ -28,7 +28,7 @@ const hasSound = async (bytes: ArrayBuffer) => {
 };
 
 async function readBody(file: File, query: TakeBodyQuery, signal: AbortSignal) {
-  const search = new URLSearchParams({ covers: query.covers, start: String(query.start), duration: String(query.duration) });
+  const search = new URLSearchParams({ covers: query.covers, start: String(query.start), duration: String(query.duration), parts: query.parts });
   const response = await fetch(`${TAKE_BODY_ENDPOINT}?${search}`, {
     method: "POST", headers: { "Content-Type": file.type || "video/mp4" }, body: file, signal,
   });
@@ -87,7 +87,7 @@ export const VideoFileTake = ({ shot, actor, span, disabled, onCommand, onSeek, 
         onNotice("이 영상의 길이를 읽지 못했습니다. MP4나 WebM 영상을 고르세요.");
         return;
       }
-      setSession({ phase: "aligning", file, url, seconds: probe.duration, start: 0, covers: "full" });
+      setSession({ phase: "aligning", file, url, seconds: probe.duration, start: 0, covers: "full", movingOnly: true });
       onSeek(span.startFrame);
       onNotice("영상에서 연기가 시작하는 곳을 고르세요. 그 시각이 구간의 첫 프레임이 됩니다.");
     };
@@ -121,7 +121,7 @@ export const VideoFileTake = ({ shot, actor, span, disabled, onCommand, onSeek, 
     onNotice("영상에서 몸을 읽는 중입니다. 영상 1초에 10초쯤 걸립니다.");
     try {
       const [{ body }, bytes] = await Promise.all([
-        readBody(session.file, { covers: session.covers, start: session.start, duration }, controller.signal),
+        readBody(session.file, { covers: session.covers, start: session.start, duration, parts: session.movingOnly ? "moving" : "all" }, controller.signal),
         session.file.arrayBuffer(),
       ]);
       const hash = await takeVideoSha256(bytes);
@@ -180,6 +180,11 @@ export const VideoFileTake = ({ shot, actor, span, disabled, onCommand, onSeek, 
           {covers === "full" ? "전신 (다리까지)" : "상체 (다리는 샷의 모션)"}
         </label>)}
       </fieldset>
+      <label>
+        <input type="checkbox" checked={session.movingOnly} disabled={reading}
+          onChange={(event) => setSession({ ...session, movingOnly: event.target.checked })} />
+        움직인 부위만 얹기 (가만히 있던 팔은 샷의 모션)
+      </label>
       <small>
         샷 {target.startFrame}–{target.endFrame}f ↔ 영상 {session.start.toFixed(2)}–{end.toFixed(2)}초
         {target.endFrame < span.endFrame ? ` · 영상이 짧아 구간 끝 ${span.endFrame}f까지 채우지 못합니다` : ""}

@@ -3,7 +3,7 @@
 // them. An upper take leaves the knees as the shot's motion has them.
 //
 //   VERIFY_EDITOR_TAKE_VIDEO=<person.mp4> [VERIFY_EDITOR_TAKE_START=2] [VERIFY_EDITOR_TAKE_SPAN=0,128] [VERIFY_EDITOR_TAKE_COVERS=full|upper] \
-//   [VERIFY_EDITOR_EXPORT=1] [VERIFY_EDITOR_GPU=1] \
+//   [VERIFY_EDITOR_TAKE_PARTS=moving|all] [VERIFY_EDITOR_EXPORT=1] [VERIFY_EDITOR_GPU=1] \
 //     node .claude/skills/verify-editor/scripts/drive.mjs journey .claude/skills/verify-editor/journeys/video-file-take.mjs --feature video-file-take
 //
 // The editor server needs GEMX_PYTHON in .env.local. GEM-X reads about 10 seconds per second of video on an RTX 5080,
@@ -66,6 +66,7 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   const start = Number(process.env.VERIFY_EDITOR_TAKE_START ?? 2);
   const covers = process.env.VERIFY_EDITOR_TAKE_COVERS ?? "full";
   const span = process.env.VERIFY_EDITOR_TAKE_SPAN?.split(",").map(Number);
+  const parts = process.env.VERIFY_EDITOR_TAKE_PARTS;
   const exporting = process.env.VERIFY_EDITOR_EXPORT === "1";
   const report = { shot: SHOT, video: resolve(source), start, covers };
   const save = () => writeFileSync(join(evidence, "verification.json"), JSON.stringify(report, null, 2) + "\n");
@@ -120,6 +121,8 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   await fileTake.waitFor({ timeout: 30_000 });
   await fileTake.getByRole("spinbutton", { name: "영상의 연기 시작 (초)" }).fill(String(start));
   await fileTake.getByRole("radio", { name: covers === "upper" ? "상체 (다리는 샷의 모션)" : "전신 (다리까지)" }).check();
+  if (parts) await fileTake.getByRole("checkbox", { name: /움직인 부위만 얹기/ }).setChecked(parts === "moving");
+  report.parts = await fileTake.getByRole("checkbox", { name: /움직인 부위만 얹기/ }).isChecked() ? "moving" : "all";
   await panel("aligning");
   const started = Date.now();
   await fileTake.getByRole("button", { name: "몸 읽기" }).click();
