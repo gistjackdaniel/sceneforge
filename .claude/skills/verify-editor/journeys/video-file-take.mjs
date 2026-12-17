@@ -1,7 +1,9 @@
-// Video file take journey: give actor A of eval-k1-high a full-body take read from a video file by GEM-X on the editor
-// server, apply it, and prove the condition bundle's `people` move the elbows and knees as the take turns them.
+// Video file take journey: give actor A of eval-k1-high a take read from a video file by GEM-X on the editor server,
+// apply it, and prove the condition bundle's `people` bend the elbows (and with a full take the knees) as the take turns
+// them. An upper take leaves the knees as the shot's motion has them.
 //
-//   VERIFY_EDITOR_TAKE_VIDEO=<person.mp4> [VERIFY_EDITOR_TAKE_START=2] [VERIFY_EDITOR_EXPORT=1] [VERIFY_EDITOR_GPU=1] \
+//   VERIFY_EDITOR_TAKE_VIDEO=<person.mp4> [VERIFY_EDITOR_TAKE_START=2] [VERIFY_EDITOR_TAKE_SPAN=0,128] [VERIFY_EDITOR_TAKE_COVERS=full|upper] \
+//   [VERIFY_EDITOR_EXPORT=1] [VERIFY_EDITOR_GPU=1] \
 //     node .claude/skills/verify-editor/scripts/drive.mjs journey .claude/skills/verify-editor/journeys/video-file-take.mjs --feature video-file-take
 //
 // The editor server needs GEMX_PYTHON in .env.local. GEM-X reads about 10 seconds per second of video on an RTX 5080,
@@ -62,8 +64,10 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   const source = process.env.VERIFY_EDITOR_TAKE_VIDEO;
   assert(source, "Set VERIFY_EDITOR_TAKE_VIDEO to a video of one person.");
   const start = Number(process.env.VERIFY_EDITOR_TAKE_START ?? 2);
+  const covers = process.env.VERIFY_EDITOR_TAKE_COVERS ?? "full";
+  const span = process.env.VERIFY_EDITOR_TAKE_SPAN?.split(",").map(Number);
   const exporting = process.env.VERIFY_EDITOR_EXPORT === "1";
-  const report = { shot: SHOT, video: resolve(source), start };
+  const report = { shot: SHOT, video: resolve(source), start, covers };
   const save = () => writeFileSync(join(evidence, "verification.json"), JSON.stringify(report, null, 2) + "\n");
   const canvas = stage.getByLabel("편집 가능한 3D 샷", { exact: true });
   const controls = stage.getByRole("complementary", { name: "샷 편집" });
@@ -106,15 +110,16 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   await shoot("baseline-inside");
   const baseline = exporting ? await exportBundle("baseline") : undefined;
 
-  // The span is the whole shot. The video's stretch from `start` fills it.
+  // The span is the whole shot unless VERIFY_EDITOR_TAKE_SPAN names one. The video's stretch from `start` fills it.
   const duration = Number(await controls.getByRole("spinbutton", { name: "연기 끝 프레임 미포함" }).getAttribute("max"));
-  await controls.getByRole("spinbutton", { name: "연기 시작 프레임" }).fill("0");
-  await controls.getByRole("spinbutton", { name: "연기 끝 프레임 미포함" }).fill(String(duration));
+  const [from, to] = span ?? [0, duration];
+  await controls.getByRole("spinbutton", { name: "연기 시작 프레임" }).fill(String(from));
+  await controls.getByRole("spinbutton", { name: "연기 끝 프레임 미포함" }).fill(String(to));
   await takePanel.getByLabel("연기 영상 파일").setInputFiles(resolve(source));
   const fileTake = takePanel.getByRole("group", { name: "영상 파일로 연기 take" });
   await fileTake.waitFor({ timeout: 30_000 });
   await fileTake.getByRole("spinbutton", { name: "영상의 연기 시작 (초)" }).fill(String(start));
-  await fileTake.getByRole("radio", { name: "전신 (다리까지)" }).check();
+  await fileTake.getByRole("radio", { name: covers === "upper" ? "상체 (다리는 샷의 모션)" : "전신 (다리까지)" }).check();
   await panel("aligning");
   const started = Date.now();
   await fileTake.getByRole("button", { name: "몸 읽기" }).click();
@@ -139,7 +144,7 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   };
   save();
   assert.equal(take.source, "file");
-  assert.equal(take.body.covers, "full");
+  assert.equal(take.body.covers, covers);
   assert.equal(take.video.preRollMs, Math.round(start * 1000));
 
   if (!baseline) return;
@@ -147,9 +152,12 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   const person = (manifest, index) => manifest.cameras[index].people.find((item) => item.persistentId === actor.id);
   const offsets = Object.fromEntries(take.body.joints.map((joint, index) => [joint, take.body.jointOffsets[index]]));
   // A limb's bend depends only on the lower bone's local rotation: the take's, whatever the hips and spine do above it.
-  const compared = taken.cameras.map((camera, index) => {
+  const inSpan = (frame) => frame >= take.span.startFrame && frame < take.span.endFrame;
+  const decided = Object.entries(LIMBS).filter(([joint]) => take.body.decides.includes(joint));
+  const compared = taken.cameras.filter((camera) => inSpan(camera.shotFrame)).map((camera) => {
+    const index = taken.cameras.indexOf(camera);
     const [before, after] = [person(baseline, index), person(taken, index)];
-    const limbs = Object.fromEntries(Object.entries(LIMBS).map(([joint, { from, at, to, next }]) => {
+    const limbs = Object.fromEntries(decided.map(([joint, { from, at, to, next }]) => {
       const q = takeRotation(take.body, joint, camera.shotFrame, shotDoc.time.fps);
       const predicted = angle(offsets[joint], rotate(q, offsets[next]));
       const [a, b, c] = [from, at, to].map((point) => after.body[point]?.world);
@@ -159,7 +167,11 @@ export default async ({ page, stage, evidence, assert, shot }) => {
     }));
     const hips = (body) => body[8] && body[11] ? body[8].world.map((value, axis) => (value + body[11].world[axis]) / 2) : null;
     const [h0, h1] = [hips(before.body), hips(after.body)];
-    return { shotFrame: camera.shotFrame, limbs, hipsShiftM: h0 && h1 ? +Math.hypot(h1[0] - h0[0], h1[2] - h0[2]).toFixed(4) : null };
+    // Joints the take leaves follow the shot's motion: an upper take keeps the hips and legs exactly where they were.
+    const legs = [8, 9, 10, 11, 12, 13].filter((point) => before.body[point] && after.body[point])
+      .map((point) => Math.max(...before.body[point].world.map((value, axis) => Math.abs(value - after.body[point].world[axis]))));
+    return { shotFrame: camera.shotFrame, limbs, hipsShiftM: h0 && h1 ? +Math.hypot(h1[0] - h0[0], h1[2] - h0[2]).toFixed(4) : null,
+      legsLargestChangeM: legs.length ? Math.max(...legs) : null };
   });
   const errors = compared.flatMap((frame) => Object.values(frame.limbs).filter((limb) => limb.measured !== null).map((limb) => Math.abs(limb.predicted - limb.measured)));
   const changes = compared.flatMap((frame) => Object.values(frame.limbs).filter((limb) => limb.measured !== null && limb.baseline !== null).map((limb) => Math.abs(limb.measured - limb.baseline)));
@@ -169,9 +181,11 @@ export default async ({ page, stage, evidence, assert, shot }) => {
     limbAngleLargestErrorDegrees: +Math.max(...errors).toFixed(3),
     limbAngleMedianChangeFromBaselineDegrees: +changes.sort((a, b) => a - b)[Math.floor(changes.length / 2)].toFixed(3),
     hipsLargestHorizontalShiftM: Math.max(...compared.map((frame) => frame.hipsShiftM ?? 0)),
+    legsLargestChangeM: Math.max(...compared.map((frame) => frame.legsLargestChangeM ?? 0)),
   };
   writeFileSync(join(evidence, "people-frames.json"), JSON.stringify(compared, null, 2) + "\n");
   save();
-  assert(errors.length > 0 && report.people.limbAngleLargestErrorDegrees < 0.5, "Elbow and knee angles in the bundle do not match the take.");
+  assert(errors.length > 0 && report.people.limbAngleLargestErrorDegrees < 0.5, "The bends of the limbs the take decides do not match the take.");
   assert(report.people.limbAngleMedianChangeFromBaselineDegrees > 1, "The take did not change the limbs from the shot's own motion.");
+  if (covers === "upper") assert.equal(report.people.legsLargestChangeM, 0, "The upper take moved the hips or legs.");
 };
