@@ -67,7 +67,7 @@ export default async ({ page, stage, evidence, assert, shot, capture }) => {
   const save = () => writeFileSync(join(evidence, "verification.json"), JSON.stringify(report, null, 2) + "\n");
   const canvas = stage.getByLabel("편집 가능한 3D 샷", { exact: true });
   const controls = stage.getByRole("complementary", { name: "샷 편집" });
-  const takePanel = controls.getByRole("group", { name: "연기 take" });
+  const takePanel = controls.getByRole("group", { name: "연기 take", exact: true });
   const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
   const seek = async (frame) => {
     await stage.getByRole("slider", { name: "샷 프레임" }).evaluate((element, value) => {
