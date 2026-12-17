@@ -1,0 +1,35 @@
+{
+ "note": "I8 of the actor identity plan: three takes an actor agent proposes for actor A of eval-k1-high, written by Claude in the agent's role (the editor has no language model client). The scene: A waves toward someone in front (0-3.3 s) while B, beside her, bows deeply (1-5 s); then both stand. The agent read the pack (persona and the two idioms below; the idioms are the user's own recorded gestures and stay outside the repository) and wrote one score per reading of A's reaction to the bow. Frames are shot frames at 16 fps; A's free stretch is 56-128. The director picks one from the proxy previews.",
+ "pack": {
+  "id": "actor-a",
+  "persona": {"summary": "A young teacher, warm but self-conscious. She fills an awkward silence with her hands and steadies herself with a breath before she speaks.", "traits": ["warm", "self-conscious", "talks with her hands"]},
+  "idioms": [
+   {"label": "touches the back of her neck", "when": ["embarrassed", "caught off guard", "unsure what to say"], "video": {"start": 1.0, "duration": 3.0}},
+   {"label": "raises an index finger", "when": ["about to make a point", "remembering something"], "video": {"start": 4.2, "duration": 1.6}}
+  ],
+  "breath": {"perMinute": 14, "chestDegrees": 2, "shoulderDegrees": 3, "startFrame": 0}
+ },
+ "scores": [
+  {
+   "name": "flustered",
+   "pitch": "B's deep bow catches her off guard; she doesn't know what to do with it and rubs the back of her neck.",
+   "beats": [{"startFrame": 0, "endFrame": 56, "subtext": "Happy to see someone."}, {"startFrame": 56, "endFrame": 128, "subtext": "Was that bow for me? Too much."}],
+   "idioms": [{"label": "touches the back of her neck", "startFrame": 60}],
+   "breath": {"perMinute": 22, "chestDegrees": 3, "shoulderDegrees": 4}
+  },
+  {
+   "name": "about to explain",
+   "pitch": "She takes the bow as a cue and lifts a finger, ready to tell B something.",
+   "beats": [{"startFrame": 0, "endFrame": 56, "subtext": "Happy to see someone."}, {"startFrame": 56, "endFrame": 128, "subtext": "Oh, right, I meant to tell you."}],
+   "idioms": [{"label": "raises an index finger", "startFrame": 80}],
+   "breath": {"perMinute": 16}
+  },
+  {
+   "name": "composed",
+   "pitch": "She lets the bow finish and waits, with one slow breath, before answering.",
+   "beats": [{"startFrame": 0, "endFrame": 56, "subtext": "Happy to see someone."}, {"startFrame": 56, "endFrame": 128, "subtext": "Let him finish."}],
+   "idioms": [],
+   "breath": {"perMinute": 10, "chestDegrees": 3, "shoulderDegrees": 4}
+  }
+ ]
+}
