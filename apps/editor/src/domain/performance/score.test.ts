@@ -34,6 +34,13 @@ describe("compiling an actor's score", () => {
     expect(compiled.breath).toEqual({ perMinute: 22, chestDegrees: 2, shoulderDegrees: 3, startFrame: 0 });
   });
 
+  it("replaces the takes of an earlier score, so the director can try one score after another", () => {
+    const score = (label: string, startFrame: number) => ({ pitch: label, beats: [], idioms: [{ label, startFrame }] });
+    const first = compileScore(actor, pack, score("touches the back of her neck", 64), time, "now");
+    const second = compileScore(first, pack, score("raises a finger", 80), time, "later");
+    expect(second.performanceTakes?.map((take) => [take.name, take.span.startFrame, take.applied])).toEqual([["raises a finger", 80, true]]);
+  });
+
   it("refuses an idiom the pack does not have, idioms that overlap, and one that runs past the shot", () => {
     const base = { pitch: "x", beats: [] };
     expect(() => compileScore(actor, pack, { ...base, idioms: [{ label: "shrugs", startFrame: 0 }] }, time, "now")).toThrow(/does not have/);

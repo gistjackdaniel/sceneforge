@@ -85,7 +85,8 @@ export const performanceTakeSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   span: takeSpanSchema,
-  source: z.enum(["webcam", "file"]),
+  /** Where the take came from; a `score` take is an idiom an actor agent placed (score.ts). */
+  source: z.enum(["webcam", "file", "score"]),
   createdAt: z.string().min(1),
   /** The take moves the actor in its span. Applied takes of one actor never overlap. */
   applied: z.boolean(),

@@ -47,8 +47,8 @@ export const idiomFrames = (idiom: BodyIdiom, shotFps: number): number =>
 
 /**
  * The actor with the score on it: one applied take per placed idiom and the pack's breath with the score's changes.
- * Takes the actor already had stay, unapplied where a placed idiom overlaps them. Throws on an idiom the pack does not
- * have, on idioms that overlap each other, and on one that runs past the shot.
+ * The takes of an earlier score go; the actor's recorded takes stay, unapplied where a placed idiom overlaps them.
+ * Throws on an idiom the pack does not have, on idioms that overlap each other, and on one that runs past the shot.
  */
 export const compileScore = (
   actor: PosedSubject,
@@ -62,10 +62,11 @@ export const compileScore = (
     if (!idiom) throw new Error(`The score plays "${placement.label}", which ${pack.id} does not have.`);
     const span = { startFrame: placement.startFrame, endFrame: placement.startFrame + idiomFrames(idiom, shot.fps) };
     if (span.endFrame > shot.durationFrames) throw new Error(`"${placement.label}" at frame ${placement.startFrame} runs past the shot's end.`);
-    return { ...takeFromBodyTrack({ span, body: idiom.body, createdAt }), id: `score-${index + 1}`, name: placement.label, applied: true };
+    return { ...takeFromBodyTrack({ span, body: idiom.body, createdAt }), id: `score-${index + 1}`, name: placement.label, source: "score", applied: true };
   });
   const overlaps = (a: PerformanceTake, b: PerformanceTake) => a.span.startFrame < b.span.endFrame && b.span.startFrame < a.span.endFrame;
-  const kept = (actor.performanceTakes ?? []).map((take) => (placed.some((other) => overlaps(take, other)) ? { ...take, applied: false } : take));
+  const kept = (actor.performanceTakes ?? []).filter((take) => take.source !== "score")
+    .map((take) => (placed.some((other) => overlaps(take, other)) ? { ...take, applied: false } : take));
   const performanceTakes = performanceTakesSchema.parse([...kept, ...placed]);
   return { ...actor, performanceTakes, breath: { ...pack.breath, ...score.breath } };
 };
