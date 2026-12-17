@@ -37,6 +37,9 @@ LEGS = tuple(f"{side}{part}" for side in ("Left", "Right") for part in ("Leg", "
 DECIDES = {"upper": TORSO + ARMS, "full": ("Hips",) + TORSO + ARMS + LEGS}
 # Parts a take may leave to the shot when they hold still: a seated performer's resting arm is not part of a gesture.
 PARTS = {"torso": TORSO, "left arm": ARMS[:4], "right arm": ARMS[4:], "legs": ("Hips",) + LEGS}
+# A part moves with the gesture when it turns at least this share of the part that turns most. A webcam's guess at an
+# arm out of frame drifts 9-13 degrees while the arm doing the gesture turns 20-55 (2026-12-18).
+GESTURE_SHARE = 1 / 3
 
 
 def quaternions(rotvecs: np.ndarray) -> np.ndarray:
@@ -74,19 +77,23 @@ def local_rotations(params: dict) -> np.ndarray:
     return quaternions(np.concatenate([root, body], axis=1))
 
 
-def moving_parts(rotations: np.ndarray, joints: list[str], degrees: float) -> set[str]:
-    """Joints of every part in which some joint turns more than `degrees` away from its median rotation in 5% of the frames."""
-    kept = set()
-    for members in PARTS.values():
+def moving_parts(rotations: np.ndarray, joints: list[str], degrees: float, candidates: list[str]) -> set[str]:
+    """Joints of the parts among `candidates` that move with the gesture.
+
+    A part's turn is how far its most turning joint gets from its median rotation in 5% of the frames. A part moves when
+    its turn passes `degrees` and `GESTURE_SHARE` of the largest part's turn.
+    """
+    turns = {}
+    for name, members in PARTS.items():
+        members = [joint for joint in members if joint in candidates]
         for joint in members:
             track = rotations[:, joints.index(joint)]
             middle = np.median(track * np.where(track @ track[0] < 0, -1.0, 1.0)[:, None], axis=0)
             middle /= np.linalg.norm(middle)
             turned = np.degrees(2 * np.arccos(np.clip(np.abs(track @ middle), 0, 1)))
-            if np.percentile(turned, 95) > degrees:
-                kept.update(members)
-                break
-    return kept
+            turns[name] = max(turns.get(name, 0.0), float(np.percentile(turned, 95)))
+    least = max(degrees, GESTURE_SHARE * max(turns.values(), default=0.0))
+    return {joint for name, turn in turns.items() if turn > least for joint in PARTS[name]}
 
 
 def body_track(params: dict, observed: np.ndarray, skeleton: dict, covers: str, source_fps: float, start_frame: int,
@@ -106,7 +113,7 @@ def body_track(params: dict, observed: np.ndarray, skeleton: dict, covers: str, 
         rotations[frame] *= np.where(np.sum(rotations[frame] * rotations[frame - 1], axis=-1, keepdims=True) < 0, -1.0, 1.0)
     decides = list(DECIDES[covers])
     if moving_degrees is not None:
-        moving = moving_parts(rotations, skeleton["joints"], moving_degrees)
+        moving = moving_parts(rotations, skeleton["joints"], moving_degrees, decides)
         decides = [joint for joint in decides if joint in moving]
         if not decides:
             raise ValueError(f"No part of the body turns more than {moving_degrees} degrees in this take.")

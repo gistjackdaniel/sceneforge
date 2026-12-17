@@ -14,7 +14,7 @@ import { wslInvocation } from "./photoAvatarProvider";
 
 /** A phone clip of a minute is a few hundred megabytes. GEM-X reads at most 60 seconds of it. */
 const MAX_VIDEO_BYTES = 1_000_000_000;
-/** A part of the body counts as moving when one of its joints turns more than this from its usual rotation. */
+/** A part of the body moves when a joint turns more than this from its usual rotation, and a third as far as the part that turns most. */
 const MOVING_DEGREES = 12;
 /** GEM-X took 169 seconds for 17 seconds of 1080p video on an RTX 5080, loading its 7 GB of weights each run. */
 const READ_TIMEOUT_MS = 900_000;
@@ -66,7 +66,7 @@ function run(command: string, argv: string[], cwd: string | undefined, signal: A
 /**
  * Read a performer's body from a video with GEM-X, for a take made from a file. GEMX_PYTHON is the Python of the GEM-X
  * checkout's venv, usually inside WSL (`\\wsl.localhost\<distro>\home\<user>\gem-x\.venv\bin\python`). One video is
- * read at a time; a result is kept by the video's hash and the stretch read, so asking again returns it at once.
+ * read at a time; a result is kept by the video's hash, the stretch read and the reader script, so asking again returns it at once.
  */
 export function takeBodyPlugin(editorRoot: string, mode: string): Plugin {
   const repoRoot = join(editorRoot, "../..");
@@ -102,7 +102,8 @@ export function takeBodyPlugin(editorRoot: string, mode: string): Plugin {
       if (!hash) return respond(response, 413, { error: "영상이 1 GB를 넘습니다." });
       response.once("close", cancel);
       const { covers, start, duration, parts } = query.data;
-      const key = createHash("sha256").update(JSON.stringify([hash, covers, start, duration, parts])).digest("hex");
+      const reader = createHash("sha256").update(await readFile(script)).digest("hex");
+      const key = createHash("sha256").update(JSON.stringify([hash, covers, start, duration, parts, reader])).digest("hex");
       const kept = join(bodies, `${key}.json`);
       let payload = await readFile(kept).catch(() => undefined);
       if (!payload) {

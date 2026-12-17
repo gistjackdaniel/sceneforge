@@ -61,6 +61,24 @@ class BodyTrackTest(unittest.TestCase):
         self.assertFalse(any(joint.startswith("Left") for joint in decides))
         self.assertNotIn("Chest", decides)
 
+    def test_an_arm_that_drifts_while_the_other_makes_the_gesture_stays_with_the_shot(self):
+        left, right = (SKELETON["joints"].index(joint) - 1 for joint in ("LeftForeArm", "RightArm"))
+        values = params(30)
+        values["body_pose"][:, left] = [(0.0, 0.0, math.radians(28) * k / 29) for k in range(30)]  # a guessed arm drifts 13 degrees
+        values["body_pose"][:, right] = [(0.0, 0.0, -math.radians(120) * k / 29) for k in range(30)]  # the gesture
+        decides = body_track(values, np.ones(30, dtype=bool), SKELETON, "upper", 30.0, 0, {}, moving_degrees=12)["decides"]
+        self.assertIn("RightArm", decides)
+        self.assertFalse(any(joint.startswith("Left") for joint in decides))
+
+    def test_two_arms_that_make_the_gesture_together_both_stay_in_the_take(self):
+        left, right = (SKELETON["joints"].index(joint) - 1 for joint in ("LeftArm", "RightArm"))
+        values = params(30)
+        values["body_pose"][:, left] = [(0.0, 0.0, math.radians(80) * k / 29) for k in range(30)]
+        values["body_pose"][:, right] = [(0.0, 0.0, -math.radians(120) * k / 29) for k in range(30)]
+        decides = body_track(values, np.ones(30, dtype=bool), SKELETON, "upper", 30.0, 0, {}, moving_degrees=12)["decides"]
+        self.assertIn("LeftArm", decides)
+        self.assertIn("RightArm", decides)
+
     def test_a_turn_past_half_a_circle_plays_the_short_way_between_frames(self):
         values = params(40)
         values["global_orient"] = np.array([(0.0, angle, 0.0) for angle in np.linspace(0, 1.9 * math.pi, 40)])
