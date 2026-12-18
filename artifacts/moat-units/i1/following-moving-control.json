@@ -1,0 +1,20 @@
+{
+ "label": "moving-control",
+ "video": "/mnt/c/Users/juhyeong/sceneforge/.local/w1/runs/eval-k1-high-h3-R2g5p-s0.mp4",
+ "take": "/mnt/c/Users/juhyeong/sceneforge/.local/i1m/take/eval-k1-high-h3-ref2va-conditions.tar",
+ "without": "/mnt/c/Users/juhyeong/sceneforge/.local/i1m/without/eval-k1-high-h3-ref2va-conditions.tar",
+ "actor": "inst_fixture_actor_a",
+ "span": [
+  84,
+  192
+ ],
+ "take_followed": 0.0,
+ "take_samples": 183,
+ "move_threshold_px": 38.698837191833036,
+ "wrist_lag_frames": -12,
+ "wrist_lag_r": 0.6017556714873019,
+ "detected_frames": 108,
+ "frames": 108,
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 26.928397244999992
+}

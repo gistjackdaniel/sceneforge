@@ -1,0 +1,59 @@
+{
+ "shot": "eval-k1-high",
+ "video": "user's own webcam recording (not in the repository)",
+ "start": 1,
+ "covers": "upper",
+ "actor": "inst_fixture_actor_a",
+ "baselineExportSeconds": 113,
+ "readSeconds": 57,
+ "notice": "영상에서 연기 take를 만들고 적용했습니다. 몸 14관절, 놓친 프레임 0%.",
+ "take": {
+  "name": "Take 1",
+  "source": "file",
+  "span": {
+   "startFrame": 56,
+   "endFrame": 128
+  },
+  "video": {
+   "hash": "c63ad285e7956679ee940b2ffc254406e210bb7cece280d3ef666f9b5faa96d5",
+   "mime": "video/mp4",
+   "durationMs": 10194,
+   "preRollMs": 1000,
+   "fps": 15.131466900734956,
+   "audio": true
+  },
+  "checks": {
+   "lostBody": 0,
+   "frozen": 0,
+   "jitterDegrees": 0.33
+  },
+  "body": {
+   "decides": 14,
+   "covers": "upper",
+   "fps": 30,
+   "sourceFps": 15.131466900734956,
+   "startFrame": 56,
+   "frames": 133,
+   "observedBody": 133,
+   "provenance": {
+    "reader": "gem-x-body-motion-native77",
+    "options": {
+     "start": 1,
+     "duration": 4.5,
+     "cameraMode": "static",
+     "postprocessed": true,
+     "firstHeading": 3.042205
+    }
+   }
+  }
+ },
+ "takeExportSeconds": 119,
+ "people": {
+  "frames": 108,
+  "limbChecks": 216,
+  "limbAngleLargestErrorDegrees": 0.033,
+  "limbAngleMedianChangeFromBaselineDegrees": 85.138,
+  "hipsLargestHorizontalShiftM": 0,
+  "legsLargestChangeM": 0
+ }
+}

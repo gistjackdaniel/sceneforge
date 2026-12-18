@@ -1,0 +1,24 @@
+[
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-s2.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers"
+ },
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-smiling.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "expression": "smiling"
+ },
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-surprised.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers",
+  "expression": "surprised"
+ },
+ {
+  "subject": "room",
+  "file": "artifacts/h3-a5/references/room-s1.png",
+  "description": "an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks"
+ }
+]

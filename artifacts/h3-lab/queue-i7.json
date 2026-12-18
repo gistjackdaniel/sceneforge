@@ -1,0 +1,61 @@
+{
+ "note": "I7 of the actor identity plan: does a reference voice carry its timbre into the voice H3 gives the actor? eval-x2-close, actor A (a woman), two plain lines without delivery words or tags (lines-i7.json). R2g5pxl speaks with no reference voice; R2g5pxv adds --voice A=.local/i7/voice-low.wav, a stand-in made on this PC (2026-12-18): Windows' Zira voice at x-low pitch, slowed to 3/4 so pitch and formants drop together, median F0 118 Hz. The user's own 10-20 s recording replaces it later; the stand-in stays out of the repository like any voice. The measure is the median F0 of A's speech in each line: if the reference carries, R2g5pxv's falls toward 118 Hz from R2g5pxl's.",
+ "recipes": {
+  "R2g5pxl": {
+   "cast": "artifacts/h3-a5/cast-a-room.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro",
+    "--lines",
+    "artifacts/h3-lab/lines-i7.json"
+   ]
+  },
+  "R2g5pxv": {
+   "cast": "artifacts/h3-a5/cast-a-room.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--expression",
+    "micro",
+    "--lines",
+    "artifacts/h3-lab/lines-i7.json",
+    "--voice",
+    "A=.local/i7/voice-low.wav"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5pxl",
+   "shot": "eval-x2-close",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5pxv",
+   "shot": "eval-x2-close",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

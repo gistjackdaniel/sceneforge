@@ -1,0 +1,43 @@
+{
+ "note": "I2 of the actor identity plan: does breathing reach the clip, and from what shot size? A breathes once every 4 s (chest 3 degrees back, shoulders 5 degrees up). Wide: eval-i2-breath against eval-k1-high (its R2g5p seed 0 clip is in .local/w1/runs). Waist up: eval-i2-breath-medium against eval-i2-medium. Every clip is R2g5p at seed 0, so each pair differs only by the breath; breath_following.py scores A's idle after the wave, frames 96-192 of the 24 fps bundle (4-8 s).",
+ "recipes": {
+  "R2g5p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-i2-breath-medium",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-i2-medium",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-i2-breath",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

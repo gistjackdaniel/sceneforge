@@ -1,0 +1,109 @@
+{
+  "shot": "eval-k1-high",
+  "pack": "actor-a",
+  "takes": [
+    {
+      "name": "flustered",
+      "pitch": "B's deep bow catches her off guard; she doesn't know what to do with it and rubs the back of her neck.",
+      "compiled": {
+        "actor": "inst_fixture_actor_a",
+        "breath": {
+          "perMinute": 22,
+          "chestDegrees": 3,
+          "shoulderDegrees": 4,
+          "startFrame": 0
+        },
+        "takes": [
+          {
+            "name": "touches the back of her neck",
+            "span": {
+              "startFrame": 60,
+              "endFrame": 106
+            },
+            "applied": true,
+            "decides": [
+              "RightShoulder",
+              "RightArm",
+              "RightForeArm",
+              "RightHand"
+            ]
+          }
+        ]
+      },
+      "kept": {
+        "breath": {
+          "perMinute": 22,
+          "chestDegrees": 3,
+          "shoulderDegrees": 4,
+          "startFrame": 0
+        },
+        "takes": [
+          "touches the back of her neck"
+        ]
+      }
+    },
+    {
+      "name": "about to explain",
+      "pitch": "She takes the bow as a cue and lifts a finger, ready to tell B something.",
+      "compiled": {
+        "actor": "inst_fixture_actor_a",
+        "breath": {
+          "perMinute": 16,
+          "chestDegrees": 2,
+          "shoulderDegrees": 3,
+          "startFrame": 0
+        },
+        "takes": [
+          {
+            "name": "raises an index finger",
+            "span": {
+              "startFrame": 80,
+              "endFrame": 105
+            },
+            "applied": true,
+            "decides": [
+              "RightShoulder",
+              "RightArm",
+              "RightForeArm",
+              "RightHand"
+            ]
+          }
+        ]
+      },
+      "kept": {
+        "breath": {
+          "perMinute": 16,
+          "chestDegrees": 2,
+          "shoulderDegrees": 3,
+          "startFrame": 0
+        },
+        "takes": [
+          "raises an index finger"
+        ]
+      }
+    },
+    {
+      "name": "composed",
+      "pitch": "She lets the bow finish and waits, with one slow breath, before answering.",
+      "compiled": {
+        "actor": "inst_fixture_actor_a",
+        "breath": {
+          "perMinute": 10,
+          "chestDegrees": 3,
+          "shoulderDegrees": 4,
+          "startFrame": 0
+        },
+        "takes": []
+      },
+      "kept": {
+        "breath": {
+          "perMinute": 10,
+          "chestDegrees": 3,
+          "shoulderDegrees": 4,
+          "startFrame": 0
+        },
+        "takes": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+ "medianF0": {
+  "reference": 121.21212121212122,
+  "with": 236.16557734204792,
+  "without": 300.47610650678894
+ },
+ "voicedFrames": {
+  "reference": 812,
+  "with": 64,
+  "without": 84
+ },
+ "moved": 0.3587476260724075,
+ "window": [
+  4.0,
+  8.0
+ ]
+}
