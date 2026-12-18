@@ -5,8 +5,10 @@ import {
 } from "../../domain/render/conditionPasses";
 import { proxyDetail } from "../../domain/render/conditionBody";
 import { OPENPOSE_BODY, OPENPOSE_HAND_JOINTS } from "../../domain/render/poseKeypoints";
+import { actorDirection, type ActorStage } from "../../domain/performance/compose";
 import { actorPerformanceAt } from "../../domain/performance/take";
-import { generateHash, resolveCameraTakeFrames, selectedTake, type Shot } from "../../domain/shot";
+import { generateHash, resolveCameraTakeFrames, selectedTake } from "../../domain/shot";
+import { takeHandheld } from "../../domain/shot/handheld";
 import type { OpenConditionCapture } from "./StageViewport";
 
 const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -29,10 +31,11 @@ const png = async (rgb: Uint8Array, width: number, height: number): Promise<Uint
 /**
  * Steps the shot one model frame at a time and renders the condition channels from the live viewport.
  * `seek` sets a fractional shot-local time the panel evaluates instead of the playhead; `undefined` hands back to the playhead.
- * `busy` must make the panel evaluate pose keys, so props move with the time.
+ * `busy` must make the panel evaluate pose keys, so props move with the time. `stage` is what the panel composes its
+ * actors from, so each person's direction is the one its pose was composed under.
  */
-export function useConditionExport({ shot, aspect, capture, seek }: {
-  shot: Shot | undefined;
+export function useConditionExport({ stage, aspect, capture, seek }: {
+  stage: ActorStage | undefined;
   aspect: number;
   capture: { current: OpenConditionCapture | null };
   seek: (time: number | undefined) => void;
@@ -48,8 +51,10 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
 
   const run = useCallback(async () => {
     const open = capture.current;
-    const take = shot && selectedTake(shot);
-    if (!shot || !take || !open) return;
+    if (!stage || !open) return;
+    const { shot } = stage;
+    const take = selectedTake(shot);
+    if (!take) return;
     const spec = CONDITION_SPECS[specId];
     const size = conditionSize(spec, aspect);
     let times: number[];
@@ -60,9 +65,12 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
       return;
     }
     const cameraTruth = resolveCameraTakeFrames(take, shot, { frames: times, imageSize: [size.width, size.height] });
-    const faceAt = (persistentId: string, time: number) => {
+    // The layer the take moves as: a phone take saved without one carries its own hand (RECORDED_HAND).
+    const layer = takeHandheld(take);
+    const intent = layer && resolveCameraTakeFrames({ ...take, handheld: layer }, shot, { frames: times, imageSize: [size.width, size.height], layers: "intent" });
+    const actorOf = (persistentId: string) => {
       const subject = shot.subjects.find((item) => item.id === persistentId);
-      return subject?.kind === "human" ? actorPerformanceAt(subject, time, shot.time.fps).face : undefined;
+      return subject?.kind === "human" ? subject : undefined;
     };
     setBusy(true);
     // The capture names each instance by its subject id.
@@ -82,7 +90,11 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
         }
         if (!rendered) throw new Error(`The viewport did not reach shot frame ${time.toFixed(2)}.`);
         cameras.push({ index, shotFrame: time, seconds: time / shot.time.fps, ...rendered.camera,
-          people: rendered.people.map((person) => ({ ...person, face: faceAt(person.persistentId, time) })) });
+          ...(intent ? { intent_c2w: intent[index].c2w.map((row) => [...row]) } : {}),
+          people: rendered.people.map((person) => {
+            const actor = actorOf(person.persistentId);
+            return { ...person, face: actor && actorPerformanceAt(actor, time, shot.time.fps).face, ...(actor ? { direction: actorDirection(stage, actor, time) } : {}) };
+          }) });
         for (const channel of CONDITION_CHANNELS) {
           addTarFile(parts, `${channel}/${String(index).padStart(4, "0")}.png`, [await png(rendered.channels[channel], size.width, size.height)]);
         }
@@ -102,6 +114,7 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
         bounds: session.bounds,
         instances: session.instances.map((instance, index) => ({ ...instance, index: index + 1, color: instanceColor(index + 1) })),
         cameraConvention: "opencv_c2w",
+        ...(layer ? { camera_handheld: layer } : {}),
         body: {
           detail: "instances[].detail of an actor. high: the actor's mesh. mid: a capsule mannequin on the rig's joints, without fingers. low: that mannequin standing with the arms down, moved only by the actor's root path and heading. Faces are neutral at every detail.",
           people: "cameras[].people holds the rig's joints at every detail, also the ones the detail leaves to the video model. `visible` is tested against the body the bundle shows.",
@@ -132,7 +145,7 @@ export function useConditionExport({ shot, aspect, capture, seek }: {
       seek(undefined);
       setBusy(false);
     }
-  }, [shot, aspect, capture, seek, specId]);
+  }, [stage, aspect, capture, seek, specId]);
 
   return { busy, notice, run, specId, setSpecId };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { importShotWorld } from "../../application/services/importShotWorld";
-import { generateKimodoMotion, loadKimodoMotion } from "../../application/services/kimodoMotion";
+import { generateKimodoMotion, loadIdleLibrary, loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { environmentFromWorld } from "../../application/services/shotEnvironment";
 import type { DomainCommand } from "../../application/commands";
 import type { OutputAspectPreset } from "../../domain/rendering";
@@ -71,6 +71,26 @@ export const useShotMotion = (shot: Shot | undefined) => {
     return () => controller.abort();
   }, [graph, clips]);
   return { graph, clips, clipError, allClips };
+};
+
+/** The idle clips of the ambient layer once `wanted`; undefined while they load or while nobody wants them. */
+export const useIdleLibrary = (wanted: boolean) => {
+  const [library, setLibrary] = useState<readonly SomaMotion[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!wanted || library) return;
+    let live = true;
+    setError("");
+    loadIdleLibrary().then((loaded) => {
+      if (live) setLibrary(loaded);
+    }, (cause: unknown) => {
+      if (!live) return;
+      console.error("대기 모션 불러오기 실패", cause);
+      setError("대기 모션을 불러오지 못했습니다.");
+    });
+    return () => { live = false; };
+  }, [wanted, library]);
+  return { library: wanted ? library : undefined, error };
 };
 
 export const SceneShotControls = ({ shot, world, aspect, frame, playing, active, ready, motion, support, liveFace, selectedId, kimodo, onKimodo, onCommand, onSeek, onPlay, onPause, onClose }: SceneShotControlsProps) => {

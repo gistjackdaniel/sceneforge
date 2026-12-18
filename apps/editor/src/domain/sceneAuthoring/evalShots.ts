@@ -1,7 +1,9 @@
 import * as THREE from "three";
+import type { Ambient } from "../performance/ambient";
 import type { Breath } from "../performance/breath";
 import type { FaceTrack } from "../performance/faceTrack";
 import { applyShotCommand } from "../shot/evolve";
+import type { HandheldLayer, HandheldProfile } from "../shot/handheld";
 import type { MotionSource } from "../shot/motionConditions";
 import type { ProxyDetail, Quat, Shot, Transform, Vec3 } from "../shot/types";
 import { createPersistentIdFactory } from "../worlds/ids";
@@ -168,15 +170,23 @@ const WAIST_UP = {
 type EvalVariantSpec = {
   base: EvalShotId;
   name: string;
-  motions?: { b: keyof typeof EVAL_MOTIONS };
+  /** B's clip in place of the base's. `none` leaves B without a motion span. */
+  motions?: { b: keyof typeof EVAL_MOTIONS | "none" };
   box?: Transform;
   face?: FaceTrack;
   detail?: ProxyDetail;
   /** Breathing laid on actor A. */
   breath?: Breath;
+  /** Ambient performance of actor B. */
+  ambient?: Ambient;
   /** A camera of its own in place of the base's. */
   camera?: { name: string; keys: EvalShotSpec["keys"] };
+  /** Hand shake laid on the take. */
+  handheld?: HandheldLayer;
 };
+
+/** J1's shake: one profile at seed 1 and gain 1 on the base camera. */
+const j1Shake = (profile: HandheldProfile): HandheldLayer => ({ kind: "procedural", profile, seed: 1, gain: 1 });
 
 /**
  * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
@@ -185,6 +195,10 @@ type EvalVariantSpec = {
  * X2 frames A's head close and moves the same expressions after the wave, where A stands still.
  * K1 gives both actors one detail of the condition body and asks what the video model makes of what the bundle leaves out.
  * `eval-e-move` has no walk, so K1 also runs on `eval-h-cross`, where B walks.
+ * J1 lays one handheld profile on the camera and asks whether the video model keeps the shake; `eval-j1-none` is the
+ * same shot without it.
+ * AMB takes B's clip away, so nothing directs B: `eval-amb-still` is the frozen bystander every bundle had until now,
+ * `eval-amb-alive` the same shot with B's ambient performance, and the question is whether the video model keeps it.
  */
 export const EVAL_VARIANTS = {
   "eval-e1-wave": { base: "eval-e-move", name: "Eval · E1 · B waves instead of bowing", motions: { b: "wave" } },
@@ -222,6 +236,15 @@ export const EVAL_VARIANTS = {
   "eval-i2-breath": { base: "eval-e-move", name: "Eval · I2 · A breathes, wide", detail: "high", breath: BREATH },
   "eval-i2-medium": { base: "eval-e-move", name: "Eval · I2 · A from the waist up, no breath", detail: "high", camera: WAIST_UP },
   "eval-i2-breath-medium": { base: "eval-e-move", name: "Eval · I2 · A breathes, from the waist up", detail: "high", camera: WAIST_UP, breath: BREATH },
+  "eval-j1-none": { base: "eval-e-move", name: "Eval · J1 · no hand shake", detail: "high" },
+  "eval-j1-steady": { base: "eval-e-move", name: "Eval · J1 · steady hand shake", detail: "high", handheld: j1Shake("steady") },
+  "eval-j1-active": { base: "eval-e-move", name: "Eval · J1 · active hand shake", detail: "high", handheld: j1Shake("active") },
+  "eval-j1-walk": { base: "eval-e-move", name: "Eval · J1 · walking hand shake", detail: "high", handheld: j1Shake("walk") },
+  "eval-amb-still": { base: "eval-e-move", name: "Eval · AMB · B undirected, still", detail: "high", motions: { b: "none" } },
+  "eval-amb-alive": {
+    base: "eval-e-move", name: "Eval · AMB · B undirected, alive", detail: "high", motions: { b: "none" },
+    ambient: { version: 1, seed: 1, energy: 0.5, gaze: "auto" },
+  },
 } as const satisfies Record<string, EvalVariantSpec>;
 
 export type EvalVariantId = keyof typeof EVAL_VARIANTS;
@@ -231,10 +254,13 @@ const isVariant = (id: string): id is EvalVariantId => Object.prototype.hasOwnPr
 export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP): Shot => {
   const variant: EvalVariantSpec | undefined = isVariant(id) ? EVAL_VARIANTS[id] : undefined;
   const spec: EvalShotSpec = EVAL_SHOTS[variant?.base ?? (id as EvalShotId)];
-  const motions = spec.motions.map((motion) => variant?.motions && motion.actor === "b" ? { ...motion, clip: variant.motions.b } : motion);
+  const motions = spec.motions.flatMap((motion) => {
+    const clip = motion.actor === "b" ? variant?.motions?.b : undefined;
+    return clip === "none" ? [] : [clip ? { ...motion, clip } : motion];
+  });
   const camera = variant?.camera ? { id, ...variant.camera } : { id: variant?.base ?? id, name: spec.camera, keys: spec.keys };
   const [first, ...rest] = camera.keys.map((key) => ({ frame: key.frame, position: key.eye, rotation: lookRotation(key.eye, key.target), focalLengthMm: FOCAL_MM }));
-  const shot = createClassroomShot({
+  const classroom = createClassroomShot({
     id,
     name: variant?.name ?? spec.name,
     time: { fps: EVAL_FPS, durationFrames: EVAL_DURATION_FRAMES, origin: "clip_local" },
@@ -248,13 +274,17 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
     motions: motions.map((motion) => ({ actor: motion.actor, source: EVAL_MOTIONS[motion.clip], startFrame: 0, endFrame: EVAL_DURATION_FRAMES })),
     timestamp,
   });
-  const { face, detail, box, breath } = variant ?? {};
-  if (face || detail || breath) {
+  const shaken = variant?.handheld && applyShotCommand(classroom, { type: "SET_CAMERA_HANDHELD", shotId: classroom.id, handheld: variant.handheld }, timestamp);
+  if (shaken && !shaken.ok) throw new Error(shaken.reason);
+  const shot = shaken ? shaken.shot : classroom;
+  const { face, detail, box, breath, ambient } = variant ?? {};
+  if (face || detail || breath || ambient) {
     return { ...shot, subjects: shot.subjects.map((subject) => subject.kind !== "human" ? subject : {
       ...subject,
       ...(detail ? { proxyDetail: detail } : {}),
       ...(subject.id === PHASE1_ACTORS.a && face ? { face } : {}),
       ...(subject.id === PHASE1_ACTORS.a && breath ? { breath } : {}),
+      ...(subject.id === PHASE1_ACTORS.b && ambient ? { ambient } : {}),
     }) };
   }
   if (box) {

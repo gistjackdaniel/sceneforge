@@ -14,6 +14,9 @@ and a run record. A clip whose video and record exist is skipped.
 `--room-plate FRAME` gives as the room's picture the bundle's clean plate at that frame (`rgb_background`: the previz
 room with the actors hidden) and not the cast's room file, and the prompt then keeps the room's layout and contents.
 
+The reference-format prompt always says when an ambient performance moves an actor, read from the manifest's
+`direction`: it is the scene's state, not a recipe's choice.
+
 `--proxy-prompt` leaves out of the reference-format prompt what the control videos carry: the camera clause with a
 depth control, the timed actions with a pose control. The text then does not restate the proxy.
 
@@ -56,7 +59,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import EXPRESSION_TEXT, PREVIZ_ROLES, CastPicture, Line, back_spans, delegated_signals, reference_prompt  # noqa: E402
+from h3_prompt import EXPRESSION_TEXT, PREVIZ_ROLES, CastPicture, Line, ambient_spans, back_spans, delegated_signals, reference_prompt  # noqa: E402
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -96,6 +99,12 @@ def picture_file(picture: CastPicture, bundle: Bundle, room_plate: int | None) -
         except (KeyError, FileNotFoundError):
             raise SystemExit(f"{bundle.path} has no {name}. Export the bundle again: a bundle from before 2026-12-13 has no clean plate.")
     return Path(picture.file).read_bytes(), Path(picture.file).suffix, picture.file
+
+
+def by_subject(scene: dict, spans: dict[str, list[tuple[float, float]]]) -> dict[str, list[tuple[float, float]]]:
+    """Spans keyed by an actor's `persistentId`, keyed instead by its subject name. Actors the scene does not name drop."""
+    names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
+    return {names[actor]: runs for actor, runs in spans.items() if actor in names}
 
 
 def model_override(pair: str) -> tuple[str, str]:
@@ -472,13 +481,11 @@ def main() -> None:
                     put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(source.read_bytes()))
                 edit = (files[args.edit[0]], files[args.edit[1]])
             scene = json.loads(bundle.read("scene.json"))
-            back = None
-            if args.facing:
-                names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
-                back = {names[actor]: spans for actor, spans in back_spans(manifest).items() if actor in names}
+            back = by_subject(scene, back_spans(manifest)) if args.facing else None
+            ambient = by_subject(scene, ambient_spans(manifest))
             delegated = delegated_signals(channel for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
             previz = args.video_role if reference else None
-            prompt = (reference_prompt(scene, cast, previz=previz, back=back, delegated=delegated,
+            prompt = (reference_prompt(scene, cast, previz=previz, back=back, ambient=ambient, delegated=delegated,
                                        expression=args.expression, lines=lines,
                                        performances=tuple(subject for subject, _ in args.performance),
                                        performance_sound=args.performance_audio, voices=tuple(subject for subject, _ in args.voice),

@@ -47,6 +47,13 @@ class JointPassTest(unittest.TestCase):
         table = verdicts(FLOOR + [camera("R", "a", 0.02), pose("R", "a", 0.95, [(0, 0.9)]), leak], "floor")
         self.assertTrue(table[("R", "a", 0)]["joint"])
 
+    def test_results_that_name_no_clip_label_are_skipped(self):
+        shake = {"shot": "a", "spec": "h3-ref2va", "bands": []}
+        live = {"bundle": "a.tar", "shot": "a", "people": {}, "groups": {}}
+        table = verdicts(FLOOR + [camera("R", "a", 0.02), pose("R", "a", 0.95, [(0, 0.9)]), shake, live], "floor")
+        self.assertEqual(list(table), [("R", "a", 0)])
+        self.assertTrue(table[("R", "a", 0)]["joint"])
+
     def test_seeds_are_separate_clips(self):
         table = verdicts(FLOOR + [camera("R", "a", 0.02), pose("R", "a", 0.95, [(0, 0.9)]),
                                   camera("R", "a", 0.30, seed=1), pose("R", "a", 0.95, [(0, 0.9)], seed=1)], "floor")

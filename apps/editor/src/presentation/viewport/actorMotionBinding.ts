@@ -1,13 +1,11 @@
 import { Bone, Group, Matrix4, Quaternion, Vector3, type Object3D } from "three";
-import type { SomaSkeleton } from "../../domain/performance/take";
-import type { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
-import type { SomaFrame } from "../../domain/sceneAuthoring/somaMotion";
+import type { ActorPose } from "../../domain/performance/compose";
 import { applyLiveFace, bindFaceRig, type LiveFaceFrame } from "../scene/faceRig";
 import { applySomaFrame, bindSomaRig } from "../scene/somaRetarget";
 import { aimUpperBody } from "../scene/upperBody";
 
-/** The actor's placement at a frame and the SOMA pose its bones take: the shot's clip, a performance take, or both laid together. */
-export type ViewportActorMotion = Omit<ReturnType<typeof sampleTimelineMotion>, "source"> & { source?: { motion: SomaSkeleton; sample: SomaFrame } };
+/** The actor's placement at a frame and the SOMA pose its bones take, as `composeActorPose` lays them together. */
+export type ViewportActorMotion = ActorPose;
 
 export const bindViewportActorMotion = (placement: Object3D, model: Object3D) => {
   const root = new Group();

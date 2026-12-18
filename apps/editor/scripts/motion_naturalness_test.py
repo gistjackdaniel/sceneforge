@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from motion_naturalness import ANKLES, naturalness
+from motion_naturalness import ANKLES, actor_joints, naturalness
 
 BODY = ["nose", "neck", "right_shoulder", "right_elbow", "right_wrist", "left_shoulder", "left_elbow", "left_wrist", "right_hip",
         "right_knee", "right_ankle", "left_hip", "left_knee", "left_ankle", "right_eye", "left_eye", "right_ear", "left_ear"]
@@ -42,6 +42,16 @@ class NaturalnessTest(unittest.TestCase):
         stopping = standing(30)
         stopping[:, :, 2] += np.minimum(np.arange(30), 15)[:, None] * 0.02
         self.assertGreater(naturalness(stopping, FPS, BODY)["jerk"], 0)
+
+    def test_reads_the_joints_of_people_that_say_what_directs_them(self):
+        def person(direction: str, y: float) -> dict:
+            return {"persistentId": direction, "direction": direction, "face": None,
+                    "body": [{"world": [0.0, y, 0.0], "pixel": [0, 0], "depth": 1.0, "visible": True}] * 18}
+        manifest = {"cameras": [{"people": [person("ambient", 1.0 + frame / 100), person("still", 1.0)]} for frame in range(3)]}
+        joints = actor_joints(manifest)
+        self.assertEqual(sorted(joints), ["ambient", "still"])
+        self.assertEqual(joints["ambient"].shape, (3, 18, 3))
+        self.assertEqual(naturalness(joints["still"], FPS, BODY)["still"], 1.0)
 
 
 if __name__ == "__main__":

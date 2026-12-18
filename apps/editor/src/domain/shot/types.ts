@@ -3,7 +3,9 @@ import type { LegacyRef, RigPart } from "../worlds/sceneState";
 import type { FaceTrack } from "../performance/faceTrack";
 import type { PerformanceTake, RecordedTake } from "../performance/take";
 import type { Breath } from "../performance/breath";
+import type { Ambient } from "../performance/ambient";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
+import type { HandheldLayer, HandheldProfile } from "./handheld";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
 export type SubjectId = string & { readonly __brand: "SubjectId" };
@@ -128,6 +130,8 @@ export type PosedSubject = SubjectBase & {
   performanceTakes?: readonly PerformanceTake[];
   /** Breathing laid on the body over everything else that moves it. Humans only. */
   breath?: Breath;
+  /** How the actor lives through the frames no motion span or applied take directs. Absent, it stands still. Humans only. */
+  ambient?: Ambient;
   /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
   proxyDetail?: ProxyDetail;
   /**
@@ -264,6 +268,8 @@ export type CameraTake = {
   captureId?: string;
   /** Scratch audio recorded with the take. The bytes live in the browser's IndexedDB under `hash`. */
   audio?: TakeAudio;
+  /** Hand shake laid on the path in the camera's own axes. Absent, the camera follows its path exactly. */
+  handheld?: HandheldLayer;
 };
 
 /** `preRollMs` is the recording time before action, which is frame 0. */
@@ -488,6 +494,8 @@ export type ShotCommand =
       mapping?: CameraMotionMapping;
       captureId?: string;
       audio?: TakeAudio;
+      /** Hand shake of the new take. A phone take commits with its own hand as `RECORDED_HAND`. */
+      handheld?: HandheldLayer;
     }
   | {
       type: "SET_CAMERA_TRACK_MAPPING";
@@ -507,7 +515,10 @@ export type ShotCommand =
   | { type: "DELETE_CAMERA_TAKE"; shotId: ShotId; takeId: TakeId }
   | { type: "SET_LENS"; shotId: ShotId; lens: Lens }
   | { type: "SET_CAMERA_INTERPOLATION"; shotId: ShotId; interpolation: CameraInterpolation }
-  | { type: "APPLY_CAMERA_PRESET"; shotId: ShotId; keys: readonly [CameraKey, ...CameraKey[]] }
+  /** `handheld` lays that profile's procedural shake at gain 1 on the new take, seeded from its id. */
+  | { type: "APPLY_CAMERA_PRESET"; shotId: ShotId; keys: readonly [CameraKey, ...CameraKey[]]; handheld?: HandheldProfile }
+  /** Sets the hand shake of `takeId`, or of the selected take, and clears it when `handheld` is absent. */
+  | { type: "SET_CAMERA_HANDHELD"; shotId: ShotId; takeId?: TakeId; handheld?: HandheldLayer }
   | { type: "TRIM_KEYS"; shotId: ShotId }
   | { type: "SET_SHOT_TIME"; shotId: ShotId; fps: number; durationFrames: number }
   | { type: "RECORD_SHOT_RENDER"; shotId: ShotId; receipt: ShotRender }
@@ -527,4 +538,6 @@ export type ShotCommand =
   /** Adds the take to the actor and applies it, releasing the applied takes its span overlaps. */
   | { type: "RECORD_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; take: RecordedTake }
   | { type: "APPLY_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; takeId: string; applied: boolean }
+  /** Sets an actor's ambient performance, and clears it when `ambient` is absent. */
+  | { type: "SET_SUBJECT_AMBIENT"; shotId: ShotId; subjectId: SubjectId; ambient?: Ambient }
   | { type: "REVERT_SHOT_REVISION"; shotId: ShotId; revisionId: string };

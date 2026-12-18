@@ -50,11 +50,18 @@ import numpy as np
 from camera_metrics import Bundle, video_frames
 from h3_prompt import FACING_MIN_WIDTH, FACING_PAIRS
 
+try:
+    from scipy.optimize import linear_sum_assignment
+except ImportError:  # match falls back to trying every assignment, which is slow past five people
+    linear_sum_assignment = None
+
 PCK_FRACTION = 0.05
 SCORE_MIN = 0.3
 MAX_LAG = 12
 # OpenPose COCO-18 indices of the 12 limb joints, and the COCO-17 index the detector gives for each.
 LIMBS = {2: 6, 3: 8, 4: 10, 5: 5, 6: 7, 7: 9, 8: 12, 9: 14, 10: 16, 11: 11, 12: 13, 13: 15}
+# The same for the nose, eyes and ears.
+HEAD = {0: 0, 14: 2, 15: 1, 16: 4, 17: 3}
 LEFT_HAND, RIGHT_HAND = range(91, 112), range(112, 133)
 # Trajectories for the lag: (OpenPose index, the two OpenPose indices whose midpoint is the anchor).
 TRACKS = {"right_wrist": (4, (2, 5)), "left_wrist": (7, (2, 5)), "right_ankle": (10, (8, 11)), "left_ankle": (13, (8, 11))}
@@ -114,7 +121,7 @@ def stance_pixels(world: np.ndarray, cameras: list[dict]) -> np.ndarray:
 def detection_as_truth_order(keypoints: np.ndarray, scores: np.ndarray) -> np.ndarray:
     """(60, 2) detected pixels in the truth order, NaN where the detector is unsure or has no such point."""
     out = np.full((60, 2), np.nan)
-    for openpose, coco in LIMBS.items():
+    for openpose, coco in (LIMBS | HEAD).items():
         if scores[coco] >= SCORE_MIN:
             out[openpose] = keypoints[coco]
     for offset, hand in ((18, LEFT_HAND), (39, RIGHT_HAND)):
@@ -134,7 +141,11 @@ def match(truths: list[np.ndarray], detections: list[np.ndarray]) -> list[np.nda
         return float(np.nanmean(distance)) if np.isfinite(distance).any() else 1e9
 
     padded = detections + [missing] * len(truths)
-    best = min(permutations(range(len(padded)), len(truths)), key=lambda order: sum(cost(t, padded[i]) for t, i in zip(truths, order)))
+    costs = np.array([[cost(t, d) for d in padded] for t in truths]).reshape(len(truths), len(padded))
+    if linear_sum_assignment is None:
+        best = min(permutations(range(len(padded)), len(truths)), key=lambda order: costs[range(len(truths)), order].sum())
+    else:
+        best = linear_sum_assignment(costs)[1]
     return [padded[i] for i in best]
 
 

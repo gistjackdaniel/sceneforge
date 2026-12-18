@@ -2,11 +2,13 @@ import { z } from "zod";
 import { SCENE_COORDINATE_CONTRACT, mat4Schema, quatSchema, sceneCoordinateContractSchema } from "../worlds/coordinates";
 import { faceTrackSchema } from "../performance/faceTrack";
 import { breathSchema } from "../performance/breath";
+import { ambientSchema } from "../performance/ambient";
 import { performanceTakesSchema } from "../performance/take";
 import { legacyRefSchema } from "../worlds/sceneState";
 import { identityCalibration, identityMapping, samplesFromKeyframes } from "./cameraTrack";
 import { migrateZyxEncodedQuaternion, normalizeQuat } from "./cameraRotation";
 import { shotApprovalSchema, shotContactSchema, shotOverrideEventSchema, shotRevisionSchema } from "./editorial";
+import { handRecorded, handheldLayerSchema } from "./handheld";
 import { motionConditionGraphSchema, motionSourceSchema } from "./motionConditions";
 import { migrateCameraTakeIds } from "./takeId";
 import { PROXY_DETAILS } from "./types";
@@ -114,6 +116,7 @@ const subjectSchema = z.discriminatedUnion("kind", [
     face: faceTrackSchema.optional(),
     performanceTakes: performanceTakesSchema.optional(),
     breath: breathSchema.optional(),
+    ambient: ambientSchema.optional(),
     proxyDetail: z.enum(PROXY_DETAILS).optional(),
     instanceId: z.string().min(1).optional(),
     assetRef: assetPinSchema.optional(),
@@ -231,6 +234,7 @@ const cameraTakeSchema = z.object({
     preRollMs: z.number().finite().nonnegative(),
     durationMs: z.number().finite().positive(),
   }).optional(),
+  handheld: handheldLayerSchema.optional(),
 });
 
 const cameraSchema = z.discriminatedUnion("status", [
@@ -252,6 +256,14 @@ const cameraSchema = z.discriminatedUnion("status", [
   if (camera.status !== "ready") return;
   if (!camera.takes.some((take) => take.id === camera.selectedTakeId)) {
     ctx.addIssue({ code: "custom", message: "Selected take is not in the shot." });
+  }
+  for (const take of camera.takes) {
+    const layer = take.handheld;
+    if (layer?.kind !== "borrowed") continue;
+    const source = camera.takes.find((item) => item.id === layer.sourceTakeId);
+    if (!source || !handRecorded(source) || source.id === take.id) {
+      ctx.addIssue({ code: "custom", message: "A borrowed hand shake must name another phone take of the shot." });
+    }
   }
 });
 
@@ -477,6 +489,7 @@ const normalizeTake = (take: ParsedTake, fps: number): CameraTake => {
     rotationStorage: "quaternion_xyzw",
     ...(take.captureId ? { captureId: take.captureId } : {}),
     ...(take.audio ? { audio: { ...take.audio } } : {}),
+    ...(take.handheld ? { handheld: { ...take.handheld } } : {}),
   };
 };
 
@@ -491,7 +504,10 @@ const normalizeCamera = (
   }
   const takes = camera.takes.map((take) => normalizeTake(take, fps));
   const migrated = migrateCameraTakeIds(shotId, takes, camera.selectedTakeId);
-  const packed = migrated.takes as [CameraTake, ...CameraTake[]];
+  const renamed = new Map<string, TakeId>(takes.map((take, index) => [take.id, migrated.takes[index].id]));
+  const packed = migrated.takes.map((take): CameraTake => take.handheld?.kind === "borrowed"
+    ? { ...take, handheld: { ...take.handheld, sourceTakeId: renamed.get(take.handheld.sourceTakeId) ?? take.handheld.sourceTakeId } }
+    : take) as [CameraTake, ...CameraTake[]];
   return {
     status: "ready",
     lens: camera.lens,

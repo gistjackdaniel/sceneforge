@@ -7,6 +7,9 @@ A queue file names recipes and the clips to make with them:
                                    "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]}},
      "runs": [{"recipe": "R3s1", "shot": "eval-h-cross", "seeds": [0, 1, 2]}]}
 
+An optional `"pairs": {"eval-amb-alive": "eval-amb-still"}` names a control shot for a shot: the `live` family then
+measures each clip against the control's clip of the same recipe and seed (`liveliness.py --paired`).
+
 A clip is `<shot>-h3-<recipe>-s<seed>`, the name `run_h3_ref2va.py --tag <recipe>` gives it. Both steps skip what is
 already on disk, so a stopped queue is resumed by running the same command again.
 
@@ -15,9 +18,10 @@ second clip in one ComfyUI process failed 4 times out of 14. A failed clip is tr
 Options it does not know, such as `--comfy-dir`, `--models` and `--attention`, go to `run_h3_ref2va.py` unchanged.
 
 `measure` runs with the Python of the estimator environment (`setup_estimators.sh`). Per clip it writes
-`cam-`, `pose-` and `first-<clip>.json` into the metrics folder, and `leak-` with `--families` naming it. A clip whose
-first frame copies the room photo gets a patched copy in `<runs>/patched` and a `cam-<shot>-h3-<recipe>f1-s<seed>.json`.
-The floor of each shot (the bundle's own `rgb`, label `floor-photoreal`) is measured once.
+`cam-`, `pose-` and `first-<clip>.json` into the metrics folder, and `leak-`, `shake-` (camera_shake_metrics.py) and
+`live-` (liveliness.py) with `--families` naming them. A clip whose first frame copies the room photo gets a patched copy
+in `<runs>/patched` and a `cam-<shot>-h3-<recipe>f1-s<seed>.json`. The floor of each shot (the bundle's own `rgb`, label
+`floor-photoreal`) is measured once; the shake floor is `shake-floor-<shot>.json`, and each clip's shake is judged on it.
 
     python h3_queue.py generate artifacts/h3-lab/queue-facing.json --bundles B --runs R --comfy-dir /opt/runtimes/ComfyUI
     python h3_queue.py measure artifacts/h3-lab/queue-facing.json --bundles B --runs R --metrics M
@@ -35,7 +39,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 FLOOR = "floor-photoreal"
-FAMILIES = ("camera", "pose", "first", "leak")
+FAMILIES = ("camera", "pose", "first", "leak", "shake", "live")
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,7 @@ class Clip:
     seed: int
     cast: Path
     args: tuple[str, ...]
+    paired: str | None = None  # the control shot whose clip of the same recipe and seed `live` divides by
 
     @property
     def name(self) -> str:
@@ -60,12 +65,18 @@ def load(queue: Path) -> list[Clip]:
         if recipe is None:
             raise ValueError(f"{queue}: no recipe {run['recipe']!r}.")
         for seed in run["seeds"]:
-            clips.append(Clip(run["recipe"], run["shot"], seed, Path(recipe["cast"]), tuple(recipe["args"])))
+            clips.append(Clip(run["recipe"], run["shot"], seed, Path(recipe["cast"]), tuple(recipe["args"]),
+                              data.get("pairs", {}).get(run["shot"])))
     return clips
 
 
 def bundle(bundles: Path, shot: str) -> Path:
     return bundles / f"{shot}-h3-ref2va-conditions.tar"
+
+
+def shake_floor(shot: str, metrics: Path) -> Path:
+    """camera_shake_metrics.py --rgb of the shot's bundle, the floor every clip of the shot is judged on."""
+    return metrics / f"shake-floor-{shot}.json"
 
 
 def generate_command(clip: Clip, bundles: Path, runs: Path, extra: list[str]) -> list[str]:
@@ -99,6 +110,10 @@ def measure_commands(clip: Clip, bundles: Path, runs: Path, metrics: Path, famil
         "camera": (metrics / f"cam-{clip.name}.json", [py, str(SCRIPTS / "camera_metrics.py"), "--estimator", "vggt", *models, *common]),
         "pose": (metrics / f"pose-{clip.name}.json", [py, str(SCRIPTS / "pose_metrics.py"), *common]),
         "leak": (metrics / f"leak-{clip.name}.json", [py, str(SCRIPTS / "leak_probe.py"), *common]),
+        "shake": (metrics / f"shake-{clip.name}.json", [py, str(SCRIPTS / "camera_shake_metrics.py"), "--bundle", shot_bundle,
+                                                         "--video", video, "--floor", str(shake_floor(clip.shot, metrics))]),
+        "live": (metrics / f"live-{clip.name}.json", [py, str(SCRIPTS / "liveliness.py"), "--bundle", shot_bundle, "--video", video,
+                                                       *(["--paired", str(runs / f"{clip.paired}-h3-{clip.recipe}-s{clip.seed}.mp4")] if clip.paired else [])]),
     }
     first = metrics / f"first-{clip.name}.json"
     room = room_picture(clip, bundles, runs) if "first" in families and not first.exists() else None
@@ -112,12 +127,15 @@ def measure_commands(clip: Clip, bundles: Path, runs: Path, metrics: Path, famil
 
 def floor_commands(shot: str, bundles: Path, metrics: Path, families: tuple[str, ...], models: list[str]) -> list[tuple[Path, list[str]]]:
     py, shot_bundle = sys.executable, str(bundle(bundles, shot))
+    labelled = ["--bundle", shot_bundle, "--label", FLOOR]
     wanted = {
-        "camera": (metrics / f"cam-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "camera_metrics.py"), "--estimator", "vggt", *models]),
-        "pose": (metrics / f"pose-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "pose_metrics.py")]),
-        "leak": (metrics / f"leak-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "leak_probe.py")]),
+        "camera": (metrics / f"cam-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "camera_metrics.py"), "--estimator", "vggt", *models, *labelled]),
+        "pose": (metrics / f"pose-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "pose_metrics.py"), *labelled]),
+        "leak": (metrics / f"leak-{FLOOR}-{shot}.json", [py, str(SCRIPTS / "leak_probe.py"), *labelled]),
+        # camera_shake_metrics.py takes no label.
+        "shake": (shake_floor(shot, metrics), [py, str(SCRIPTS / "camera_shake_metrics.py"), "--bundle", shot_bundle, "--rgb"]),
     }
-    return [(out, [*command, "--bundle", shot_bundle, "--label", FLOOR, "--out", str(out)]) for family, (out, command) in wanted.items()
+    return [(out, [*command, "--out", str(out)]) for family, (out, command) in wanted.items()
             if family in families and not out.exists()]
 
 
@@ -169,7 +187,13 @@ def measure(clips: list[Clip], bundles: Path, runs: Path, metrics: Path, familie
         if not (runs / f"{clip.name}.mp4").exists():
             print(json.dumps({"clip": clip.name, "measured": False, "why": "no clip"}), flush=True)
             continue
-        run_all(measure_commands(clip, bundles, runs, metrics, families, models))
+        jobs = measure_commands(clip, bundles, runs, metrics, families, models)
+        paired = runs / f"{clip.paired}-h3-{clip.recipe}-s{clip.seed}.mp4" if clip.paired else None
+        if paired is not None and not paired.exists():
+            jobs = [job for job in jobs if job[0] != metrics / f"live-{clip.name}.json"]
+            if "live" in families:
+                print(json.dumps({"clip": clip.name, "family": "live", "measured": False, "why": f"no paired clip {paired.name}"}), flush=True)
+        run_all(jobs)
         patched = patched_camera_command(clip, bundles, runs, metrics, models) if "camera" in families else None
         run_all([patched] if patched else [])
     return failed

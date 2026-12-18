@@ -46,6 +46,8 @@ def verdicts(results: list[dict], floor: str) -> dict[Clip, dict[str, bool | Non
     camera: dict[Clip, dict] = {}
     pose: dict[Clip, dict] = {}
     for result in results:
+        if "label" not in result:  # camera_shake_metrics.py and liveliness.py results name no clip label
+            continue
         key = (result["label"], result["shot"], result.get("seed"))
         if "cam_trans_m" in result:
             camera[key] = result

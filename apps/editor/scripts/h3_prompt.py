@@ -17,7 +17,8 @@ A performance video (`performance_mask.py`) is a second kind of reference: the a
 expressions come from it, as the guide's "whose walking motion comes from <Video 1>" does for a body, and its
 retention line is an `attribute_transfer`.
 `back_spans` reads from the bundle manifest when each actor shows the back to the camera. The prompt can say so,
-because the depth and pose control videos do not tell the front of a body from its back.
+because the depth and pose control videos do not tell the front of a body from its back. `ambient_spans` reads from it
+when an ambient performance (performance/ambient.ts) moves each actor, so the prompt says when they idle.
 
 A signal goes in by one path. `delegated` names the signals that the control videos carry, and the prompt leaves those
 out, so the text does not compete with the proxy.
@@ -39,6 +40,13 @@ PREVIZ_ROLES = ("layout", "motion")
 # What the room's picture is. `photo` is a photograph of some room, which gives the look. `plate` is the previz render of
 # the shot's own room with the actors hidden, which gives the layout and what is in the room.
 ROOM_PICTURES = ("photo", "plate")
+# How the camera clause reads when the selected camera take carries a hand-shake layer (`handheld` of shot/handheld.ts),
+# by procedural profile; a recorded or borrowed layer, or a phone take without a layer, is a person's own hands.
+HANDHELD_TEXT = {"steady": "a handheld camera, held steadily with only a faint drift,",
+                 "active": "a handheld camera, with the small sway and shake of the hands that hold it,",
+                 "walk": "a handheld camera carried by someone walking, bobbing slightly with each step,",
+                 "run": "a handheld camera carried by someone running, shaking hard with each step,",
+                 "hands": "a handheld camera, with the sway and shake of the hands that hold it,"}
 # Named expressions read from ARKit weights, in the order a sentence names them. A frame shows the expression when the
 # mean of its channels reaches the level.
 EXPRESSIONS = (
@@ -271,21 +279,50 @@ def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple
     return spans
 
 
+def ambient_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple[float, float]]]:
+    """Per actor `persistentId`, the (start, end) seconds where the actor's ambient performance moves them.
+
+    A run of frames whose `direction` is `ambient` starts at its first camera's seconds and ends at the next camera's,
+    or at the shot's end. A run shorter than `min_seconds` drops.
+    """
+    cameras = manifest["cameras"]
+    shot_end = manifest["shotDurationFrames"] / manifest["shotFps"]
+    ids = dict.fromkeys(person["persistentId"] for camera in cameras for person in camera.get("people", []))
+    spans: dict[str, list[tuple[float, float]]] = {}
+    for actor in ids:
+        runs, first = [], None
+        for camera in [*cameras, None]:
+            person = next((p for p in camera.get("people", []) if p["persistentId"] == actor), None) if camera else None
+            if person and person.get("direction") == "ambient":
+                first = camera["seconds"] if first is None else first
+            elif first is not None:
+                start, end = min(first, shot_end), min(camera["seconds"] if camera else shot_end, shot_end)
+                if end - start >= min_seconds - 1e-9:
+                    runs.append((start, end))
+                first = None
+        spans[actor] = runs
+    return spans
+
+
 def delegated_signals(channels) -> frozenset[str]:
     """The signals that these control channels carry, which a proxy-aware prompt leaves out."""
     return frozenset(signal for channel in channels for signal in CHANNEL_CARRIES[channel])
 
 
 def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple[float, float]]] | None = None,
+                     ambient: dict[str, list[tuple[float, float]]] | None = None,
                      delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
                      performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False,
                      voices: tuple[str, ...] = ()) -> str:
     """`previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
 
-    `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera.
+    `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera. `ambient` maps
+    a subject name to the (start, end) seconds where the actor's ambient performance moves them (`ambient_spans`).
+    Without it, an actor with an ambient performance whom no motion span and no applied take's body directs idles
+    through the whole shot.
 
     `delegated` holds signals of `CHANNEL_CARRIES`. With `camera` the prompt drops the camera clause. With `body_timing`
-    it drops the timed actions and who stays in place. `expression` is a key of `EXPRESSION_TEXT`. `lines` are the
+    it drops the timed actions and who stays in place or idles. `expression` is a key of `EXPRESSION_TEXT`. `lines` are the
     spoken lines; a speaker gets its `(Sn)` ID in the order the speakers first talk. `performances` names the actors
     whose face follows a performance video, in the order of those videos, which are numbered after the previz video.
     `room_picture` is one of `ROOM_PICTURES`. With `performance_sound` each performance video brings its sound, the
@@ -351,8 +388,17 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
 
     people = " and ".join(labels[picture.subject] for picture in actors)
     place = f" in {labels['room']}" if room else ""
+    camera = scene.get("camera") or {}
+    take = next((take for take in camera.get("takes", []) if take.get("id") == camera.get("selectedTakeId")), {})
+    # A phone take (shot/handheld.ts handRecorded: a record take with a capture id, or with a device calibration from
+    # before capture ids) without a layer plays its path as recorded, the hands in it, as a recorded layer at gain 1
+    # does. A take recorded with the mouse has the viewport's calibration and no hands.
+    phone = take.get("source") == "record" and bool(
+        take.get("captureId") or (take.get("calibration") or {}).get("arFramework", "viewport") != "viewport")
+    shake = take.get("handheld") or ({"kind": "recorded", "gain": 1} if phone else {})
+    held = HANDHELD_TEXT[shake.get("profile", "hands")] if shake.get("gain", 0) > 0 else "the camera"
     summary = (f"[reference generation{' + audio reuse' if voiced else ''}{' + audio reference' if timbres else ''}] One continuous {duration / fps:.0f}-second shot{place}: {people} {'moves' if len(actors) == 1 else 'move'} with natural, "
-               "weighted body motion" + ("." if "camera" in delegated else " while the camera moves along a set path."))
+               "weighted body motion" + ("." if "camera" in delegated else f" while {held} moves along a set path."))
     if previz == "layout":
         summary += " The camera path and where each person stands come from <Video 1>."
     if previz == "motion":
@@ -385,7 +431,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     retention.extend(f"{audio}: reference - {labels[subject]} ({speakers[subject]}) speaks with the voice timbre and delivery of "
                      f"{audio}; its words and its recording are not copied." for subject, audio in timbres.items())
 
-    timeline = []
+    acted = []  # (start seconds, sentence) of each clip segment, spans in the order they start.
     for span in sorted(head.get("motionSpans", []), key=lambda span: span["startFrame"]):
         label = labels.get(names.get(span["subjectId"], ""))
         source = sources.get(span["sourceId"])
@@ -400,14 +446,46 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
             if start >= limit:
                 break
             end = min(limit, start + segment["frames"] / source.get("fps", fps) * fps)
-            timeline.append(f"From {_seconds(start, fps)} to {_seconds(end, fps)}, {_action(segment['prompt'], label)}.")
+            acted.append((start / fps, f"From {_seconds(start, fps)} to {_seconds(end, fps)}, {_action(segment['prompt'], label)}."))
             start = end
         if start < limit:
-            timeline[-1] = timeline[-1][:-1] + ", then holds still."
+            acted[-1] = (acted[-1][0], acted[-1][1][:-1] + ", then holds still.")
     moving = {names.get(span["subjectId"]) for span in head.get("motionSpans", [])}
-    still = [labels[picture.subject] for picture in actors if picture.subject not in moving]
+    shot_seconds = duration / fps
+    by_name = {subject.get("name"): subject for subject in scene["subjects"]}
+    if ambient is None:
+        ambient = {name: [(0.0, shot_seconds)] for name, subject in by_name.items() if subject.get("ambient") and name not in moving
+                   and not any(take.get("applied") and take.get("body") for take in subject.get("performanceTakes", []))}
+
+    def idling(subject: str) -> tuple[str, str]:
+        """How an idling actor's sentence ends, for a stretch and for the whole shot, by the gaze of its ambient performance."""
+        gaze = (by_name.get(subject, {}).get("ambient") or {}).get("gaze", "auto")
+        watched = names.get(gaze["subjectId"]) if isinstance(gaze, dict) else None
+        if gaze == "none":
+            return ("breathing and shifting their weight",) * 2
+        if watched in labels and watched != "room":
+            return (f"breathing, shifting their weight and watching {labels[watched]}",) * 2
+        return "breathing, shifting their weight and glancing around", "breathing, shifting their weight and glancing around now and then"
+
+    whole, idled = [], []
+    for picture in actors:
+        runs = ambient.get(picture.subject, [])
+        if picture.subject not in moving and any(start <= 0.1 and end >= shot_seconds - 0.1 for start, end in runs):
+            whole.append(picture.subject)
+        else:
+            idled.extend((start, f"From {start:.1f} s to {end:.1f} s, {labels[picture.subject]} stands where they are, "
+                                 f"{idling(picture.subject)[0]}.") for start, end in runs)
+    # With idle stretches, clips and stretches in time order, a clip first at the same start. Without, the clips keep the
+    # order of their spans, so a segment can follow a later span's start.
+    timeline = [sentence for _, sentence in (sorted(acted + idled, key=lambda entry: entry[0]) if idled else acted)]
+    groups: dict[str, list[str]] = {}
+    for subject in whole:
+        groups.setdefault(idling(subject)[1], []).append(labels[subject])
+    idle = [f"{' and '.join(group)} {'stands' if len(group) == 1 else 'stand'} where they are through the whole shot, {words}."
+            for words, group in groups.items()]
+    still = [labels[picture.subject] for picture in actors if picture.subject not in moving and not ambient.get(picture.subject)]
     if "body_timing" in delegated:
-        timeline, still = [], []
+        timeline, still, idle = [], [], []
     if previz == "motion" and actors:
         timeline.append("Through the whole shot, each person's body performs what their gray figure in <Video 1> does, moment by moment.")
     timeline.extend(f"Through the whole shot, {labels[subject]}'s face performs what {video} shows, moment by moment."
@@ -425,14 +503,14 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     objects = [f"{'An' if subject['name'][:1].lower() in 'aeiou' else 'A'} {subject['name'].lower()} stands in {where} and does not move."
                for subject in scene["subjects"] if subject.get("kind") == "object" and subject.get("name")]
     first_seen = " ".join(f"{labels[picture.subject]} is {picture.description}." for picture in actors)
-    shot_seconds = duration / fps
     for picture in actors:
         for start, end in (back or {}).get(picture.subject, []):
             when = "for the whole shot" if start < 0.05 and end > shot_seconds - 0.05 else f"from {start:.1f} s to {end:.1f} s"
             timeline.append(f"{labels[picture.subject]} has their back to the camera {when}: the camera sees the back of their "
                             "head and body, not their face.")
     description = " ".join([
-        f"[Shot 1] {first_seen}", *objects, *timeline, *([f"{' and '.join(still)} stays in place."] if still else []),
+        f"[Shot 1] {first_seen}", *objects, *timeline,
+        *([f"{' and '.join(still)} {'stays' if len(still) == 1 else 'stay'} in place."] if still else []), *idle,
         "Arms, hands and fingers move naturally and the people shift their weight as real people do.",
         *([f"The scene stays inside {labels['room']}."] if room else [])])
 

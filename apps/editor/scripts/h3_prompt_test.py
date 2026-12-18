@@ -1,6 +1,6 @@
 import unittest
 
-from h3_prompt import CastPicture, Line, back_spans, delegated_signals, expression_beats, expression_spans, reference_prompt
+from h3_prompt import CastPicture, Line, ambient_spans, back_spans, delegated_signals, expression_beats, expression_spans, reference_prompt
 
 SCENE = {
     "time": {"fps": 16, "durationFrames": 128},
@@ -223,6 +223,129 @@ class ReferencePromptTest(unittest.TestCase):
         self.assertNotIn("walks forward", prompt)
         self.assertNotIn("<Subject 3>", prompt)
 
+    def test_an_undirected_actor_with_an_ambient_performance_idles_instead_of_staying_in_place(self):
+        unled = {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1", "motionSpans": [SCENE["revisions"][1]["motionSpans"][1]]}]}
+        self.assertIn("<Subject 2> stays in place.", reference_prompt(unled, CAST, previz=None))
+        alive = {**unled, "subjects": [unled["subjects"][0], {**unled["subjects"][1], "ambient": {"version": 1, "seed": 1, "energy": 0.5, "gaze": "auto"}}]}
+        prompt = reference_prompt(alive, CAST, previz=None)
+        self.assertNotIn("stays in place", prompt)
+        self.assertIn("<Subject 2> stands where they are through the whole shot, breathing, shifting their weight and glancing "
+                      "around now and then.", prompt)
+        self.assertNotIn("glancing around", reference_prompt(alive, CAST, previz=None, delegated=frozenset({"body_timing"})))
+
+    def test_an_actor_idles_after_their_span_ends(self):
+        scene = {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1", "motionSpans": [
+            {"subjectId": "inst_b", "sourceId": "step", "startFrame": 0, "endFrame": 64}, SCENE["revisions"][1]["motionSpans"][1]]}],
+                 "motionSources": {**SCENE["motionSources"], "step": {"prompt": "A person takes a step forward.", "fps": 30, "frameCount": 60}}}
+        prompt = reference_prompt(scene, CAST, previz=None, ambient={"B": [(4.0, 8.0)]})
+        self.assertIn("From 0.0 s to 2.0 s, <Subject 2> takes a step forward, then holds still. From 0.0 s to 4.0 s, <Subject 1> stands "
+                      "in place and warmly waves their right hand, then holds still. From 4.0 s to 8.0 s, <Subject 2> stands where they "
+                      "are, breathing, shifting their weight and glancing around. ", prompt)
+        self.assertNotIn("through the whole shot", prompt)
+        self.assertNotIn("stays in place", prompt)
+        self.assertNotIn("stands where they are", reference_prompt(scene, CAST, previz=None, ambient={"B": [(4.0, 8.0)]},
+                                                                   delegated=frozenset({"body_timing"})))
+
+    def test_an_actor_idles_until_their_span_starts(self):
+        prompt = reference_prompt(SCENE, CAST, previz=None, ambient={"B": [(0.0, 2.0)]})
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 1> stands in place and warmly waves their right hand, then holds still. "
+                      "From 0.0 s to 2.0 s, <Subject 2> stands where they are, breathing, shifting their weight and glancing around. "
+                      "From 2.0 s to 8.0 s, <Subject 2> waves with the left hand and walks forward. ", prompt)
+
+    def test_with_idle_stretches_every_timed_sentence_is_in_time_order(self):
+        # A's clip has two segments, so A's second one starts after B's span: B's idle must still follow B's step.
+        scene = {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1", "motionSpans": [
+            {"subjectId": "inst_a", "sourceId": "two", "startFrame": 0, "endFrame": 128},
+            {"subjectId": "inst_b", "sourceId": "step", "startFrame": 16, "endFrame": 48}]}],
+                 "motionSources": {"two": {"prompt": "", "fps": 16, "frameCount": 128, "segments": [
+                     {"prompt": "A person waves.", "frames": 64}, {"prompt": "A person bows.", "frames": 64}]},
+                     "step": {"prompt": "A person takes a step forward.", "fps": 16, "frameCount": 32}}}
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 1> waves. From 1.0 s to 3.0 s, <Subject 2> takes a step forward. From 3.0 s to "
+                      "8.0 s, <Subject 2> stands where they are, breathing, shifting their weight and glancing around. From 4.0 s to "
+                      "8.0 s, <Subject 1> bows. ", reference_prompt(scene, CAST, previz=None, ambient={"B": [(3.0, 8.0)]}))
+        # Without one, the clips keep the order of their spans, as before ambient performances.
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 1> waves. From 4.0 s to 8.0 s, <Subject 1> bows. From 1.0 s to 3.0 s, "
+                      "<Subject 2> takes a step forward, then holds still. ", reference_prompt({**scene, "revisions": [
+                          SCENE["revisions"][0], {"id": "r1", "motionSpans": [*scene["revisions"][1]["motionSpans"][:1],
+                                                                              {**scene["revisions"][1]["motionSpans"][1], "endFrame": 128}]}]},
+                                                                                         CAST, previz=None, ambient={}))
+
+    def test_idling_through_the_whole_shot_allows_a_tenth_of_a_second_at_each_end(self):
+        unled = {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1", "motionSpans": [SCENE["revisions"][1]["motionSpans"][1]]}]}
+        self.assertIn("<Subject 2> stands where they are through the whole shot,",
+                      reference_prompt(unled, CAST, previz=None, ambient={"B": [(0.05, 7.95)]}))
+        partly = reference_prompt(unled, CAST, previz=None, ambient={"B": [(0.0, 7.5)]})
+        self.assertIn("From 0.0 s to 7.5 s, <Subject 2> stands where they are, breathing, shifting their weight and glancing around.", partly)
+        self.assertNotIn("through the whole shot", partly)
+        self.assertNotIn("stands where they are", reference_prompt(unled, CAST, previz=None, ambient={}))
+
+    def test_an_applied_take_with_a_body_directs_an_actor_with_an_ambient_performance(self):
+        def taken(applied: bool, body: bool) -> dict:
+            take = {"id": "take-1", "applied": applied, "span": {"startFrame": 0, "endFrame": 128}, "face": {},
+                    **({"body": {"frames": []}} if body else {})}
+            ambient = {"version": 1, "seed": 1, "energy": 0.5, "gaze": "auto"}
+            return {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1", "motionSpans": [SCENE["revisions"][1]["motionSpans"][1]]}],
+                    "subjects": [SCENE["subjects"][0], {**SCENE["subjects"][1], "ambient": ambient, "performanceTakes": [take]}]}
+        self.assertNotIn("stands where they are", reference_prompt(taken(applied=True, body=True), CAST, previz=None))
+        self.assertIn("<Subject 2> stands where they are through the whole shot,", reference_prompt(taken(applied=True, body=False), CAST, previz=None))
+        self.assertIn("<Subject 2> stands where they are through the whole shot,", reference_prompt(taken(applied=False, body=True), CAST, previz=None))
+
+    def test_the_gaze_of_an_ambient_performance_sets_what_the_actor_looks_at(self):
+        def idle(gaze_a, gaze_b) -> dict:
+            return {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1"}], "subjects": [
+                {**SCENE["subjects"][0], "ambient": {"version": 1, "seed": 1, "energy": 0.5, "gaze": gaze_a}},
+                {**SCENE["subjects"][1], "ambient": {"version": 1, "seed": 2, "energy": 0.5, "gaze": gaze_b}}]}
+        self.assertIn("<Subject 1> and <Subject 2> stand where they are through the whole shot, breathing, shifting their weight and "
+                      "glancing around now and then. ", reference_prompt(idle("auto", "auto"), CAST, previz=None))
+        self.assertIn("<Subject 1> and <Subject 2> stand where they are through the whole shot, breathing and shifting their weight. ",
+                      reference_prompt(idle("none", "none"), CAST, previz=None))
+        watching = reference_prompt(idle("auto", {"subjectId": "inst_a"}), CAST, previz=None)
+        self.assertIn("<Subject 1> stands where they are through the whole shot, breathing, shifting their weight and glancing around "
+                      "now and then. <Subject 2> stands where they are through the whole shot, breathing, shifting their weight and "
+                      "watching <Subject 1>. ", watching)
+        self.assertIn("From 4.0 s to 8.0 s, <Subject 2> stands where they are, breathing, shifting their weight and watching <Subject 1>. ",
+                      reference_prompt(idle("auto", {"subjectId": "inst_a"}), CAST, previz=None, ambient={"A": [(0.0, 8.0)], "B": [(4.0, 8.0)]}))
+        self.assertIn("From 4.0 s to 8.0 s, <Subject 2> stands where they are, breathing and shifting their weight. ",
+                      reference_prompt(idle("auto", "none"), CAST, previz=None, ambient={"A": [(0.0, 8.0)], "B": [(4.0, 8.0)]}))
+        # A subject without a label cannot be named, so the actor glances around, as with `auto`.
+        self.assertIn("<Subject 1> and <Subject 2> stand where they are through the whole shot, breathing, shifting their weight and "
+                      "glancing around now and then. ", reference_prompt(idle({"subjectId": "inst_gone"}, "auto"), CAST, previz=None))
+        alone = reference_prompt(idle({"subjectId": "inst_b"}, "auto"), [CAST[0], CAST[2]], previz=None)
+        self.assertIn("<Subject 1> stands where they are through the whole shot, breathing, shifting their weight and glancing around "
+                      "now and then. ", alone)
+
+    def test_two_actors_who_stay_in_place_stay_in_place_together(self):
+        unled = {**SCENE, "revisions": [SCENE["revisions"][0], {"id": "r1"}]}
+        self.assertIn("<Subject 1> and <Subject 2> stay in place. ", reference_prompt(unled, CAST, previz=None))
+
+    def test_a_hand_shake_layer_on_the_selected_take_makes_the_camera_handheld(self):
+        def shot(handheld: dict | None) -> dict:
+            takes = [{"id": "t0"}, {"id": "t1", **({"handheld": handheld} if handheld else {})}]
+            return {**SCENE, "camera": {"selectedTakeId": "t1", "takes": takes}}
+        self.assertIn("while the camera moves along a set path.", reference_prompt(shot(None), CAST, previz=None))
+        self.assertIn("while a handheld camera carried by someone walking, bobbing slightly with each step, moves along a set path.",
+                      reference_prompt(shot({"kind": "procedural", "profile": "walk", "seed": 1, "gain": 1}), CAST, previz=None))
+        self.assertIn("while a handheld camera, with the sway and shake of the hands that hold it, moves along a set path.",
+                      reference_prompt(shot({"kind": "recorded", "cutoffHz": 0.5, "gain": 1}), CAST, previz=None))
+        self.assertIn("while the camera moves along a set path.",
+                      reference_prompt(shot({"kind": "procedural", "profile": "run", "seed": 1, "gain": 0}), CAST, previz=None))
+        unselected = {**SCENE, "camera": {"selectedTakeId": "t0", "takes": [{"id": "t0"}, {"id": "t1", "handheld": {"profile": "run", "gain": 1}}]}}
+        self.assertIn("while the camera moves along a set path.", reference_prompt(unselected, CAST, previz=None))
+
+    def test_a_phone_take_without_a_layer_carries_the_hands_that_held_it(self):
+        def shot(source: str, handheld: dict | None = None, capture: str | None = "phone-1") -> dict:
+            take = {"id": "t1", "source": source, **({"captureId": capture} if capture else {}), **({"handheld": handheld} if handheld else {})}
+            return {**SCENE, "camera": {"selectedTakeId": "t1", "takes": [take]}}
+        hands = "while a handheld camera, with the sway and shake of the hands that hold it, moves along a set path."
+        self.assertIn(hands, reference_prompt(shot("record"), CAST, previz=None))
+        self.assertEqual(reference_prompt(shot("record"), CAST, previz=None),
+                         reference_prompt(shot("record", {"kind": "recorded", "cutoffHz": 0.5, "gain": 1}), CAST, previz=None))
+        self.assertIn("while the camera moves along a set path.",
+                      reference_prompt(shot("record", {"kind": "recorded", "cutoffHz": 0.5, "gain": 0}), CAST, previz=None))
+        self.assertIn("while the camera moves along a set path.", reference_prompt(shot("manual", capture=None), CAST, previz=None))
+        # A take recorded with the mouse in the viewport has no capture id and no hands.
+        self.assertIn("while the camera moves along a set path.", reference_prompt(shot("record", capture=None), CAST, previz=None))
+
     def test_says_when_an_actor_shows_the_back(self):
         prompt = reference_prompt(SCENE, CAST, previz=None, back={"B": [(0.0, 3.5)]})
         self.assertIn("<Subject 2> has their back to the camera from 0.0 s to 3.5 s", prompt.splitlines()[3])
@@ -289,6 +412,22 @@ class BackSpansTest(unittest.TestCase):
     def test_a_short_flicker_is_not_a_turn(self):
         self.assertEqual(back_spans(manifest(["away"] * 10 + ["toward"] * 2 + ["away"] * 10)), {"b": [(0.0, 2.2)]})
         self.assertEqual(back_spans(manifest(["toward"] * 10 + ["away"] * 2 + ["toward"] * 10)), {"b": []})
+
+
+class AmbientSpansTest(unittest.TestCase):
+    def test_finds_where_an_ambient_performance_moves_each_actor(self):
+        # 10 fps cameras over a 2 s shot: the last three are past the shot's end.
+        directions = ["ambient"] * 6 + ["directed"] * 4 + ["ambient"] * 2 + ["still"] * 3 + ["ambient"] * 7 + ["directed"]
+        cameras = [{"seconds": index / 10, "people": [{"persistentId": "a", "direction": "directed"},
+                                                      {"persistentId": "b", "direction": direction}]}
+                   for index, direction in enumerate(directions)]
+        spans = ambient_spans({"fps": 10, "shotDurationFrames": 32, "shotFps": 16, "cameras": cameras})
+        # The 0.2 s run from 1.0 s drops; the last run ends at the shot's end, not at the camera that ends it.
+        self.assertEqual(spans, {"a": [], "b": [(0.0, 0.6), (1.5, 2.0)]})
+
+    def test_a_person_without_a_direction_is_not_ambient(self):
+        cameras = [{"seconds": index / 10, "people": [{"persistentId": "b"}]} for index in range(20)]
+        self.assertEqual(ambient_spans({"fps": 10, "shotDurationFrames": 32, "shotFps": 16, "cameras": cameras}), {"b": []})
 
 
 if __name__ == "__main__":

@@ -55,6 +55,8 @@
 .scene-drawer input, .scene-drawer select, .scene-drawer textarea { color: #e0e8e2; background: #111713; border: 1px solid #354038; border-radius: 4px; padding: 7px 8px; min-width: 0; font-size: 11px; font: inherit; }
 .scene-drawer textarea { resize: vertical; min-height: 64px; }
 .scene-drawer input[type="range"] { padding: 0; accent-color: var(--scene-accent); }
+.scene-drawer label:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; }
+.scene-drawer input[type="checkbox"] { width: auto; margin: 0; padding: 0; accent-color: var(--scene-accent); }
 .scene-drawer input[type="color"] { height: 32px; padding: 3px; }
 .scene-section-label { margin: 20px 0 12px; padding-top: 14px; border-top: 1px solid var(--scene-border); font-size: 9px; color: var(--scene-muted); letter-spacing: 0.8px; text-transform: uppercase; }
 .scene-button-group { display: flex; gap: 4px; flex-wrap: wrap; }

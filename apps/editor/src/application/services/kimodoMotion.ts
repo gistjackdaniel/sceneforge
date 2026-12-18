@@ -1,3 +1,4 @@
+import { AMBIENT_IDLE_SOURCES, sliceSomaMotion } from "../../domain/performance/ambient";
 import { somaMotionSchema, type SomaGenerationRequest, type SomaMotion } from "../../domain/sceneAuthoring/somaMotion";
 import { motionSourceSchema, type MotionSource } from "../../domain/shot/motionConditions";
 
@@ -18,6 +19,21 @@ export const loadKimodoMotion = async (source: MotionSource, signal?: AbortSigna
     throw new Error("Kimodo 모션 파일의 정보가 저장된 버전과 다릅니다.");
   }
   return motion;
+};
+
+let idleLibrary: Promise<readonly SomaMotion[]> | undefined;
+
+/** The clips of `AMBIENT_IDLE_SOURCES` cut to their idle windows, fetched once a page. A failed fetch is tried again on the next call. */
+export const loadIdleLibrary = (): Promise<readonly SomaMotion[]> => {
+  idleLibrary ??= Promise.all(AMBIENT_IDLE_SOURCES.map(async ({ uri, fromSeconds, toSeconds }) => {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error("대기 모션 파일을 불러오지 못했습니다.");
+    return sliceSomaMotion(somaMotionSchema.parse(await response.json()), fromSeconds, toSeconds);
+  })).catch((error: unknown) => {
+    idleLibrary = undefined;
+    throw error;
+  });
+  return idleLibrary;
 };
 
 /** Ask the local runtime to generate a clip. The shot is edited only after media validation. */

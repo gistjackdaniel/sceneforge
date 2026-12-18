@@ -1,5 +1,5 @@
 import type { Shot } from "../shot/types";
-import { sampleCameraPose, sampleSubjectPose, selectedTake } from "../shot/queries";
+import { resolveCameraTakeFrames, sampleSubjectPose, selectedTake } from "../shot/queries";
 import { materializeAttachments, resolveContacts, type AttachmentSpan } from "./contacts";
 import { SMPLX_PART_JOINT, type ContactEvent, type InteractionPreviewRecord, type RigPart, type SubjectBinding } from "./contract";
 import { SHOT_EULER_ORDER, eulerToQuaternion } from "../shot/eulerAdapter";
@@ -206,7 +206,8 @@ const labelFor = (shot: Shot, subjectId: string): string =>
 
 /**
  * Sample the shot at an integer frame.
- * Root pose and the camera come from the shot. Joints come from `poses`.
+ * Root pose and the camera come from the shot; the camera resolves as the shot camera does, hand shake included.
+ * Joints come from `poses`.
  * Does not write the shot or the preview.
  */
 export const samplePlayback = (
@@ -243,7 +244,7 @@ export const samplePlayback = (
   const take = selectedTake(shot);
   const idle: PlaybackFrame["camera"] = { takeId: take?.id ?? "", position: [0, 1.6, 3], rotation: quatIdentity() };
   const sampledCamera = take && shot.camera.status === "ready"
-    ? sampleCameraPose(take, clamped, shot.camera.interpolation)
+    ? resolveCameraTakeFrames(take, shot, { frames: [clamped] })[0]
     : undefined;
   const camera: PlaybackFrame["camera"] = sampledCamera && take
     ? { takeId: take.id, position: asVec3(sampledCamera.position), rotation: asQuat(sampledCamera.rotation) }

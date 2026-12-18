@@ -1,4 +1,5 @@
 import { eulerToQuaternion } from "../shot/euler";
+import type { HandheldProfile } from "../shot/handheld";
 import type { CameraKeyframe } from "./cameraPath";
 
 export type CameraRigPreset =
@@ -66,13 +67,14 @@ const keyframe = (
 /**
  * Build CameraRigNode params and CameraPathNode keyframes for a preset.
  * Does not create a model-named node. User may edit keyframes afterward.
+ * `handheld` holds the camera still and names the profile of procedural shake a shot take lays over it.
  */
 export const buildRigPreset = (input: {
   preset: CameraRigPreset;
   durationFrames: number;
   start: CameraPoseInput;
   focalLengthMm?: number;
-}): { rig: CameraRigParams; keyframes: CameraKeyframe[] } => {
+}): { rig: CameraRigParams; keyframes: CameraKeyframe[]; handheld?: HandheldProfile } => {
   const duration = Math.max(2, Math.round(input.durationFrames));
   const endFrame = duration - 1;
   const start = input.start.position;
@@ -133,14 +135,6 @@ export const buildRigPreset = (input: {
     case "crane":
       keyframes = add(0.4, 1.8, -0.8, [-0.25, 0.15, 0]);
       break;
-    case "handheld":
-      keyframes = [
-        keyframe(0, start, rot, focal),
-        keyframe(Math.round(endFrame * 0.33), [start[0] + 0.04, start[1] + 0.03, start[2] - 0.02], [rot[0] + 0.02, rot[1] - 0.03, rot[2]], focal),
-        keyframe(Math.round(endFrame * 0.66), [start[0] - 0.03, start[1] - 0.02, start[2] + 0.03], [rot[0] - 0.02, rot[1] + 0.02, rot[2]], focal),
-        keyframe(endFrame, [start[0] + 0.02, start[1] + 0.01, start[2]], rot, focal),
-      ];
-      break;
     default:
       keyframes = [keyframe(0, start, rot, focal)];
   }
@@ -153,6 +147,7 @@ export const buildRigPreset = (input: {
       startRotation: rot,
     },
     keyframes,
+    ...(input.preset === "handheld" ? { handheld: "active" as const } : {}),
   };
 };
 

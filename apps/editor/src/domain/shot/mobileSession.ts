@@ -5,7 +5,7 @@ import { normalizeQuat } from "./cameraRotation";
 import { CameraTrackInputError, type CameraTrackCapture, type CameraTrackInputAdapter } from "./cameraTrack";
 import { devicePoseToScenePose, poseFromColumnMajor, type DeviceFramework } from "./deviceFrame";
 import { trackingEventsForLoss } from "./trackingContinuity";
-import type { Shot, TrackingState, Vec3 } from "./types";
+import type { Quat, Shot, TrackingState, Vec3 } from "./types";
 
 const vec3 = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 const quat = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]);
@@ -124,13 +124,33 @@ const poseOf = (framework: DeviceFramework, pose: MobileCameraSession["frames"][
 type MobileSessionClock = { shot: Pick<Shot, "time">; originTimestampNs?: number };
 
 /**
+ * Slerp that stays exact for the small turns between device samples, where the usual normalised-lerp shortcut is off
+ * by about 1e-6 degrees.
+ */
+const slerp = (from: Quat, to: Quat, amount: number): [number, number, number, number] => {
+  const sign = from[0] * to[0] + from[1] * to[1] + from[2] * to[2] + from[3] * to[3] < 0 ? -1 : 1;
+  const end = to.map((value) => value * sign);
+  const angle = 2 * Math.atan2(
+    Math.hypot(...end.map((value, axis) => value - from[axis])),
+    Math.hypot(...end.map((value, axis) => value + from[axis])),
+  );
+  if (angle === 0) return normalizeQuat(from);
+  const left = Math.sin((1 - amount) * angle) / Math.sin(angle);
+  const right = Math.sin(amount * angle) / Math.sin(angle);
+  return normalizeQuat(from.map((value, axis) => value * left + end[axis] * right));
+};
+
+/**
  * Read a recorded ARKit, ARCore, or WebXR session as a `CameraTrackCapture`.
  * Axis conversion happens here. World calibration, loss fill, and drift stay layers.
  * The clock is the shot's integer frame rate at the time of the call, so a take recorded
  * against an older clock still lands on the current one.
- * Elapsed device seconds go through `secondsToFrame` (nearest frame, half up); when several samples
- * land on one frame, the one nearest the frame time wins. Samples before the origin are dropped.
- * The origin defaults to the first sample.
+ * Every shot frame from the one nearest the first sample to the one nearest the last (`secondsToFrame`, half up)
+ * gets a sample. Its pose is the device's at the frame's own time: position lerped and rotation slerped between the
+ * two samples around it, and its `deviceTimestampNs` is that time on the device clock, rounded to the nanosecond.
+ * Past either end, or when the two samples are not both tracked normally, the frame takes the nearer sample as it is,
+ * with that sample's timestamp and tracking state. Samples before the origin are dropped. The origin defaults to the
+ * first sample.
  */
 export const captureMobileSession = (session: MobileCameraSession, clock: MobileSessionClock): CameraTrackCapture => {
   const fps = clock.shot.time?.fps;
@@ -138,28 +158,41 @@ export const captureMobileSession = (session: MobileCameraSession, clock: Mobile
   const ordered = [...session.frames].sort((left, right) => left.timestampNs - right.timestampNs);
   const first = ordered[0];
   const origin = clock.originTimestampNs ?? first?.timestampNs ?? 0;
-  type SessionSample = CameraTrackCapture["samples"][number] & { trackingState: TrackingState };
-  const byFrame = new Map<number, SessionSample>();
-  for (const frame of ordered) {
-    const elapsedNs = frame.timestampNs - origin;
-    if (elapsedNs < 0) continue;
-    const index = secondsToFrame(elapsedNs / 1e9, fps);
-    const kept = byFrame.get(index);
-    const offset = (timestampNs: number) => Math.abs(timestampNs - origin - index * 1e9 / fps);
-    if (kept?.deviceTimestampNs !== undefined && offset(kept.deviceTimestampNs) <= offset(frame.timestampNs)) continue;
+  const recorded = ordered.filter((frame) => frame.timestampNs >= origin).map((frame) => {
     const scene = poseOf(session.framework, frame.pose, session.cameraLocal ?? "gl");
-    byFrame.set(index, {
-      frame: index,
-      position: [scene.position[0], scene.position[1], scene.position[2]],
+    return {
+      timestampNs: frame.timestampNs,
+      position: scene.position,
       rotation: normalizeQuat(scene.rotation),
-      deviceTimestampNs: frame.timestampNs,
-      timecode: frameToTimecode(index, fps),
       trackingState: TRACKING_STATE[frame.trackingState],
       focalLengthMm: frame.intrinsics?.focalLengthMm ?? session.intrinsics?.focalLengthMm,
+    };
+  });
+  const last = recorded[recorded.length - 1];
+  if (!last) throw new CameraTrackInputError("Mobile session has no frames on the shot clock.");
+  type SessionSample = CameraTrackCapture["samples"][number] & { trackingState: TrackingState };
+  const samples: SessionSample[] = [];
+  let after = 0;
+  for (let index = secondsToFrame((recorded[0].timestampNs - origin) / 1e9, fps); index <= secondsToFrame((last.timestampNs - origin) / 1e9, fps); index += 1) {
+    const time = origin + (index * 1e9) / fps;
+    while (after < recorded.length - 1 && recorded[after].timestampNs < time) after += 1;
+    const next = recorded[after];
+    const previous = recorded[Math.max(0, next.timestampNs >= time ? after - 1 : after)];
+    const between = previous.timestampNs < time && time < next.timestampNs
+      && previous.trackingState === "normal" && next.trackingState === "normal";
+    const nearer = time - previous.timestampNs <= next.timestampNs - time ? previous : next;
+    const amount = between ? (time - previous.timestampNs) / (next.timestampNs - previous.timestampNs) : 0;
+    const mix = (axis: number) => previous.position[axis] + (next.position[axis] - previous.position[axis]) * amount;
+    samples.push({
+      frame: index,
+      position: between ? [mix(0), mix(1), mix(2)] : [nearer.position[0], nearer.position[1], nearer.position[2]],
+      rotation: between ? slerp(previous.rotation, next.rotation, amount) : nearer.rotation,
+      deviceTimestampNs: between ? Math.round(time) : nearer.timestampNs,
+      timecode: frameToTimecode(index, fps),
+      trackingState: between ? "normal" : nearer.trackingState,
+      focalLengthMm: nearer.focalLengthMm,
     });
   }
-  const samples = [...byFrame.values()];
-  if (samples.length === 0) throw new CameraTrackInputError("Mobile session has no frames on the shot clock.");
   return {
     samples,
     intrinsics: intrinsicsFrom(session.intrinsics ?? first?.intrinsics),

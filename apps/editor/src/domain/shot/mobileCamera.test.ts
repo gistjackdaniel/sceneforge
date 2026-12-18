@@ -216,6 +216,56 @@ describe("mobile session frame", () => {
       message: "Mobile session needs Shot.time.fps.",
     });
   });
+
+  it("takes a 30 deg/s pan from a 30 Hz phone onto a 24 fps clock at each frame's own time", async () => {
+    const yawAt = (timestampNs: number): Quat => {
+      const half = ((30 * timestampNs) / 1e9) * (Math.PI / 360);
+      return [0, Math.sin(half), 0, Math.cos(half)];
+    };
+    const device = Array.from({ length: 61 }, (_, index) => Math.round((index * 1e9) / 30));
+    const capture = await readCameraTrackCapture(createMobileSessionAdapter({
+      framework: "arkit",
+      frames: device.map((timestampNs) => ({ timestampNs, pose: { kind: "quaternion", position: [0, 1.5, 0], rotation: yawAt(timestampNs) }, trackingState: "normal" })),
+    }, { shot: shotClock(24), originTimestampNs: 0 }));
+    const frameNs = (frame: number) => (frame * 1e9) / 24;
+    const degreesApart = (left: Quat, right: Quat) => {
+      const gap = Math.min(Math.hypot(...left.map((value, axis) => value - right[axis])), Math.hypot(...left.map((value, axis) => value + right[axis])));
+      return 4 * Math.asin(gap / 2) * (180 / Math.PI);
+    };
+    expect(capture.samples.map((sample) => sample.frame)).toEqual(Array.from({ length: 49 }, (_, frame) => frame));
+    const error = capture.samples.map((sample) =>
+      degreesApart(sample.rotation, devicePoseToScenePose("arkit", { position: [0, 1.5, 0], rotation: yawAt(frameNs(sample.frame)) }).rotation));
+    expect(Math.max(...error)).toBeLessThan(1e-6);
+    expect(capture.samples.map((sample) => sample.deviceTimestampNs)).toEqual(capture.samples.map((sample) => Math.round(frameNs(sample.frame))));
+    // The nearest phone sample is up to 1/60 s, half a degree of this pan, from a frame's time.
+    const nearest = capture.samples.map((sample) => Math.min(...device.map((timestampNs) => Math.abs(timestampNs - frameNs(sample.frame)))));
+    expect((30 * Math.max(...nearest)) / 1e9).toBeCloseTo(0.5, 3);
+  });
+
+  it("keeps the nearer sample across tracking loss instead of blending into it", async () => {
+    const poseAt = (x: number) => ({ kind: "quaternion" as const, position: [x, 0, 0] as Vec3, rotation: [0, 0, 0, 1] as Quat });
+    const capture = await readCameraTrackCapture(createMobileSessionAdapter({
+      framework: "arkit",
+      frames: [
+        { timestampNs: 0, pose: poseAt(0), trackingState: "normal" },
+        { timestampNs: 400_000_000, pose: poseAt(4), trackingState: "normal" },
+        { timestampNs: 1_000_000_000, pose: poseAt(10), trackingState: "notAvailable" },
+      ],
+    }, { shot: shotClock(10), originTimestampNs: 0 }));
+    expect(capture.samples.map((sample) => [sample.frame, sample.position[0], sample.trackingState, sample.deviceTimestampNs])).toEqual([
+      [0, 0, "normal", 0],
+      [1, 1, "normal", 100_000_000],
+      [2, 2, "normal", 200_000_000],
+      [3, 3, "normal", 300_000_000],
+      [4, 4, "normal", 400_000_000],
+      [5, 4, "normal", 400_000_000],
+      [6, 4, "normal", 400_000_000],
+      [7, 4, "normal", 400_000_000],
+      [8, 10, "not_available", 1_000_000_000],
+      [9, 10, "not_available", 1_000_000_000],
+      [10, 10, "not_available", 1_000_000_000],
+    ]);
+  });
 });
 
 describe("world calibration", () => {

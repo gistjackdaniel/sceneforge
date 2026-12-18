@@ -3,11 +3,19 @@ import json
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-from h3_queue import Clip, generate_command, load, measure_commands, patched_camera_command
+from h3_queue import Clip, floor_commands, generate_command, load, measure, measure_commands, patched_camera_command
 
 ARGS = ["--video", "none", "--control", "depth:1.0"]
+BUNDLE = str(Path("B") / "eval-h-cross-h3-ref2va-conditions.tar")
+VIDEO = str(Path("R") / "eval-h-cross-h3-R3s1-s1.mp4")
+
+
+def tail(command: list[str]) -> list[str]:
+    """The command after the script it runs."""
+    return command[next(index for index, part in enumerate(command) if part.endswith(".py")) + 1:]
 
 
 class QueueTest(unittest.TestCase):
@@ -77,6 +85,63 @@ class QueueTest(unittest.TestCase):
         out, command = patched_camera_command(self.clip(), Path("B"), Path("R"), self.metrics, [])
         self.assertEqual(out.name, "cam-eval-h-cross-h3-R3s1f1-s1.json")
         self.assertIn("R3s1f1", command)
+
+    def test_the_floors_of_a_shot_keep_their_label_and_the_shake_floor_tracks_the_bundle_rgb(self):
+        floors = floor_commands("eval-h-cross", Path("B"), self.metrics, ("camera", "pose", "leak", "shake", "live"), [])
+        by_name = {out.name: command for out, command in floors}
+        self.assertEqual(list(by_name), ["cam-floor-photoreal-eval-h-cross.json", "pose-floor-photoreal-eval-h-cross.json",
+                                         "leak-floor-photoreal-eval-h-cross.json", "shake-floor-eval-h-cross.json"])
+        for name in list(by_name)[:3]:
+            self.assertEqual(by_name[name][-6:], ["--bundle", BUNDLE, "--label", "floor-photoreal", "--out", str(self.metrics / name)])
+        shake = by_name["shake-floor-eval-h-cross.json"]
+        self.assertTrue(shake[1].endswith("camera_shake_metrics.py"))
+        self.assertEqual(tail(shake), ["--bundle", BUNDLE, "--rgb", "--out", str(self.metrics / "shake-floor-eval-h-cross.json")])
+
+    def test_a_clips_shake_is_judged_on_its_shots_floor(self):
+        [(out, command)] = measure_commands(self.clip(), Path("B"), Path("R"), self.metrics, ("shake",), [])
+        self.assertEqual(out, self.metrics / "shake-eval-h-cross-h3-R3s1-s1.json")
+        self.assertTrue(command[1].endswith("camera_shake_metrics.py"))
+        self.assertEqual(tail(command), ["--bundle", BUNDLE, "--video", VIDEO, "--floor", str(self.metrics / "shake-floor-eval-h-cross.json"),
+                                         "--out", str(out)])
+
+    def test_a_clips_liveliness_reads_the_clip_against_its_bundle(self):
+        [(out, command)] = measure_commands(self.clip(), Path("B"), Path("R"), self.metrics, ("live",), [])
+        self.assertEqual(out, self.metrics / "live-eval-h-cross-h3-R3s1-s1.json")
+        self.assertTrue(command[1].endswith("liveliness.py"))
+        self.assertEqual(tail(command), ["--bundle", BUNDLE, "--video", VIDEO, "--out", str(out)])
+        self.assertEqual(floor_commands("eval-h-cross", Path("B"), self.metrics, ("live",), []), [])
+
+    def test_a_paired_shot_gives_live_the_control_clip_of_the_same_recipe_and_seed(self):
+        path = self.dir / "paired.json"
+        path.write_text(json.dumps({"recipes": {"R3s1": {"cast": str(self.cast), "args": ARGS}},
+                                    "runs": [{"recipe": "R3s1", "shot": "eval-amb-alive", "seeds": [2]},
+                                             {"recipe": "R3s1", "shot": "eval-amb-still", "seeds": [2]}],
+                                    "pairs": {"eval-amb-alive": "eval-amb-still"}}))
+        alive, still = load(path)
+        self.assertEqual((alive.paired, still.paired), ("eval-amb-still", None))
+        [(_, command)] = measure_commands(alive, Path("B"), Path("R"), self.metrics, ("live",), [])
+        self.assertEqual(tail(command)[4:6], ["--paired", str(Path("R") / "eval-amb-still-h3-R3s1-s2.mp4")])
+        [(_, control)] = measure_commands(still, Path("B"), Path("R"), self.metrics, ("live",), [])
+        self.assertNotIn("--paired", control)
+
+    def test_live_waits_for_the_paired_clip(self):
+        runs = self.dir / "runs"
+        runs.mkdir()
+        (runs / "eval-amb-alive-h3-R3s1-s0.mp4").write_bytes(b"")
+        alive = Clip("R3s1", "eval-amb-alive", 0, self.cast, tuple(ARGS), "eval-amb-still")
+        ran = []
+        with mock.patch("h3_queue.run", lambda command, log: ran.append(command) or True):
+            measure([alive], Path("B"), runs, self.metrics, ("live",), [])
+            self.assertEqual(ran, [])
+            (runs / "eval-amb-still-h3-R3s1-s0.mp4").write_bytes(b"")
+            measure([alive], Path("B"), runs, self.metrics, ("live",), [])
+        self.assertEqual(len(ran), 1)
+        self.assertIn("--paired", ran[0])
+
+    def test_a_shake_floor_on_disk_is_not_tracked_again(self):
+        (self.metrics / "shake-floor-eval-h-cross.json").write_text("{}")
+        self.assertEqual(floor_commands("eval-h-cross", Path("B"), self.metrics, ("shake",), []), [])
+        self.assertEqual(len(measure_commands(self.clip(), Path("B"), Path("R"), self.metrics, ("shake",), [])), 1)
 
 
 if __name__ == "__main__":

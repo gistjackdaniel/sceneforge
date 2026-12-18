@@ -1,7 +1,10 @@
+import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
+import pose_metrics
 from joint_pass import LAG_R_MIN
 from pose_metrics import LIMBS, best_lag, match, score_clip, stance_pixels, torso_center
 
@@ -122,6 +125,28 @@ class PoseMetricsTest(unittest.TestCase):
         found = match([a, b], [b + 3, a - 3])
         self.assertAlmostEqual(found[0][2, 0], 97)
         self.assertAlmostEqual(found[1][2, 0], 903)
+
+    def test_match_finds_the_assignment_that_trying_every_one_finds(self):
+        rng = np.random.default_rng(3)
+        truths = [np.full((60, 2), np.nan) for _ in range(3)]
+        for t, x in zip(truths, (300, 340, 900)):
+            t[list(LIMBS)] = [x, 200] + rng.normal(0, 30, (12, 2))
+        truths[2][[2, 3, 4]] = np.nan
+        detections = [truths[1] + 25, truths[0] - 25, truths[2] + 5, truths[0] + [0, 400]]
+        assigned = match(truths, detections)
+        with mock.patch.object(pose_metrics, "linear_sum_assignment", None):
+            searched = match(truths, detections)
+        np.testing.assert_array_equal(np.stack(assigned), np.stack(searched))
+        np.testing.assert_array_equal(np.stack(assigned), np.stack([detections[1], detections[0], detections[2]]))
+
+    def test_eight_people_match_well_under_a_second(self):
+        truths = [np.full((60, 2), np.nan) for _ in range(8)]
+        for index, t in enumerate(truths):
+            t[list(LIMBS)] = [100 + 150 * index, 300]
+        started = time.perf_counter()
+        found = match(truths, [t + 4 for t in reversed(truths)])
+        self.assertLess(time.perf_counter() - started, 0.2)
+        self.assertEqual([f[2, 0] for f in found], [104 + 150 * index for index in range(8)])
 
     def test_a_missing_detection_counts_as_wrong(self):
         people = [[person("a", f)] for f in range(FRAMES)]

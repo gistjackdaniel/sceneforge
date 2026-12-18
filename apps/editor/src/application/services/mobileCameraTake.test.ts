@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveCameraPose, markCalibration, mobileCameraTakeCommand, type SessionMark } from "./mobileCameraTake";
+import { liveCameraPose, markAnchor, markCalibration, mobileCameraTakeCommand, type SessionMark } from "./mobileCameraTake";
 import { devicePoseToScenePose, poseFromColumnMajor } from "../../domain/shot/deviceFrame";
 import { resolveCameraTakeFrames } from "../../domain/shot/queries";
 import { applyShotCommand, nextTakeNumber } from "../../domain/shot/evolve";
@@ -21,15 +21,15 @@ const shotWith = (fps: number, durationFrames: number): Shot => parseShot({
 
 const slate = (takeNumber: number): Slate => ({ shotId: "clip-phone", shotName: "Phone", takeNumber, focalLengthMm: 35 });
 
-/** The phone's pose at `seconds`: 1 m/s along x, turning 0.3 rad/s about y. */
-const phoneMatrix = (seconds: number) => {
+/** The phone's pose at `seconds`: 1 m/s along x, turning 0.3 rad/s about y, with a 6 Hz hand wobble of `wobbleM` along x. */
+const phoneMatrix = (seconds: number, wobbleM = 0) => {
   const c = Math.cos(seconds * 0.3);
   const s = Math.sin(seconds * 0.3);
-  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, seconds, 1.5, 0, 1];
+  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, seconds + wobbleM * Math.sin(2 * Math.PI * 6 * seconds), 1.5, 0, 1];
 };
 
 /** A phone take sampled at 60 Hz for `seconds`, moving 1 m/s along x. Timestamps count from action. */
-const phoneTake = (takeId: string, seconds: number, takeNumber = 1): HeldTake => heldTakeSchema.parse({
+const phoneTake = (takeId: string, seconds: number, takeNumber = 1, wobbleM = 0): HeldTake => heldTakeSchema.parse({
   takeId,
   slate: slate(takeNumber),
   session: {
@@ -37,7 +37,7 @@ const phoneTake = (takeId: string, seconds: number, takeNumber = 1): HeldTake =>
     frames: Array.from({ length: Math.round(seconds * 60) }, (_, index) => ({
       timestampNs: Math.round(index * 1e9 / 60),
       trackingState: "tracked",
-      pose: { kind: "matrix", transform: phoneMatrix(index / 60) },
+      pose: { kind: "matrix", transform: phoneMatrix(index / 60, wobbleM) },
     })),
   },
 });
@@ -110,6 +110,24 @@ describe("phone take commit", () => {
     expect(takes(reloaded).map((take) => [take.captureId, take.audio])).toEqual([["take-aaaaaaaa", undefined], ["take-bbbbbbbb", audio]]);
   });
 
+  it("commits the operator's hand as a recorded layer at gain 1, which gives back the path as recorded", () => {
+    const shot = commit(shotWith(30, 120), phoneTake("take-aaaaaaaa", 4, 1, 0.02));
+    const [take] = takes(shot);
+    expect(take.handheld).toEqual({ kind: "recorded", cutoffHz: 0.5, gain: 1 });
+    expect(parseShot(JSON.parse(JSON.stringify(shot)))).toEqual(shot);
+    const bare = applyShotCommand(shot, { type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: take.id }, now);
+    if (!bare.ok) throw new Error(bare.reason);
+    const path = resolveCameraTakeFrames(takes(bare.shot)[0], bare.shot);
+    const layered = resolveCameraTakeFrames(take, shot);
+    expect(layered).toHaveLength(120);
+    const gap = (left: readonly number[], right: readonly number[]) => Math.max(...left.map((value, axis) => Math.abs(value - right[axis])));
+    expect(Math.max(...layered.map((frame, index) => gap(frame.position, path[index].position)))).toBeLessThan(1e-9);
+    expect(Math.max(...layered.map((frame, index) => Math.min(gap(frame.rotation, path[index].rotation), gap(frame.rotation, path[index].rotation.map((value) => -value)))))).toBeLessThan(1e-9);
+    // The 2 cm, 6 Hz hand is in the layer, not in the intent the bundle ships as `intent_c2w`.
+    const intent = resolveCameraTakeFrames(take, shot, { layers: "intent" });
+    expect(Math.max(...intent.map((frame, index) => gap(frame.position, path[index].position)))).toBeGreaterThan(0.015);
+  });
+
   it("places every take in a session where the live view showed the phone", () => {
     // The phone status carries the pose on scene axes, the way the phone page sends it.
     const statusPose = (seconds: number) => {
@@ -132,5 +150,23 @@ describe("phone take commit", () => {
       frame?.rotation.forEach((value, axis) => expect(Math.abs(value)).toBeCloseTo(Math.abs(expected.rotation[axis] ?? NaN), 6));
     }
     expect(live(0.25).position).toEqual([2, 1.2, 5].map((value) => expect.closeTo(value, 9)));
+  });
+
+  it("lands a new mark on the selected take's intent path, not on the hand shake it borrows", () => {
+    // Take 2 borrows take 1's 2 cm, 6 Hz wobble from 0.3 s on, away from rest; a take's own shake is zero at frame 0.
+    const shot = commit(commit(shotWith(30, 120), phoneTake("take-aaaaaaaa", 4, 1, 0.02)), phoneTake("take-bbbbbbbb", 4, 2));
+    const [shaky, smooth] = takes(shot);
+    const edit = applyShotCommand(shot, {
+      type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: smooth.id,
+      handheld: { kind: "borrowed", sourceTakeId: shaky.id, cutoffHz: 0.5, gain: 1, offsetSeconds: 0.3 },
+    }, now);
+    if (!edit.ok) throw new Error(edit.reason);
+    const take = takes(edit.shot)[1];
+    const at = (layers: "intent" | "all") => {
+      const [frame] = resolveCameraTakeFrames(take, edit.shot, { frames: [0], layers });
+      return { position: frame.position, rotation: frame.rotation };
+    };
+    expect(markAnchor(edit.shot)).toEqual(at("intent"));
+    expect(at("all").position[0]).not.toBeCloseTo(at("intent").position[0], 2);
   });
 });

@@ -1,6 +1,7 @@
 import { commitFieldsFromCapture } from "./cameraCapture";
 import { calibrateSamples } from "../../domain/shot/cameraTrack";
 import { rotateVec3 } from "../../domain/shot/cameraRotation";
+import { RECORDED_HAND } from "../../domain/shot/handheld";
 import type { HeldTake } from "../../domain/shot/mobileCaptureProtocol";
 import { captureMobileSession } from "../../domain/shot/mobileSession";
 import { resolveCameraTakeFrames, selectedTake } from "../../domain/shot/queries";
@@ -26,10 +27,10 @@ type Pose = { position: Vec3; rotation: Quat };
  */
 export type SessionMark = { device: Pose; scene: Pose };
 
-/** The shot camera at frame 0 of the selected take, where a new mark lands. */
+/** The shot camera at frame 0 of the selected take's intent path, where a new mark lands. Its hand shake stays off. */
 export const markAnchor = (shot: Shot): Pose => {
   const take = selectedTake(shot);
-  const frame = take ? resolveCameraTakeFrames(take, shot, { frames: [0] })[0] : undefined;
+  const frame = take ? resolveCameraTakeFrames(take, shot, { frames: [0], layers: "intent" })[0] : undefined;
   return { position: frame?.position ?? [0, 1.6, 4], rotation: frame?.rotation ?? [0, 0, 0, 1] };
 };
 
@@ -59,7 +60,8 @@ export const liveCameraPose = (calibration: DeviceCalibration, device: Pose): Po
  * Sample timestamps count from action, so frame 0 is action at whatever fps and length the shot has now.
  * The take is named from its slate, and repeating the command with the same take adds nothing.
  * With a session mark, the take is placed the way the live view showed it. Without one, its first
- * tracked pose lands on the shot camera at frame 0.
+ * tracked pose lands on the shot camera at frame 0. The take carries the operator's hand as its
+ * recorded hand shake at gain 1, which gives back the path as recorded.
  */
 export const mobileCameraTakeCommand = (input: {
   take: HeldTake;
@@ -91,5 +93,6 @@ export const mobileCameraTakeCommand = (input: {
     ...layers,
     captureId: take.takeId,
     ...(input.audio ? { audio: input.audio } : {}),
+    handheld: { ...RECORDED_HAND },
   };
 };

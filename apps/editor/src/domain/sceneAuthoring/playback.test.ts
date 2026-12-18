@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { applyShotCommand } from "../shot/evolve";
 import { phase0LeftHandWorldPose } from "../shot/phase0Sample";
+import { resolveCameraTakeFrames, selectedTake } from "../shot/queries";
 import { parseShot } from "../shot/schema";
 import {
   ACTOR_A_ROOT,
@@ -59,6 +61,18 @@ describe("handshake pose fixture", () => {
     expect(played.fps).toBe(shot.time.fps);
     expect(played.timeSeconds).toBe(0);
     expect(frameAtTime(1, shot)).toBe(FIXTURE_FPS);
+  });
+
+  it("카메라는 손떨림까지 샷 카메라와 같은 값으로 재생한다", () => {
+    const edit = applyShotCommand(shot, { type: "SET_CAMERA_HANDHELD", shotId: shot.id, handheld: { kind: "procedural", profile: "walk", seed: 3, gain: 1 } });
+    if (!edit.ok) throw new Error(edit.reason);
+    const take = selectedTake(edit.shot);
+    if (!take) throw new Error("The fixture has no camera take.");
+    const [resolved] = resolveCameraTakeFrames(take, edit.shot, { frames: [40] });
+    const played = samplePlayback(edit.shot, preview, 40, createHandshakePoseSource(edit.shot, resolveContacts(preview))).camera;
+    expect(played.position).toEqual(resolved.position);
+    expect(played.rotation).toEqual(resolved.rotation);
+    expect(played.position).not.toEqual(samplePlayback(shot, preview, 40, poses).camera.position);
   });
 
   it("루트와 테이블은 확정된 월드 좌표다", () => {

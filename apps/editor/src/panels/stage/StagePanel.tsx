@@ -45,15 +45,17 @@ import {
   type ShotCommand,
   type TakeAudio,
 } from "../../domain/shot";
+import { HANDHELD_PROFILES, handRecorded, handheldChoice, handheldForChoice, intentCutoffHz, takeHandheld } from "../../domain/shot/handheld";
 import type { SceneObject } from "../../domain/worlds/sceneObjects";
 import { subjectDraftFromObject } from "./subjectDraft";
-import { SceneShotControls, useShotMotion } from "../../presentation/scene/SceneShotControls";
+import { SceneShotControls, useIdleLibrary, useShotMotion } from "../../presentation/scene/SceneShotControls";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
-import { layBreath } from "../../domain/performance/breath";
-import { actorPerformanceAt, layBodyTrack } from "../../domain/performance/take";
+import { defaultAmbient } from "../../domain/performance/ambient";
+import { actorStage, composeActorPose } from "../../domain/performance/compose";
+import { actorPerformanceAt } from "../../domain/performance/take";
 import type { ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
@@ -146,28 +148,29 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const fps = shot ? readShotTimeFps(shot) : undefined;
   playbackRef.current = { duration, start, fps: fps ?? 0, clipId: clip?.id ?? "", firstFrame: recording ? 0 : frame };
   const take = shot ? selectedTake(shot) : undefined;
+  // A phone take with no layer moves as its own hand, so the Handheld controls show and scale that hand.
+  const handheld = take && takeHandheld(take);
   const aspect = outputAspectRatio(ui.outputAspect);
   const sceneShotCamera = Boolean(!recording && !previewOnly && sceneCameraView && take);
+  const motion = useShotMotion(shot);
+  const wantsIdle = Boolean(shot?.subjects.some((subject) => subject.kind === "human" && subject.ambient));
+  const idle = useIdleLibrary(wantsIdle);
+  const stage = useMemo(() => shot && actorStage(shot, motion.graph, motion.clips, idle.library), [shot, motion.graph, motion.clips, idle.library]);
   const conditionCapture = useRef<OpenConditionCapture | null>(null);
-  const conditions = useConditionExport({ shot, aspect, capture: conditionCapture, seek: setConditionTime });
+  const conditions = useConditionExport({ stage, aspect, capture: conditionCapture, seek: setConditionTime });
   const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
-  const motion = useShotMotion(shot);
-  // The shot's motion with an applied performance take laid over it inside the take's span, then the actor's breathing.
   // The condition capture reads the same poses.
   const actorMotion = useMemo(() => {
     const poses = new Map<string, ViewportActorMotion>();
-    if (!shot || previewOnly) return poses;
-    for (const subject of shot.subjects) {
+    if (!stage || previewOnly) return poses;
+    for (const subject of stage.shot.subjects) {
       if (subject.kind !== "human" || draft?.id === subject.id) continue;
-      const pose = sampleTimelineMotion(shot, subject, frame, motion.graph, motion.clips);
-      const body = actorPerformanceAt(subject, frame, shot.time.fps).take?.body;
-      const taken = body ? layBodyTrack(pose.source, body, frame, shot.time.fps) : pose.source;
-      const source = taken && subject.breath ? layBreath(taken, subject.breath, frame, shot.time.fps) : taken;
-      if (source) poses.set(subject.id, { ...pose, source });
+      const pose = composeActorPose(stage, subject, frame);
+      if (pose.source) poses.set(subject.id, pose);
     }
     return poses;
-  }, [shot, previewOnly, frame, motion.graph, motion.clips, draft?.id]);
+  }, [stage, previewOnly, frame, draft?.id]);
   const actorFaces = useMemo(() => {
     const faces = new Map<string, LiveFaceFrame>();
     if (!shot || previewOnly) return faces;
@@ -256,10 +259,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     return { position: tuple3(pose.position), quaternion: rotation, rotation: quaternionToEulerApprox(rotation), focalLength: lens.focalLengthMm };
   }, [liveView, markMap, phoneStatus, lens.focalLengthMm]);
   takeRecordingRef.current = takeRecording;
+  // Camera keys are posed on the intent path, so a key stamped from the view does not keep this frame's shake.
+  const authoringKeys = recording && !playing && !conditions.busy;
   const cameraPose = useMemo((): StageCameraPose | undefined => {
     if (!shot || !take || shot.camera.status !== "ready") return undefined;
     const { width, height } = shotPassSpec(aspect);
-    const resolved = resolveCameraTakeFrames(take, shot, { frames: [frame], imageSize: [width, height] })[0];
+    const resolved = resolveCameraTakeFrames(take, shot, { frames: [frame], imageSize: [width, height], layers: authoringKeys ? "intent" : "all" })[0];
     if (!resolved) return undefined;
     const rotation = tuple4(resolved.rotation);
     return {
@@ -269,12 +274,15 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       focalLength: resolved.focalLengthMm || lens.focalLengthMm,
       projection: { width, height, ...resolved.intrinsics },
     };
-  }, [shot, take, frame, lens.focalLengthMm, aspect]);
+  }, [shot, take, frame, lens.focalLengthMm, aspect, authoringKeys]);
   const sceneObjects = useMemo(() => objects.map((object) => ({
     ...object,
     ...(draft?.id === object.id ? draft.pose : undefined),
   })), [objects, draft]);
   const selected = sceneObjects.find((object) => object.id === selectedId);
+  const selectedSubject = subjects.find((subject) => subject.id === selected?.id);
+  const selectedActor = selectedSubject?.kind === "human" ? selectedSubject : undefined;
+  const selectedAmbient = selectedActor?.ambient;
   const canEdit = Boolean(shot && clip && !previewOnly);
   const directing = !recording && showShotControls && canEdit;
   const kimodoActor = shot?.subjects.find((subject) => subject.id === kimodo?.subjectId && subject.kind === "human");
@@ -827,6 +835,15 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           {selected && <><div className="scene-section-label">{selected.name} · {selected.representation === "marker" ? "placement marker" : "3D object"}</div>
             <button onClick={() => setFocusSignal((value) => value + 1)}>Focus selection <kbd>F</kbd></button>
             {selected.kind !== "light" && <label>Pose prompt<textarea aria-label={`${selected.name} pose prompt`} rows={3} placeholder="How this subject moves. Leave empty and record an explicit pose in Motion with K." value={selected.posePrompt ?? ""} disabled={!canEdit || selected.locked} onChange={(event) => patchObject(selected, { posePrompt: event.target.value })} /></label>}
+            {shot && selectedActor && <>
+              <label><input type="checkbox" checked={Boolean(selectedAmbient)} disabled={!canEdit || selected.locked}
+                onChange={(event) => send({ type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: selectedActor.id, ...(event.target.checked ? { ambient: defaultAmbient(selectedActor.instanceId ?? selectedActor.id) } : {}) })} />Alive when undirected</label>
+              {selectedAmbient && <>
+                <label>Ambient energy<input type="range" min="0" max="1" step="0.05" value={selectedAmbient.energy} disabled={!canEdit || selected.locked}
+                  onChange={(event) => send({ type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: selectedActor.id, ambient: { ...selectedAmbient, energy: event.target.valueAsNumber } })} /></label>
+                <p className="scene-note" role={idle.error ? "alert" : undefined}>{idle.error || "Idles, breathes, and looks around wherever no motion or take directs this actor."}</p>
+              </>}
+            </>}
             {(["position", "rotation", "scale"] as const).map((property) => <fieldset key={property} disabled={!canEdit || selected.locked || playing}><legend>{property}</legend><div className="scene-vector">
               {selected[property].map((value, axis) => <label key={axis}>{["X", "Y", "Z"][axis]}<input aria-label={`${property} ${["X", "Y", "Z"][axis]}`} type="number" step={property === "rotation" ? 5 : 0.1} value={Number((property === "rotation" ? value * 180 / Math.PI : value).toFixed(3))}
                 onChange={(event) => { const numeric = event.target.valueAsNumber; if (!Number.isFinite(numeric) || property === "scale" && numeric <= 0) return;
@@ -852,13 +869,33 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           <label>Focus · m<input type="number" min="0.1" step="0.1" value={lens.focusDistanceM ?? 3} disabled={!canEdit} onChange={(event) => updateLens("focusDistanceM", event.target.valueAsNumber)} /></label>
           <label>Aperture<input type="number" min="0.7" max="32" step="0.1" value={lens.aperture ?? 2.8} disabled={!canEdit} onChange={(event) => updateLens("aperture", event.target.valueAsNumber)} /></label>
           <p className="scene-note">Lens & focus are saved with poses. Depth of field requires a render backend.</p>
+          {take && <>
+            <label>Handheld<select value={handheldChoice(take)} disabled={!canEdit} onChange={(event) => {
+              const choice = (["off", "recorded", ...HANDHELD_PROFILES] as const).find((item) => item === event.target.value);
+              if (!shot || !choice) return;
+              const layer = handheldForChoice(take, choice);
+              send({ type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: take.id, ...(layer ? { handheld: layer } : {}) });
+            }}>
+              <option value="off">Off</option>
+              {HANDHELD_PROFILES.map((profile) => <option key={profile} value={profile}>{profile[0].toUpperCase() + profile.slice(1)}</option>)}
+              {handRecorded(take) && <option value="recorded">My hand shake</option>}
+              {handheld?.kind === "borrowed" && <option value="borrowed" disabled>Borrowed hand shake</option>}
+            </select></label>
+            {handheld && <label>Shake gain<input type="range" min="0" max={Math.max(2, handheld.gain)} step="0.05" value={handheld.gain} disabled={!canEdit}
+              onChange={(event) => shot && send({ type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: take.id, handheld: { ...handheld, gain: event.target.valueAsNumber } })} /></label>}
+            {handRecorded(take) && handheld && <p className="scene-note">{handheld.kind === "recorded"
+              ? `Gain scales your hand's shake above ${handheld.cutoffHz} Hz: 0 steadies the take, 1 keeps it as recorded.`
+              : `The ${handheld.kind === "procedural" ? "profile" : "borrowed hand"} replaces your hand's shake above ${intentCutoffHz({ ...take, handheld })} Hz.`} The slow sway of your hands stays with the path.</p>}
+          </>}
           <details><summary>Motion presets & interpolation</summary>
             <label>Camera movement<select defaultValue="" disabled={!canEdit} onChange={(event) => {
               if (!shot || !event.target.value) return;
-              const built = buildRigPreset({ preset: event.target.value as CameraRigPreset, durationFrames: duration, start: { position: cameraPose?.position ?? [0, 1.6, 4], rotation: cameraPose?.rotation ?? [0, 0, 0] }, focalLengthMm: lens.focalLengthMm });
+              const intent = take && resolveCameraTakeFrames(take, shot, { frames: [frame], layers: "intent" })[0];
+              const start = intent ? { position: tuple3(intent.position), rotation: quaternionToEulerApprox(tuple4(intent.rotation)) } : { position: [0, 1.6, 4] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] };
+              const built = buildRigPreset({ preset: event.target.value as CameraRigPreset, durationFrames: duration, start, focalLengthMm: lens.focalLengthMm });
               const first = built.keyframes[0];
               if (!first) return;
-              send({ type: "APPLY_CAMERA_PRESET", shotId: shot.id, keys: [first, ...built.keyframes.slice(1)] });
+              send({ type: "APPLY_CAMERA_PRESET", shotId: shot.id, keys: [first, ...built.keyframes.slice(1)], ...(built.handheld ? { handheld: built.handheld } : {}) });
             }}><option value="" disabled>Choose a movement</option>{CAMERA_RIG_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
             <label>Interpolation<select value={cameraParams.interpolation} disabled={!canEdit} onChange={(event) => { if (shot && (event.target.value === "linear" || event.target.value === "catmull_rom")) send({ type: "SET_CAMERA_INTERPOLATION", shotId: shot.id, interpolation: event.target.value }); }}><option value="linear">Linear</option><option value="catmull_rom">Smooth path</option></select></label>
             <button disabled={!canEdit} onClick={() => shot && send({ type: "TRIM_KEYS", shotId: shot.id })}>Trim poses outside shot</button>
@@ -871,7 +908,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           <label>Video model<select aria-label="Condition video model" value={conditions.specId} disabled={conditions.busy} onChange={(event) => conditions.setSpecId(event.target.value as ConditionSpecId)}>
             {Object.entries(CONDITION_SPECS).map(([id, spec]) => <option key={id} value={id}>{spec.label}</option>)}
           </select></label>
-          <button disabled={!take || conditions.busy || playing || takeRecording} onClick={() => void conditions.run()}>Export video conditions</button>
+          <button disabled={!take || conditions.busy || playing || takeRecording || wantsIdle && !idle.library} onClick={() => void conditions.run()}>Export video conditions</button>
           <p className="scene-note">Stage meshes from the shot camera at {CONDITION_SPECS[conditions.specId].fps} fps · RGB, depth, normals, world position, instance, and surface tracking at the model's size.</p>
           {conditions.notice && <p role="status" className="scene-note">{conditions.notice}</p>}
           <div className="scene-pipeline"><span>Editable world</span><span>Camera + object tracks</span><span>3D encoder → video model</span></div>

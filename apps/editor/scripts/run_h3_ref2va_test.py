@@ -8,7 +8,7 @@ import argparse
 
 from camera_metrics import Bundle
 from h3_prompt import CastPicture
-from run_h3_ref2va import MODELS, conformed, control_spec, graph, has_sound, picture_file, put, write_mp4
+from run_h3_ref2va import MODELS, by_subject, conformed, control_spec, graph, has_sound, picture_file, put, write_mp4
 
 
 def build(**overrides) -> dict:
@@ -158,6 +158,13 @@ class PictureFileTest(unittest.TestCase):
             folder = Path(temp)
             with self.assertRaises(SystemExit):
                 picture_file(CastPicture("room", str(folder / "room.jpg"), "a room"), self.bundle(folder, plate=False), 0)
+
+
+class BySubjectTest(unittest.TestCase):
+    def test_spans_of_the_manifest_s_actors_go_to_the_scene_s_subject_names(self):
+        scene = {"subjects": [{"id": "inst_a", "name": "A"}, {"id": "inst_b", "name": "B"}]}
+        spans = {"inst_a": [(0.0, 8.0)], "inst_b": [], "inst_gone": [(1.0, 2.0)]}
+        self.assertEqual(by_subject(scene, spans), {"A": [(0.0, 8.0)], "B": []})
 
 
 class ConformedTest(unittest.TestCase):

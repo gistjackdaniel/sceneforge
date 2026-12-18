@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { applyCommand } from "../../application/commands/apply";
+import { AMBIENT_IDLE_SOURCES, sliceSomaMotion } from "../performance/ambient";
+import { actorDirection, actorStage, composeActorPose } from "../performance/compose";
 import type { Project } from "../project/types";
 import { CONDITION_SPECS, conditionSize } from "../render/conditionPasses";
 import { openposeKeypoints, projectPoint } from "../render/poseKeypoints";
-import { generateHash, resolveCameraTakeFrames, selectedTake } from "../shot";
+import { applyShotCommand, generateHash, resolveCameraTakeFrames, selectedTake } from "../shot";
 import { motionConditionGraph } from "../shot/motionConditions";
 import { parseShot } from "../shot/schema";
 import type { Shot } from "../shot/types";
@@ -13,7 +15,7 @@ import { createEvalShot, EVAL_MOTIONS, EVAL_SHOTS, EVAL_VARIANTS, type EvalShotI
 import { addVec3, distance, quatFromAxisAngle, quatMul, quatRotate, type Vec3 } from "./math";
 import { PHASE1_ACTORS, PHASE1_WORLD_ID } from "./phase1Demo";
 import { sampleTimelineMotion } from "./sampleTimelineMotion";
-import { somaHeading, somaJointPose, somaMotionSchema } from "./somaMotion";
+import { somaHeading, somaJointPose, somaMotionSchema, type SomaMotion } from "./somaMotion";
 
 const timestamp = "2026-12-01T00:00:00.000Z";
 const empty: Project = {
@@ -139,6 +141,54 @@ describe("one-change variants of the eval shots", () => {
     }
     // A shot saved before the detail existed keeps its hash.
     expect(generateHash({ ...base, subjects: base.subjects.map((subject) => ({ ...subject, proxyDetail: undefined })) })).toBe(generateHash(base));
+  });
+});
+
+describe("the J1 hand shake variants", () => {
+  const none = createEvalShot("eval-j1-none");
+  const takeOf = (shot: Shot) => {
+    const take = selectedTake(shot);
+    if (!take) throw new Error(`${shot.id} has no take.`);
+    return take;
+  };
+  /** Largest angle in degrees between the camera with its shake and its intent over the shot. */
+  const shakeDegrees = (shot: Shot) => {
+    const intent = resolveCameraTakeFrames(takeOf(shot), shot, { layers: "intent" });
+    return Math.max(...resolveCameraTakeFrames(takeOf(shot), shot).map((frame, index) => {
+      const [left, right] = [frame.rotation, intent[index].rotation];
+      const gap = Math.min(Math.hypot(...left.map((value, axis) => value - right[axis])), Math.hypot(...left.map((value, axis) => value + right[axis])));
+      return 4 * Math.asin(gap / 2) * (180 / Math.PI);
+    }));
+  };
+
+  it.each([["eval-j1-steady", "steady"], ["eval-j1-active", "active"], ["eval-j1-walk", "walk"]] as const)(
+    "%s lays %s shake at seed 1 and gain 1 on the control's camera and changes nothing else",
+    (id, profile) => {
+      const shot = createEvalShot(id);
+      expect(EVAL_VARIANTS[id].base).toBe(EVAL_VARIANTS["eval-j1-none"].base);
+      expect(takeOf(shot).handheld).toEqual({ kind: "procedural", profile, seed: 1, gain: 1 });
+      expect(takeOf(shot).keys).toEqual(takeOf(none).keys);
+      const staged = (subjects: Shot["subjects"]) => subjects.map(({ uri, placement, visible, ...rest }) => ({ uri, placement, visible, detail: "proxyDetail" in rest && rest.proxyDetail }));
+      expect(staged(shot.subjects)).toEqual(staged(none.subjects));
+      expect(headSpans(shot)).toEqual(headSpans(none));
+      const control = resolveCameraTakeFrames(takeOf(none), none);
+      expect(resolveCameraTakeFrames(takeOf(shot), shot, { layers: "intent" })).toEqual(control);
+      const shaken = resolveCameraTakeFrames(takeOf(shot), shot);
+      expect(shaken[0]).toEqual(control[0]);
+      expect(shaken.slice(1).every((frame, index) => JSON.stringify(frame.c2w) !== JSON.stringify(control[index + 1].c2w))).toBe(true);
+      const cleared = applyShotCommand(shot, { type: "SET_CAMERA_HANDHELD", shotId: shot.id });
+      if (!cleared.ok) throw new Error(cleared.reason);
+      expect(generateHash(cleared.shot)).not.toBe(generateHash(shot));
+    },
+  );
+
+  it("shakes steady least and active most, with walk between", () => {
+    expect(selectedTake(none)?.handheld).toBeUndefined();
+    const [steady, walk, active] = (["eval-j1-steady", "eval-j1-walk", "eval-j1-active"] as const).map((id) => shakeDegrees(createEvalShot(id)));
+    console.info(`J1 largest shake over the shot: steady ${steady.toFixed(2)}°, walk ${walk.toFixed(2)}°, active ${active.toFixed(2)}°`);
+    expect(steady).toBeGreaterThan(0);
+    expect(steady).toBeLessThan(walk);
+    expect(walk).toBeLessThan(active);
   });
 });
 
@@ -281,5 +331,44 @@ describe("the I2 breath variants", () => {
       expect(parseShot(a).subjects.find((subject) => "breath" in subject && subject.breath)).toBeDefined();
       expect(generateHash(a)).not.toBe(generateHash({ ...b, id: a.id, name: a.name }));
     }
+  });
+});
+
+describe("the AMB ambient variants", () => {
+  const [still, alive] = [createEvalShot("eval-amb-still"), createEvalShot("eval-amb-alive")];
+  const load = (uri: string) => somaMotionSchema.parse(JSON.parse(readFileSync(new URL(`../../../public${uri}`, import.meta.url), "utf8")));
+  const idle = AMBIENT_IDLE_SOURCES.map(({ uri, fromSeconds, toSeconds }) => sliceSomaMotion(load(uri), fromSeconds, toSeconds));
+  const ambientOf = (shot: Shot) => shot.subjects.flatMap((subject) => (subject.kind === "human" && subject.ambient ? [[subject.id, subject.ambient] as const] : []));
+
+  it("take B's clip away from eval-e-move, and differ from each other only by B's ambient performance", () => {
+    const base = createEvalShot("eval-e-move");
+    expect(headSpans(still)).toEqual(headSpans(base).filter((span) => span.subjectId !== PHASE1_ACTORS.b));
+    expect(headSpans(alive)).toEqual(headSpans(still));
+    const bare = (shot: Shot) => shot.subjects.map((subject) => {
+      const { ambient: _ambient, instanceId: _id, legacyRefs: _refs, ...rest } = subject as typeof subject & { ambient?: unknown; instanceId?: unknown; legacyRefs?: unknown };
+      return rest;
+    });
+    expect(bare(alive)).toEqual(bare(still));
+    expect(ambientOf(still)).toEqual([]);
+    expect(ambientOf(alive)).toEqual([[PHASE1_ACTORS.b, { version: 1, seed: 1, energy: 0.5, gaze: "auto" }]]);
+    expect(generateHash(alive)).not.toBe(generateHash({ ...still, id: alive.id, name: alive.name }));
+  });
+
+  it("holds B in one pose through eval-amb-still and moves B every frame of eval-amb-alive, while A plays its wave in both", () => {
+    const poses = (shot: Shot, id: string) => {
+      const clips = new Map<string, SomaMotion>(Object.entries(shot.motionSources ?? {}).map(([sourceId, source]) => [sourceId, load(source.uri)]));
+      const stage = actorStage(shot, motionConditionGraph(shot), clips, ambientOf(shot).length > 0 ? idle : undefined);
+      const actor = shot.subjects.find((subject) => subject.id === id);
+      if (actor?.kind !== "human") throw new Error(`${id} is not an actor.`);
+      return Array.from({ length: shot.time.durationFrames }, (_, frame) => ({ direction: actorDirection(stage, actor, frame), pose: composeActorPose(stage, actor, frame) }));
+    };
+    const frozen = poses(still, PHASE1_ACTORS.b);
+    expect(frozen.every(({ direction, pose }) => direction === "still" && !pose.source)).toBe(true);
+    expect(new Set(frozen.map(({ pose }) => JSON.stringify(pose))).size).toBe(1);
+    const living = poses(alive, PHASE1_ACTORS.b);
+    expect(living.every(({ direction, pose }) => direction === "ambient" && pose.source)).toBe(true);
+    const rotations = living.map(({ pose }) => JSON.stringify(pose.source?.sample.localRotations));
+    expect(rotations.slice(1).every((rotation, index) => rotation !== rotations[index])).toBe(true);
+    for (const shot of [still, alive]) expect(poses(shot, PHASE1_ACTORS.a).every(({ direction, pose }) => direction === "directed" && pose.source)).toBe(true);
   });
 });
