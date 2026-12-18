@@ -1,0 +1,516 @@
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream, existsSync, openSync, closeSync, readSync, statSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isAbsolute, join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform } from "node:stream";
+import { loadEnv, type Plugin } from "vite";
+import { z } from "zod";
+import {
+  H3_JOBS_ENDPOINT, H3_JOB_SPEC, H3_MAX_BUNDLE_BYTES, h3ClipUri, type H3Availability, type H3Job,
+} from "../src/domain/render/h3LabJob";
+
+/**
+ * Generate video on the lab. A job is one condition bundle the browser rendered from its world view, made into one clip
+ * by `h3_queue.py generate` with the editor recipe. Jobs run one at a time, because one clip fills a GPU, and each keeps
+ * its folder under H3_JOBS_DIR: the bundle, the cast and queue it ran with, the runner's log and the clip.
+ *
+ * The cast comes from the scene, not from the request: each actor's pictures are those the cast registry lists for the
+ * actor's asset pin, and the room's for the shot's world. An actor without pictures stops the job before the GPU.
+ */
+
+const BLOCK = 512;
+const RESTARTED = "에디터 서버가 다시 시작되어 이 작업이 멈췄습니다. 다시 생성하세요.";
+
+const pictureSchema = z.object({
+  file: z.string().min(1),
+  description: z.string().min(1),
+  view: z.string().optional(),
+  expression: z.string().optional(),
+});
+const registrySchema = z.object({
+  actors: z.record(z.string(), z.array(pictureSchema).min(1)),
+  rooms: z.record(z.string(), pictureSchema),
+});
+const recipeSchema = z.object({ name: z.string().regex(/^[A-Za-z0-9]+$/), args: z.array(z.string()) });
+const manifestSchema = z.object({
+  spec: z.literal(H3_JOB_SPEC),
+  shotId: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+  generateHash: z.string().min(1),
+  cameras: z.array(z.unknown()).refine((cameras) => cameras.length % 17 === 5, "H3 takes 17k+5 frames."),
+});
+const sceneSchema = z.object({
+  subjects: z.array(z.object({
+    name: z.string(),
+    kind: z.string(),
+    visible: z.boolean().optional(),
+    assetRef: z.object({ assetId: z.string() }).optional(),
+  })),
+  environment: z.object({ worldId: z.string().optional() }).optional(),
+});
+
+export type H3Settings = {
+  repoRoot: string;
+  jobsDir: string;
+  python?: string;
+  comfyDir?: string;
+  /** `KEY=FILE` overrides of `run_h3_ref2va.py --models`. */
+  models: string[];
+  comfyServer?: string;
+  /** CUDA_VISIBLE_DEVICES of the runner. On a shared server, the GPU this editor may use. */
+  gpu?: string;
+  recipe: string;
+  castRegistry: string;
+};
+
+export const h3Settings = (repoRoot: string, env: Record<string, string | undefined>): H3Settings => {
+  const path = (value: string | undefined, fallback: string) => {
+    const chosen = value?.trim() || fallback;
+    return isAbsolute(chosen) ? chosen : resolve(repoRoot, chosen);
+  };
+  return {
+    repoRoot,
+    jobsDir: path(env.H3_JOBS_DIR, ".local/h3-jobs"),
+    python: env.H3_PYTHON?.trim() || undefined,
+    comfyDir: env.H3_COMFY_DIR?.trim() ? path(env.H3_COMFY_DIR, "") : undefined,
+    models: env.H3_MODELS?.trim() ? env.H3_MODELS.trim().split(/\s+/) : [],
+    comfyServer: env.H3_COMFY_SERVER?.trim() || undefined,
+    gpu: env.H3_GPU?.trim() || undefined,
+    recipe: path(env.H3_RECIPE, "artifacts/h3-lab/editor-recipe.json"),
+    castRegistry: path(env.H3_CAST_REGISTRY, "artifacts/h3-lab/cast-registry.json"),
+  };
+};
+
+class Rejection extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+type TarEntry = { offset: number; size: number };
+
+const field = (header: Buffer, start: number, length: number) => {
+  const raw = header.subarray(start, start + length);
+  const end = raw.indexOf(0);
+  return raw.subarray(0, end < 0 ? raw.length : end).toString("utf8");
+};
+
+/** The named regular files of a tar, read by walking its headers. Their bytes are read only for the names asked. */
+export const readTarFiles = (path: string, names: readonly string[], maxBytes = 64 * 1024 ** 2): Map<string, Buffer> => {
+  const found = new Map<string, TarEntry>();
+  const length = statSync(path).size;
+  const fd = openSync(path, "r");
+  try {
+    const header = Buffer.alloc(BLOCK);
+    for (let offset = 0; offset + BLOCK <= length;) {
+      readSync(fd, header, 0, BLOCK, offset);
+      if (header.every((byte) => byte === 0)) break;
+      const prefix = field(header, 345, 155);
+      const name = (prefix ? `${prefix}/` : "") + field(header, 0, 100);
+      const size = Number.parseInt(field(header, 124, 12).trim() || "0", 8);
+      if (!Number.isFinite(size) || size < 0) throw new Rejection(400, "조건 번들의 tar 머리를 읽을 수 없습니다.");
+      const type = field(header, 156, 1);
+      if ((type === "0" || type === "") && names.includes(name)) found.set(name, { offset: offset + BLOCK, size });
+      offset += BLOCK + Math.ceil(size / BLOCK) * BLOCK;
+    }
+    const files = new Map<string, Buffer>();
+    for (const [name, entry] of found) {
+      if (entry.size > maxBytes) throw new Rejection(413, `조건 번들의 ${name}이 너무 큽니다.`);
+      const bytes = Buffer.alloc(entry.size);
+      readSync(fd, bytes, 0, entry.size, entry.offset);
+      files.set(name, bytes);
+    }
+    return files;
+  } finally {
+    closeSync(fd);
+  }
+};
+
+const readJsonFile = async <T>(path: string, schema: z.ZodType<T>, what: string): Promise<T> => {
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch {
+    throw new Error(`${what}(${path})이 없습니다.`);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(`${what}(${path})이 JSON이 아닙니다.`);
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new Error(`${what}(${path})의 형식이 맞지 않습니다.`);
+  return parsed.data;
+};
+
+/** One `run_h3_ref2va.py --cast` entry per visible actor and the room, resolved from the scene's pins. */
+export const castFor = (scene: z.infer<typeof sceneSchema>, registry: z.infer<typeof registrySchema>, repoRoot: string) => {
+  const absolute = (file: string) => (isAbsolute(file) ? file : resolve(repoRoot, file));
+  const missing: string[] = [];
+  const cast: Array<z.infer<typeof pictureSchema> & { subject: string }> = [];
+  for (const subject of scene.subjects) {
+    if (subject.kind !== "human" || subject.visible === false) continue;
+    const pictures = subject.assetRef && registry.actors[subject.assetRef.assetId];
+    if (!pictures) {
+      missing.push(`${subject.name}(${subject.assetRef?.assetId ?? "에셋 없음"})`);
+      continue;
+    }
+    cast.push(...pictures.map((picture) => ({ subject: subject.name, ...picture, file: absolute(picture.file) })));
+  }
+  if (missing.length) {
+    throw new Rejection(422, `랩 캐스트 목록에 참조 사진이 없는 배우가 있습니다: ${missing.join(", ")}. cast-registry에 그 에셋의 사진을 더하세요.`);
+  }
+  const worldId = scene.environment?.worldId;
+  const room = worldId ? registry.rooms[worldId] : undefined;
+  if (!room) throw new Rejection(422, `랩 캐스트 목록에 이 샷의 월드(${worldId ?? "없음"}) 사진이 없습니다.`);
+  cast.push({ subject: "room", ...room, file: absolute(room.file) });
+  for (const picture of cast) {
+    if (!existsSync(picture.file)) throw new Rejection(422, `랩에 참조 사진 파일이 없습니다: ${picture.file}`);
+  }
+  return cast;
+};
+
+/** The clip `h3_queue.py` writes for the job: `<shot>-h3-<recipe>-s<seed>.mp4` in the job folder. */
+const clipName = (job: Pick<H3Job, "shotId" | "recipe" | "seed">) => `${job.shotId}-h3-${job.recipe}-s${job.seed}.mp4`;
+
+/** A started `h3_queue.py`. `exited` settles with its exit code, null when it could not start or died by a signal. */
+export type Runner = { exited: Promise<number | null>; stop(): void };
+export type RunnerSpawn = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log: string }) => Runner;
+
+const spawnRunner: RunnerSpawn = (command, args, { cwd, env, log }) => {
+  const out = openSync(log, "a");
+  try {
+    // Its own process group, so a cancel also stops the ComfyUI that the runner started.
+    const child = spawn(command, args, { cwd, env, stdio: ["ignore", out, out], detached: process.platform !== "win32" });
+    const exited = new Promise<number | null>((settle) => {
+      child.once("error", (error) => {
+        console.error("[h3 jobs]", error.message);
+        settle(null);
+      });
+      child.once("exit", (code) => settle(code));
+    });
+    const stop = () => {
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+      if (process.platform === "win32") {
+        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        return;
+      }
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        child.kill("SIGTERM");
+      }
+    };
+    return { exited, stop };
+  } finally {
+    closeSync(out);
+  }
+};
+
+export class H3JobQueue {
+  private readonly jobs = new Map<string, H3Job>();
+  private running?: { id: string; runner: Runner; cancelled: boolean };
+  private busy = false;
+
+  constructor(
+    private readonly settings: H3Settings,
+    private readonly runner: RunnerSpawn = spawnRunner,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** Why no job can run here, or undefined when one can. */
+  async unavailable(): Promise<string | undefined> {
+    const { python, comfyDir, recipe, castRegistry } = this.settings;
+    if (!python || !comfyDir) return "랩 에디터에 H3_PYTHON과 H3_COMFY_DIR이 설정되지 않아 H3를 돌릴 수 없습니다. h3_setup.md를 보세요.";
+    if (!existsSync(join(comfyDir, "main.py"))) return `H3_COMFY_DIR(${comfyDir})에 ComfyUI가 없습니다.`;
+    if (isAbsolute(python) && !existsSync(python)) return `H3_PYTHON(${python})이 없습니다.`;
+    try {
+      await readJsonFile(recipe, recipeSchema, "생성 레시피");
+      await readJsonFile(castRegistry, registrySchema, "캐스트 목록");
+    } catch (error) {
+      return error instanceof Error ? error.message : "생성 레시피를 읽지 못했습니다.";
+    }
+    return undefined;
+  }
+
+  async availability(): Promise<H3Availability> {
+    const reason = await this.unavailable();
+    if (reason) return { available: false, reason };
+    return { available: true, recipe: (await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피")).name };
+  }
+
+  /** Reads the jobs a previous server left. One that was queued or running is over: its runner died with that server. */
+  async restore(): Promise<void> {
+    let folders: string[];
+    try {
+      folders = await readdir(this.settings.jobsDir);
+    } catch {
+      return;
+    }
+    for (const folder of folders) {
+      let job: H3Job;
+      try {
+        job = JSON.parse(await readFile(join(this.settings.jobsDir, folder, "job.json"), "utf8")) as H3Job;
+      } catch {
+        continue;
+      }
+      if (job.status === "queued" || job.status === "running") {
+        job = { ...job, status: "failed", message: RESTARTED, finishedAt: this.now().toISOString() };
+        await this.save(job);
+      }
+      this.jobs.set(job.id, job);
+    }
+  }
+
+  view(id: string): H3Job | undefined {
+    const job = this.jobs.get(id);
+    if (!job) return undefined;
+    if (job.status === "queued") {
+      const ahead = [...this.jobs.values()].filter((other) => other.status === "running"
+        || other.status === "queued" && other.createdAt < job.createdAt).length;
+      return { ...job, ahead };
+    }
+    if (job.status === "running" && job.startedAt) {
+      const minutes = Math.floor((this.now().getTime() - Date.parse(job.startedAt)) / 60_000);
+      return { ...job, message: `랩의 H3가 클립을 만드는 중 · ${minutes}분 경과 (${job.recipe}, 시드 ${job.seed})` };
+    }
+    return job;
+  }
+
+  list(): H3Job[] {
+    return [...this.jobs.keys()].map((id) => this.view(id)!).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  clipPath(id: string): string | undefined {
+    const job = this.jobs.get(id);
+    return job?.status === "succeeded" ? join(this.settings.jobsDir, job.id, clipName(job)) : undefined;
+  }
+
+  /** Stores the uploaded bundle, checks it is the shot state `hash` names, resolves its cast and queues it. */
+  async submit(body: AsyncIterable<Buffer>, query: { hash: string; seed: number }): Promise<H3Job> {
+    const reason = await this.unavailable();
+    if (reason) throw new Rejection(503, reason);
+    const created = this.now();
+    const id = `h3-${created.toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 8)}`;
+    const folder = join(this.settings.jobsDir, id);
+    await mkdir(folder, { recursive: true });
+    try {
+      const upload = join(folder, "upload.tar");
+      let bytes = 0;
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          bytes += chunk.length;
+          done(bytes > H3_MAX_BUNDLE_BYTES ? new Rejection(413, "조건 번들이 8 GiB를 넘습니다.") : undefined, chunk);
+        },
+      });
+      await pipeline(body, limit, createWriteStream(upload));
+      const files = readTarFiles(upload, ["manifest.json", "scene.json"]);
+      const manifestBytes = files.get("manifest.json");
+      const sceneBytes = files.get("scene.json");
+      if (!manifestBytes || !sceneBytes) throw new Rejection(400, "조건 번들에 manifest.json이나 scene.json이 없습니다.");
+      const json = (bytes: Buffer) => {
+        try {
+          return JSON.parse(bytes.toString("utf8")) as unknown;
+        } catch {
+          throw new Rejection(400, "조건 번들의 JSON을 읽을 수 없습니다.");
+        }
+      };
+      const manifest = manifestSchema.safeParse(json(manifestBytes));
+      if (!manifest.success) throw new Rejection(400, "H3 Ref2VA 조건 번들이 아닙니다. 프레임 수와 스펙을 확인하세요.");
+      if (manifest.data.generateHash !== query.hash) {
+        throw new Rejection(409, "번들의 샷 상태가 요청한 샷과 다릅니다. 다시 생성하세요.");
+      }
+      const scene = sceneSchema.safeParse(json(sceneBytes));
+      if (!scene.success) throw new Rejection(400, "조건 번들의 scene.json을 읽을 수 없습니다.");
+      const registry = await readJsonFile(this.settings.castRegistry, registrySchema, "캐스트 목록");
+      const recipe = await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피");
+      const cast = castFor(scene.data, registry, this.settings.repoRoot);
+      const job: H3Job = {
+        id, shotId: manifest.data.shotId, generateHash: manifest.data.generateHash, recipe: recipe.name, seed: query.seed,
+        status: "queued", message: "랩 대기열에 들어갔습니다.", createdAt: created.toISOString(),
+      };
+      // h3_queue.py finds a shot's bundle by this name.
+      await rename(upload, join(folder, `${job.shotId}-${H3_JOB_SPEC}-conditions.tar`));
+      await writeFile(join(folder, "cast.json"), JSON.stringify(cast, null, 1));
+      await writeFile(join(folder, "queue.json"), JSON.stringify({
+        note: `Generate video from the editor, ${job.createdAt}. One clip of the bundle in this folder.`,
+        recipes: { [recipe.name]: { cast: join(folder, "cast.json"), args: recipe.args } },
+        runs: [{ recipe: recipe.name, shot: job.shotId, seeds: [job.seed] }],
+      }, null, 1));
+      this.jobs.set(id, job);
+      await this.save(job);
+      void this.pump();
+      return this.view(id)!;
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  async cancel(id: string): Promise<H3Job | undefined> {
+    const job = this.jobs.get(id);
+    if (!job) return undefined;
+    if (job.status === "queued") {
+      await this.finish(job, "cancelled", "생성을 취소했습니다.");
+    } else if (job.status === "running" && this.running?.id === id) {
+      this.running.cancelled = true;
+      this.running.runner.stop();
+    }
+    return this.view(id);
+  }
+
+  private async save(job: H3Job) {
+    this.jobs.set(job.id, job);
+    await writeFile(join(this.settings.jobsDir, job.id, "job.json"), JSON.stringify(job, null, 1));
+  }
+
+  private async finish(job: H3Job, status: H3Job["status"], message: string) {
+    const clipUri = status === "succeeded" ? h3ClipUri(job.id) : undefined;
+    await this.save({ ...job, status, message, finishedAt: this.now().toISOString(), ...(clipUri ? { clipUri } : {}) });
+  }
+
+  /** Runs queued jobs one after another, oldest first. `busy` is taken before any await, so one runner runs at a time. */
+  private async pump(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (;;) {
+        const next = [...this.jobs.values()].filter((job) => job.status === "queued").sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+        if (!next) return;
+        await this.run(next);
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async run(next: H3Job): Promise<void> {
+    const { python, comfyDir, models, comfyServer, gpu, repoRoot, jobsDir } = this.settings;
+    const folder = join(jobsDir, next.id);
+    const started: H3Job = { ...next, status: "running", startedAt: this.now().toISOString(), message: "랩의 H3가 클립을 만드는 중…" };
+    await this.save(started);
+    const args = [
+      join(repoRoot, "apps/editor/scripts/h3_queue.py"), "generate", join(folder, "queue.json"), "--bundles", folder, "--runs", folder,
+      "--comfy-dir", comfyDir!, ...(models.length ? ["--models", ...models] : []), ...(comfyServer ? ["--server", comfyServer] : []),
+    ];
+    const env = { ...process.env, ...(gpu ? { CUDA_VISIBLE_DEVICES: gpu } : {}) };
+    let runner: Runner;
+    try {
+      runner = this.runner(python!, args, { cwd: repoRoot, env, log: join(folder, "runner.log") });
+    } catch (error) {
+      console.error("[h3 jobs]", error instanceof Error ? error.message : error);
+      await this.finish(started, "failed", "H3 실행기를 시작하지 못했습니다. 랩 에디터 서버 로그를 확인하세요.");
+      return;
+    }
+    this.running = { id: started.id, runner, cancelled: false };
+    const code = await runner.exited;
+    const cancelled = this.running.cancelled;
+    this.running = undefined;
+    const log = join(folder, `${started.recipe}.log`);
+    if (cancelled) {
+      await this.finish(started, "cancelled", "생성을 취소했습니다.");
+    } else if (code === 0 && existsSync(join(folder, clipName(started)))) {
+      await this.finish(started, "succeeded", `랩의 H3가 클립을 만들었습니다 (${started.recipe}, 시드 ${started.seed}).`);
+    } else {
+      console.error(`[h3 jobs] ${started.id} exited with ${code}. See ${join(folder, "runner.log")} and ${log}.`);
+      await this.finish(started, "failed", `랩의 H3가 클립을 만들지 못했습니다. 랩의 ${log}을 보세요.`);
+    }
+  }
+}
+
+function reply(response: ServerResponse, code: number, body: object): void {
+  if (response.destroyed) return;
+  response.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+/** Serves the clip, with byte ranges so a video element can seek. */
+function sendClip(request: IncomingMessage, response: ServerResponse, path: string) {
+  const size = statSync(path).size;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "");
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end || start >= size) {
+      response.writeHead(416, { "Content-Range": `bytes */${size}` });
+      response.end();
+      return;
+    }
+    response.writeHead(206, { "Content-Type": "video/mp4", "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${size}`, "Accept-Ranges": "bytes" });
+  } else {
+    response.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": size, "Accept-Ranges": "bytes" });
+  }
+  createReadStream(path, { start, end }).pipe(response);
+}
+
+const JOB_PATH = new RegExp(`^${H3_JOBS_ENDPOINT}/(h3-[a-z0-9-]+)(/clip\\.mp4)?$`);
+
+export function h3JobsHandler(queue: H3JobQueue) {
+  return async (request: IncomingMessage, response: ServerResponse, next: () => void): Promise<void> => {
+    const url = new URL(request.url ?? "/", "http://editor");
+    const path = url.pathname;
+    if (path !== H3_JOBS_ENDPOINT && !path.startsWith(`${H3_JOBS_ENDPOINT}/`)) return next();
+    try {
+      if (path === H3_JOBS_ENDPOINT && request.method === "GET") {
+        return reply(response, 200, { ...(await queue.availability()), jobs: queue.list() });
+      }
+      const origin = request.headers.origin;
+      const crossSite = request.headers["sec-fetch-site"] === "cross-site"
+        || Boolean(origin && origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`);
+      if (path === H3_JOBS_ENDPOINT && request.method === "POST") {
+        if (crossSite) return reply(response, 403, { error: "에디터에서 생성 요청을 보내세요." });
+        if (request.headers["content-type"] !== "application/x-tar") return reply(response, 415, { error: "조건 번들(tar)을 보내세요." });
+        if (Number(request.headers["content-length"]) > H3_MAX_BUNDLE_BYTES) return reply(response, 413, { error: "조건 번들이 8 GiB를 넘습니다." });
+        const hash = url.searchParams.get("hash");
+        const seed = Number(url.searchParams.get("seed") ?? "0");
+        if (!hash || !Number.isInteger(seed) || seed < 0) return reply(response, 400, { error: "hash와 seed를 주세요." });
+        return reply(response, 202, await queue.submit(request, { hash, seed }));
+      }
+      const match = JOB_PATH.exec(path);
+      if (!match) return reply(response, 404, { error: "없는 경로입니다." });
+      const [, id, clip] = match;
+      if (clip) {
+        const file = request.method === "GET" ? queue.clipPath(id) : undefined;
+        if (!file || !existsSync(file)) return reply(response, 404, { error: "클립이 없습니다." });
+        return sendClip(request, response, file);
+      }
+      if (request.method === "GET") {
+        const job = queue.view(id);
+        return job ? reply(response, 200, job) : reply(response, 404, { error: "랩에 이 작업이 없습니다." });
+      }
+      if (request.method === "DELETE") {
+        if (crossSite) return reply(response, 403, { error: "에디터에서 취소 요청을 보내세요." });
+        const job = await queue.cancel(id);
+        return job ? reply(response, 200, job) : reply(response, 404, { error: "랩에 이 작업이 없습니다." });
+      }
+      return reply(response, 405, { error: "허용되지 않은 요청 방식입니다." });
+    } catch (error) {
+      if (error instanceof Rejection) return reply(response, error.status, { error: error.message });
+      console.error("[h3 jobs]", error instanceof Error ? error.message : error);
+      return reply(response, 500, { error: "랩 작업을 처리하지 못했습니다. 랩 에디터 서버 로그를 확인하세요." });
+    }
+  };
+}
+
+/** Serves Generate video's jobs. An editor with MODEL_SERVER_URL forwards them to the lab instead. */
+export function h3JobsPlugin(editorRoot: string, mode: string): Plugin {
+  const repoRoot = resolve(editorRoot, "../..");
+  const settings = h3Settings(repoRoot, { ...loadEnv(mode, repoRoot, "H3_"), ...process.env });
+  const queue = new H3JobQueue(settings);
+  const ready = mkdir(settings.jobsDir, { recursive: true }).then(() => queue.restore()).catch((error: unknown) => {
+    console.error("[h3 jobs]", error instanceof Error ? error.message : error);
+  });
+  const handler = h3JobsHandler(queue);
+  const handle = (request: IncomingMessage, response: ServerResponse, next: () => void) => {
+    void ready.then(() => handler(request, response, next));
+  };
+  return {
+    name: "sceneforge-h3-jobs",
+    configureServer(server) { server.middlewares.use(handle); },
+    configurePreviewServer(server) { server.middlewares.use(handle); },
+  };
+}

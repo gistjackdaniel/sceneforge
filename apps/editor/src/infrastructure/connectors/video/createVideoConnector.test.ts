@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prepareModelInput } from "../../../domain/shot";
-import { applyShotCommand } from "../../../domain/shot";
-import { parseShot, shotId } from "../../../domain/shot";
-import { createVideoConnectorFromEnv } from "./createVideoConnector";
+import { applyShotCommand, parseShot, prepareModelInput, shotId } from "../../../domain/shot";
+import type { ConditionBundle, H3Job } from "../../../domain/render/h3LabJob";
+import { h3LabConnector, VideoJobError } from "./createVideoConnector";
 
 const shot = () => {
   const parsed = parseShot({
@@ -27,22 +26,88 @@ const shot = () => {
   return prepared.input;
 };
 
-describe("video connector", () => {
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const job = (status: H3Job["status"], extra: Partial<H3Job> = {}): H3Job => ({
+  id: "h3-20261218-abc", shotId: "clip-001", generateHash: "hash", recipe: "R2g5pf", seed: 0, status,
+  message: status, createdAt: "2026-12-18T00:00:00.000Z", ...extra,
+});
+
+const bundleOf = (input: ReturnType<typeof shot>, hash = input.recipe.generateHash): ConditionBundle => ({
+  blob: new Blob([new Uint8Array(2048)]), shotId: input.shotId, generateHash: hash, frames: 192, width: 1344, height: 768,
+});
+
+describe("H3 lab video connector", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("uses the stub only when no cloud URL is configured", async () => {
-    const stub = createVideoConnectorFromEnv({ lyraCloudUrl: "  " });
-    expect(stub.id).toBe("stub");
-    const job = await stub.submit(shot(), new AbortController().signal);
-    expect(job.status).toBe("stubbed");
-    expect(job.artifactUri).toBeUndefined();
-    expect(job.message).toContain("연결된 영상 모델이 없어");
+  it("leaves the honest stub with the lab's reason when the lab has no H3, without rendering conditions", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ available: false, reason: "랩에 H3_PYTHON이 없습니다." })));
+    const conditions = vi.fn();
+    const result = await h3LabConnector().submit(shot(), new AbortController().signal, { conditions });
+    expect(result).toMatchObject({ status: "stubbed", message: "랩에 H3_PYTHON이 없습니다." });
+    expect(result.artifactUri).toBeUndefined();
+    expect(conditions).not.toHaveBeenCalled();
+  });
 
-    const lyra = createVideoConnectorFromEnv({ lyraCloudUrl: "http://127.0.0.1:9" });
-    expect(lyra.id).toBe("lyra");
-    const fetchMock = vi.fn(async () => new Response("nope", { status: 500 }));
+  it("says the lab is unreachable when the tunnel is down", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "랩 모델 서버에 연결할 수 없습니다. SSH 터널을 확인하세요." }, 503)));
+    await expect(h3LabConnector().submit(shot(), new AbortController().signal, { conditions: vi.fn() }))
+      .rejects.toThrow("SSH 터널");
+  });
+
+  it("does not send a bundle rendered from another shot state", async () => {
+    const input = shot();
+    const fetchMock = vi.fn(async () => json({ available: true, recipe: "R2g5pf" }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(lyra.submit(shot(), new AbortController().signal)).rejects.toThrow("영상 생성에 실패했습니다.");
+    const submitted = h3LabConnector().submit(input, new AbortController().signal, { conditions: async () => bundleOf(input, "stale") });
+    await expect(submitted).rejects.toBeInstanceOf(VideoJobError);
+    await expect(submitted).rejects.toThrow("샷이 바뀌었습니다");
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("sends the viewport's bundle, polls through a dropped tunnel, and records the clip", async () => {
+    const input = shot();
+    const replies = [
+      json({ available: true, recipe: "R2g5pf" }),
+      json(job("queued", { ahead: 1 }), 202),
+      new Response("", { status: 503 }),
+      json(job("running", { message: "랩의 H3가 클립을 만드는 중 · 3분 경과" })),
+      json(job("succeeded", { message: "done", clipUri: "/api/h3/jobs/h3-20261218-abc/clip.mp4" })),
+    ];
+    const fetchMock = vi.fn(async (..._args: unknown[]) => replies.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const progress: string[] = [];
+    const conditions = vi.fn(async (_spec: string, say?: (message: string) => void) => {
+      say?.("frame 1/192");
+      return bundleOf(input);
+    });
+    const result = await h3LabConnector({ pollMs: 1 }).submit(input, new AbortController().signal, { conditions, progress: (line) => progress.push(line) });
+
+    expect(conditions).toHaveBeenCalledWith("h3-ref2va", expect.any(Function));
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe(`/api/h3/jobs?hash=${encodeURIComponent(input.recipe.generateHash)}&seed=0`);
+    expect(init).toMatchObject({ method: "POST", headers: { "content-type": "application/x-tar" } });
+    expect(init.body).toBeInstanceOf(Blob);
+    expect(result).toEqual({
+      jobId: "h3-20261218-abc", status: "succeeded", modelVersion: "minimax-h3-ref2va/R2g5pf", message: "done",
+      artifactUri: "/api/h3/jobs/h3-20261218-abc/clip.mp4",
+    });
+    expect(progress).toEqual(expect.arrayContaining([
+      "frame 1/192", "랩 대기열에서 앞의 작업 1개를 기다리는 중…", expect.stringContaining("다시 확인하는 중"), "랩의 H3가 클립을 만드는 중 · 3분 경과",
+    ]));
+  });
+
+  it("cancels the lab job when the editor aborts", async () => {
+    const input = shot();
+    const replies = [json({ available: true, recipe: "R2g5pf" }), json(job("queued"), 202)];
+    const fetchMock = vi.fn(async (..._args: unknown[]) => replies.shift() ?? json(job("queued")));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const submitted = h3LabConnector({ pollMs: 60_000 }).submit(input, controller.signal, {
+      conditions: async () => bundleOf(input),
+      progress: (line) => { if (line.includes("대기열")) controller.abort(); },
+    });
+    await expect(submitted).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/h3/jobs/h3-20261218-abc", { method: "DELETE" });
   });
 });

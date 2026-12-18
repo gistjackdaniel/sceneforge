@@ -8,6 +8,7 @@ import {
   useRef,
   type Dispatch,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   attemptConnectNodes,
@@ -64,6 +65,7 @@ import { applyCommand } from "../application/commands/apply";
 import type { ShotCommand } from "../domain/shot";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
 import { startShotRender, type ShotRenderJobView } from "../application/services/runShotRender";
+import type { ConditionBundleSource } from "../domain/render/h3LabJob";
 import { sampleViewportWorlds } from "../domain/worlds";
 import { applyDirtyEventToNodes } from "../domain/graph/dependencyService";
 import { collectAllEdges, markDirty } from "../domain/graph/dirty";
@@ -365,6 +367,8 @@ type EditorAction =
 interface EditorContextValue {
   state: EditorState;
   dispatch: Dispatch<EditorAction>;
+  /** The open viewport's condition renderer. Generate video sends what it renders, the frames the world view shows. */
+  conditionSource: RefObject<ConditionBundleSource | null>;
 }
 
 const EditorContext = createContext<EditorContextValue | null>(null);
@@ -2728,6 +2732,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const renderAbortRef = useRef<AbortController | null>(null);
+  const conditionSource = useRef<ConditionBundleSource | null>(null);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "submit-video-render") {
       void runVideoRenderJob(stateRef.current, action.clipId, baseDispatch);
@@ -2744,7 +2749,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
         shot,
         environment: environmentFromWorld(world, shot?.environment?.revisionId),
         outputAspect: action.outputAspect,
-        lyraCloudUrl: import.meta.env.VITE_LYRA_CLOUD_URL,
+        conditions: conditionSource.current ?? undefined,
         signal: controller.signal,
         listener: {
           onJob: (job) => baseDispatch({ type: "set-shot-render-job", job }),
@@ -2799,7 +2804,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
-  const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
+  const value = useMemo(() => ({ state, dispatch, conditionSource }), [state, dispatch]);
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
 };
 

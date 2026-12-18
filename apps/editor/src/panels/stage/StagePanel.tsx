@@ -12,6 +12,7 @@ import { RenderPassExport } from "./RenderPassExport";
 import { TakeAudioPlayer } from "./TakeAudioPlayer";
 import { useConditionExport } from "./ConditionExport";
 import { CONDITION_SPECS, type ConditionSpecId } from "../../domain/render/conditionPasses";
+import type { ConditionBundleSource } from "../../domain/render/h3LabJob";
 import type { OpenConditionCapture } from "./StageViewport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
@@ -89,7 +90,7 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement &&
   (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName) || target.isContentEditable);
 
 export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; alwaysActive?: boolean }) => {
-  const { state: { project, ui }, dispatch } = useEditorStore();
+  const { state: { project, ui }, dispatch, conditionSource } = useEditorStore();
   const clip = ui.selectedClipId ? project.clips[ui.selectedClipId] : undefined;
   const shot = clip ? project.shots?.[clip.id] : undefined;
   const sequence = project.sequences[project.activeSequenceId];
@@ -158,6 +159,24 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const stage = useMemo(() => shot && actorStage(shot, motion.graph, motion.clips, idle.library), [shot, motion.graph, motion.clips, idle.library]);
   const conditionCapture = useRef<OpenConditionCapture | null>(null);
   const conditions = useConditionExport({ stage, aspect, capture: conditionCapture, seek: setConditionTime });
+  // Generate video renders through this capture, under the rules of the Export video conditions button: the bundle is
+  // the frames the world view shows, so it is not rendered while those frames would not be the shot's.
+  const generateBlock = useRef<string | undefined>(undefined);
+  generateBlock.current = previewOnly ? "다른 월드를 미리 보는 중에는 조건을 렌더할 수 없습니다. 샷의 월드로 돌아온 뒤 생성하세요."
+    : playing || takeRecording ? "재생이나 녹화를 멈춘 뒤 생성하세요."
+    : wantsIdle && !idle.library ? "대기 연기 클립을 아직 받지 못했습니다. 잠시 뒤 다시 생성하세요."
+    : undefined;
+  const renderConditions = conditions.render;
+  useEffect(() => {
+    const source: ConditionBundleSource = (spec, progress) => {
+      const blocked = generateBlock.current;
+      return blocked ? Promise.reject(new Error(blocked)) : renderConditions(spec, progress);
+    };
+    conditionSource.current = source;
+    return () => {
+      if (conditionSource.current === source) conditionSource.current = null;
+    };
+  }, [conditionSource, renderConditions]);
   const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy;
   const subjects = shot && !previewOnly ? shot.subjects : [];
   // The condition capture reads the same poses.

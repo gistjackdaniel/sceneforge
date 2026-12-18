@@ -169,6 +169,25 @@ The lab server runs the INT8 text encoder where the 5080 ran NVFP4, on another G
 - Keep the INT8 trunk, PDD 8 steps and `--attention pytorch`. Another trunk or attention changes the clips again.
 - Do not compare the time per clip between machines.
 
+## Generate video from the editor
+
+**Generate video** in the editor renders the shot's h3-ref2va bundle from the open viewport and sends it to `/api/h3/jobs` ([h3Jobs.ts](../server/h3Jobs.ts)). These are the frames that the world view previews. An editor with `MODEL_SERVER_URL` forwards the request to the lab's editor. The lab's editor stores the bundle and runs `h3_queue.py generate` on it. The queue holds one clip and uses the recipe of [editor-recipe.json](../../../artifacts/h3-lab/editor-recipe.json), R2g5pf. Jobs run one at a time. Each job keeps its folder under `.local/h3-jobs/<job>`: the bundle, `cast.json`, `queue.json`, `runner.log`, the runner's `<recipe>.log` and the clip.
+
+Set these in `.env.local` of the editor that runs H3:
+
+```dotenv
+H3_PYTHON=/opt/runtimes/envs/h3/bin/python
+H3_COMFY_DIR=/opt/runtimes/ComfyUI
+H3_MODELS=clip=qwen3vl_32b_minimax_h3_int8_convrot.safetensors
+H3_GPU=<gpu>
+```
+
+Without `H3_PYTHON` and `H3_COMFY_DIR`, Generate video leaves a `stubbed` receipt that gives the reason. `curl -s http://127.0.0.1:4173/api/h3/jobs` prints the same reason and the jobs.
+
+The cast is read from the scene, not from the request. Each visible actor's pictures are the entry of its asset pin (`assetRef.assetId`) in [cast-registry.json](../../../artifacts/h3-lab/cast-registry.json). The room's picture is the entry of the shot's world. A job whose actor or world has no entry stops before the GPU and names the actor. To use a new actor, add its pictures under its asset id.
+
+The editor checks that the bundle is the shot state of the receipt (`generateHash`). It refuses a bundle that was rendered while the shot changed, during playback or recording, or before the idle clips of an ambient actor loaded. Spoken lines (`--lines`), voice references (`--voice`) and performance videos are not yet in the scene state, so the editor's jobs don't use them.
+
 ## Run the K1 probe
 
 The probe runs one shot at three details of the actors' condition bodies (H3 adapter plan, unit K1). It runs on the RTX 5080 PC (decided 2026-12-12). H3 is installed there, and the 2026-12-08 controls of this shot ran there. These steps were written on the lab PC. They ran on the 5080 on 2026-12-13: 10 clips in 2 hours 43 minutes, no VRAM failure ([results](../../../docs/research/2026-12-13-k1-probe.md)).
@@ -214,3 +233,4 @@ On the lab server, the same steps run in the container with the `--comfy-dir`, `
 | RTX 5080 16 GB | Not checked. The camera baseline ran with the INT8 trunk and the NVFP4 text encoder, without `--pdd` and without an attention flag. |
 | RTX 5080 16 GB, 2026-12-06 | The A5 and probe clips ran with the INT8 trunk, the NVFP4 text encoder, `--pdd` and `--attention pytorch`, one runner process per clip. A second clip in one ComfyUI process failed on VRAM 4 times out of 14. |
 | Lab server | Not installed. |
+| Lab server `cgmark15`, 2026-12-18 | 8 × RTX A6000 48 GB, driver 525.147.05, read with `nvidia-smi` in the dev container. The driver is older than 580, so the cu130 torch build of [Install](#install) does not run. H3 is not installed for this repository. |

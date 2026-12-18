@@ -114,7 +114,7 @@ Phase 3의 첫 결과는 카메라 기준선이다. 학습하지 않은 H3 양�
 
 경로는 둘이다. 지금 실험은 둘째 경로로 한다.
 
-**Generate video 버튼.** `prepareModelInput`이 `ShotModelInput`을 만들어 영상 커넥터에 보낸다. 보내지 않는 경우가 셋이다. 테이크를 고르지 않았다. 세트가 이미지나 비디오 프록시다. 마커만 있고 세트의 지오메트리가 없다. 이때는 이유를 돌려준다. 커넥터는 `VITE_LYRA_CLOUD_URL`이 있으면 `lyra`이고 없으면 `stub`이다. `stub`은 파일을 만들지 않고 `stubbed` 영수증만 남긴다.
+**Generate video 버튼.** `prepareModelInput`이 막는 경우가 셋이다. 테이크를 고르지 않았다. 세트가 이미지나 비디오 프록시다. 마커만 있고 세트의 지오메트리가 없다. 이때는 이유를 돌려준다. 막지 않으면 커넥터 `h3-lab`([createVideoConnector.ts](../apps/editor/src/infrastructure/connectors/video/createVideoConnector.ts))이 열린 뷰포트에서 h3-ref2va 조건 번들을 렌더한다. Export video conditions와 같은 렌더이고, 월드뷰가 보여 준 프레임이다. 번들의 `generateHash`가 영수증의 샷과 다르면 보내지 않는다. 번들은 `/api/h3/jobs`로 가고, `MODEL_SERVER_URL`이 있으면 랩의 에디터로 넘어간다. 랩의 에디터([h3Jobs.ts](../apps/editor/server/h3Jobs.ts))는 `h3_queue.py`로 한 클립을 만든다. 레시피는 [editor-recipe.json](../artifacts/h3-lab/editor-recipe.json)이다. 배우 사진은 씬의 에셋 핀으로 [cast-registry.json](../artifacts/h3-lab/cast-registry.json)에서 찾는다. 랩에 H3 실행 환경이 없으면 파일을 만들지 않고 그 이유를 담은 `stubbed` 영수증을 남긴다. 설정은 [h3_setup.md](../apps/editor/scripts/h3_setup.md#generate-video-from-the-editor)에 있다.
 
 **조건 번들과 스크립트.** **Scene output** 서랍의 **Export video conditions**가 `<샷 id>-<규격>-conditions.tar`를 내려받는다. 번들은 `rgb`, `depth`, `normal`, `world_position`, `instance`, `tracking` 채널과 `manifest.json`이다. `manifest.json`의 `cameras[]`에 프레임별 `K`와 `c2w`가 있다. 프레임 수와 해상도는 모델 규격을 따른다. 규격은 [conditionPasses.ts](../apps/editor/src/domain/render/conditionPasses.ts)의 `CONDITION_SPECS`에 있고 지금은 Wan2.2 Fun 5B Control-Camera, MiniMax H3 Ref2VA, Wan2.1 VACE 1.3B 셋이다. `apps/editor/scripts/`의 `run_wan_camera.py`와 `run_h3_ref2va.py`가 번들을 받아 모델을 돌리고, `camera_metrics.py`가 출력 영상의 카메라 오차를 잰다.
 

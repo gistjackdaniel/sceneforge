@@ -1,0 +1,177 @@
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addTarFile } from "../src/application/services/shotPassArchive";
+import { H3JobQueue, h3Settings, readTarFiles, type Runner, type RunnerSpawn } from "./h3Jobs";
+
+const encoder = new TextEncoder();
+
+/** A bundle as ConditionExport writes it: frame files first, the manifest and scene last. */
+const bundle = (overrides: { hash?: string; frames?: number; subjects?: unknown[]; worldId?: string } = {}) => {
+  const parts: BlobPart[] = [];
+  addTarFile(parts, "rgb/0000.png", [new Uint8Array(1500).fill(7)]);
+  addTarFile(parts, "manifest.json", [encoder.encode(JSON.stringify({
+    spec: "h3-ref2va", shotId: "eval-amb-alive", generateHash: overrides.hash ?? "hash-1",
+    cameras: Array.from({ length: overrides.frames ?? 192 }, (_, index) => ({ index })),
+  }))]);
+  addTarFile(parts, "scene.json", [encoder.encode(JSON.stringify({
+    subjects: overrides.subjects ?? [
+      { name: "A", kind: "human", assetRef: { assetId: "ast_a" } },
+      { name: "B", kind: "human", assetRef: { assetId: "ast_b" } },
+      { name: "Hidden", kind: "human", visible: false },
+      { name: "Desk", kind: "object" },
+    ],
+    environment: { worldId: overrides.worldId ?? "world-room" },
+  }))]);
+  parts.push(new Uint8Array(1024));
+  return Buffer.concat(parts.map((part) => Buffer.from(part as Uint8Array)));
+};
+
+async function* stream(bytes: Buffer) {
+  yield bytes;
+}
+
+type FakeRun = { command: string; args: string[]; env: NodeJS.ProcessEnv; exit: (code: number | null) => void; stopped: boolean };
+
+const fakeRunner = () => {
+  const runs: FakeRun[] = [];
+  const spawn: RunnerSpawn = (command, args, options) => {
+    let exit!: (code: number | null) => void;
+    const exited = new Promise<number | null>((settle) => { exit = settle; });
+    const run: FakeRun = { command, args, env: options.env, exit, stopped: false };
+    runs.push(run);
+    const runner: Runner = { exited, stop: () => { run.stopped = true; exit(null); } };
+    return runner;
+  };
+  return { runs, spawn };
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe("H3 lab jobs", () => {
+  let root: string;
+  let clock: number;
+  const now = () => new Date(Date.UTC(2026, 11, 18, 12, 0, 0) + (clock += 1000));
+
+  const queue = (spawn: RunnerSpawn, env: Record<string, string> = {}) =>
+    new H3JobQueue(h3Settings(root, { H3_PYTHON: "python3", H3_COMFY_DIR: "comfy", H3_GPU: "3", H3_MODELS: "clip=int8.safetensors", ...env }), spawn, now);
+
+  beforeEach(() => {
+    clock = 0;
+    root = mkdtempSync(join(tmpdir(), "h3-jobs-"));
+    mkdirSync(join(root, "comfy"));
+    writeFileSync(join(root, "comfy/main.py"), "");
+    mkdirSync(join(root, "artifacts/h3-lab"), { recursive: true });
+    mkdirSync(join(root, "refs"));
+    for (const file of ["a.png", "b.png", "room.png"]) writeFileSync(join(root, "refs", file), "png");
+    writeFileSync(join(root, "artifacts/h3-lab/editor-recipe.json"), JSON.stringify({ name: "R2g5pf", args: ["--video", "none", "--facing"] }));
+    writeFileSync(join(root, "artifacts/h3-lab/cast-registry.json"), JSON.stringify({
+      actors: {
+        ast_a: [{ file: "refs/a.png", description: "the woman in teal" }],
+        ast_b: [{ file: "refs/b.png", description: "the man in orange" }, { file: "refs/b.png", description: "the man in orange", view: "back" }],
+      },
+      rooms: { "world-room": { file: "refs/room.png", description: "a wooden classroom" } },
+    }));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("reads the manifest and scene from the end of a bundle without reading the frames", () => {
+    const path = join(root, "bundle.tar");
+    writeFileSync(path, bundle());
+    const files = readTarFiles(path, ["manifest.json", "scene.json"]);
+    expect(JSON.parse(files.get("manifest.json")!.toString()).shotId).toBe("eval-amb-alive");
+    expect(JSON.parse(files.get("scene.json")!.toString()).subjects).toHaveLength(4);
+    expect(files.has("rgb/0000.png")).toBe(false);
+  });
+
+  it("says why the lab cannot run H3 and takes no job then", async () => {
+    const { spawn, runs } = fakeRunner();
+    const lab = new H3JobQueue(h3Settings(root, {}), spawn, now);
+    const availability = await lab.availability();
+    expect(availability.available).toBe(false);
+    expect(availability.reason).toContain("H3_PYTHON");
+    await expect(lab.submit(stream(bundle()), { hash: "hash-1", seed: 0 })).rejects.toMatchObject({ status: 503 });
+    expect(runs).toHaveLength(0);
+  });
+
+  it("refuses a bundle of another shot state, a frame count H3 cannot take, and an actor with no pictures", async () => {
+    const { spawn, runs } = fakeRunner();
+    const lab = queue(spawn);
+    await expect(lab.submit(stream(bundle()), { hash: "hash-2", seed: 0 })).rejects.toMatchObject({ status: 409 });
+    await expect(lab.submit(stream(bundle({ frames: 190 })), { hash: "hash-1", seed: 0 })).rejects.toMatchObject({ status: 400 });
+    const stranger = bundle({ subjects: [{ name: "A", kind: "human", assetRef: { assetId: "ast_a" } }, { name: "C", kind: "human", assetRef: { assetId: "ast_c" } }] });
+    await expect(lab.submit(stream(stranger), { hash: "hash-1", seed: 0 })).rejects.toThrow("C(ast_c)");
+    await expect(lab.submit(stream(bundle({ worldId: "world-other" })), { hash: "hash-1", seed: 0 })).rejects.toThrow("world-other");
+    expect(runs).toHaveLength(0);
+    expect(lab.list()).toHaveLength(0);
+  });
+
+  it("runs the editor recipe with the cast the scene's pins name, and serves the clip", async () => {
+    const { spawn, runs } = fakeRunner();
+    const lab = queue(spawn);
+    const job = await lab.submit(stream(bundle()), { hash: "hash-1", seed: 2 });
+    await settle();
+    expect(lab.view(job.id)?.status).toBe("running");
+    const folder = join(root, ".local/h3-jobs", job.id);
+    expect(existsSync(join(folder, "eval-amb-alive-h3-ref2va-conditions.tar"))).toBe(true);
+    const cast = JSON.parse(readFileSync(join(folder, "cast.json"), "utf8"));
+    expect(cast.map((picture: { subject: string; view?: string }) => [picture.subject, picture.view ?? ""])).toEqual([["A", ""], ["B", ""], ["B", "back"], ["room", ""]]);
+    expect(cast[0].file).toBe(join(root, "refs/a.png"));
+    const plan = JSON.parse(readFileSync(join(folder, "queue.json"), "utf8"));
+    expect(plan.recipes.R2g5pf).toEqual({ cast: join(folder, "cast.json"), args: ["--video", "none", "--facing"] });
+    expect(plan.runs).toEqual([{ recipe: "R2g5pf", shot: "eval-amb-alive", seeds: [2] }]);
+    expect(runs[0].command).toBe("python3");
+    expect(runs[0].args.slice(1, 3)).toEqual(["generate", join(folder, "queue.json")]);
+    expect(runs[0].args).toEqual(expect.arrayContaining(["--comfy-dir", join(root, "comfy"), "--models", "clip=int8.safetensors"]));
+    expect(runs[0].env.CUDA_VISIBLE_DEVICES).toBe("3");
+
+    writeFileSync(join(folder, "eval-amb-alive-h3-R2g5pf-s2.mp4"), "clip");
+    runs[0].exit(0);
+    await settle();
+    const done = lab.view(job.id)!;
+    expect(done.status).toBe("succeeded");
+    expect(done.clipUri).toBe(`/api/h3/jobs/${job.id}/clip.mp4`);
+    expect(lab.clipPath(job.id)).toBe(join(folder, "eval-amb-alive-h3-R2g5pf-s2.mp4"));
+  });
+
+  it("runs one job at a time, fails a run that wrote no clip, and cancels a queued and a running job", async () => {
+    const { spawn, runs } = fakeRunner();
+    const lab = queue(spawn);
+    const [first, second, third] = [
+      await lab.submit(stream(bundle()), { hash: "hash-1", seed: 0 }),
+      await lab.submit(stream(bundle()), { hash: "hash-1", seed: 1 }),
+      await lab.submit(stream(bundle()), { hash: "hash-1", seed: 2 }),
+    ];
+    await settle();
+    expect(runs).toHaveLength(1);
+    expect(lab.view(second.id)).toMatchObject({ status: "queued", ahead: 1 });
+    expect(lab.view(third.id)).toMatchObject({ status: "queued", ahead: 2 });
+
+    await lab.cancel(second.id);
+    expect(lab.view(second.id)?.status).toBe("cancelled");
+    runs[0].exit(0);
+    await settle();
+    expect(lab.view(first.id)?.status).toBe("failed");
+    expect(runs).toHaveLength(2);
+    expect(lab.view(third.id)?.status).toBe("running");
+
+    await lab.cancel(third.id);
+    await settle();
+    expect(runs[1].stopped).toBe(true);
+    expect(lab.view(third.id)?.status).toBe("cancelled");
+  });
+
+  it("ends the jobs that a previous server left running", async () => {
+    const { spawn } = fakeRunner();
+    const job = await queue(spawn).submit(stream(bundle()), { hash: "hash-1", seed: 0 });
+    await settle();
+    const restarted = queue(fakeRunner().spawn);
+    await restarted.restore();
+    expect(restarted.view(job.id)).toMatchObject({ status: "failed", message: expect.stringContaining("다시 시작") });
+  });
+});

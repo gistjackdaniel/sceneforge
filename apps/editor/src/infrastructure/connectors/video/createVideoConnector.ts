@@ -1,6 +1,9 @@
-import { z } from "zod";
 import { parseShotModelInput } from "../../../domain/shot";
 import type { ShotModelInput } from "../../../domain/shot";
+import {
+  H3_JOBS_ENDPOINT, H3_JOB_SPEC, h3AvailabilitySchema, h3ErrorSchema, h3JobSchema, h3JobUri,
+  type ConditionBundle, type ConditionBundleSource, type H3Job,
+} from "../../../domain/render/h3LabJob";
 
 export type VideoJobStatus = "succeeded" | "failed" | "stubbed" | "cancelled";
 
@@ -12,91 +15,152 @@ export type VideoJob = {
   artifactUri?: string;
 };
 
+export type VideoSubmitContext = {
+  /** Renders the condition bundle from the live viewport. A connector that needs it fails without it. */
+  conditions?: ConditionBundleSource;
+  /** A line for the person at the editor while the job runs. */
+  progress?: (message: string) => void;
+};
+
 export type VideoConnector = {
   id: string;
   modelVersion: string;
-  submit(input: ShotModelInput, signal: AbortSignal): Promise<VideoJob>;
+  submit(input: ShotModelInput, signal: AbortSignal, context?: VideoSubmitContext): Promise<VideoJob>;
 };
 
-const jobSchema = z.object({
-  jobId: z.string().min(1),
-  status: z.enum(["succeeded", "failed", "cancelled", "queued", "running"]),
-  modelVersion: z.string().min(1),
-  message: z.string().optional(),
-  artifactUri: z.string().min(1).optional(),
-});
+/** A failure whose message is meant for the person at the editor. Any other error reads as a generic failure. */
+export class VideoJobError extends Error {}
 
-const userMessage = "영상 생성에 실패했습니다.";
+const unreachable = "랩 모델 서버에 연결할 수 없습니다. SSH 터널과 에디터 서버를 확인하세요.";
 
-const readJob = async (response: Response): Promise<z.infer<typeof jobSchema>> => {
-  if (!response.ok) throw new Error(userMessage);
-  let body: unknown;
+const readJson = async (response: Response): Promise<unknown> => {
   try {
-    body = await response.json();
+    return await response.json();
   } catch {
-    throw new Error(userMessage);
+    return undefined;
   }
-  const parsed = jobSchema.safeParse(body);
-  if (!parsed.success) throw new Error(userMessage);
-  if (parsed.data.status === "succeeded" && !parsed.data.artifactUri) throw new Error(userMessage);
-  return parsed.data;
 };
 
-const settle = async (base: string, job: z.infer<typeof jobSchema>, signal: AbortSignal): Promise<VideoJob> => {
-  let current = job;
-  for (let attempt = 0; attempt < 30 && (current.status === "queued" || current.status === "running"); attempt += 1) {
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(resolve, 500);
-      signal.addEventListener("abort", () => {
-        clearTimeout(timer);
-        reject(new DOMException("Aborted", "AbortError"));
-      }, { once: true });
-    });
-    current = await readJob(await fetch(`${base}/jobs/video-render/${encodeURIComponent(current.jobId)}`, { signal }));
-  }
-  if (current.status === "queued" || current.status === "running") throw new Error(userMessage);
-  return {
-    jobId: current.jobId,
-    status: current.status,
-    modelVersion: current.modelVersion,
-    message: current.message || userMessage,
-    artifactUri: current.artifactUri,
-  };
+/** The server's `{error}` when it sent one, else `fallback`. */
+const failure = async (response: Response, fallback: string) => {
+  const body = h3ErrorSchema.safeParse(await readJson(response));
+  return new VideoJobError(body.success ? body.data.error : fallback);
 };
 
-const lyraConnector = (baseUrl: string): VideoConnector => ({
-  id: "lyra",
-  modelVersion: "lyra",
-  async submit(input, signal) {
-    const payload = parseShotModelInput(input);
-    const base = baseUrl.replace(/\/$/, "");
-    const created = await readJob(await fetch(`${base}/jobs/video-render`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal,
-    }));
-    return settle(base, created, signal);
-  },
+const readJob = async (response: Response): Promise<H3Job> => {
+  if (!response.ok) throw await failure(response, "랩 작업을 읽지 못했습니다.");
+  const job = h3JobSchema.safeParse(await readJson(response));
+  if (!job.success) throw new VideoJobError("랩 서버가 알 수 없는 작업 상태를 보냈습니다.");
+  return job.data;
+};
+
+const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) return reject(new DOMException("Aborted", "AbortError"));
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    reject(new DOMException("Aborted", "AbortError"));
+  }, { once: true });
 });
 
-const stubConnector: VideoConnector = {
-  id: "stub",
-  modelVersion: "none",
-  async submit(input) {
-    parseShotModelInput(input);
-    return {
-      jobId: `stub-${input.recipe.generateHash}-${Date.now()}`,
-      status: "stubbed",
-      modelVersion: "none",
-      message: "연결된 영상 모델이 없어 파일을 만들지 않았습니다.",
-    };
-  },
+const waiting = (job: H3Job) => job.status === "queued"
+  ? job.ahead ? `랩 대기열에서 앞의 작업 ${job.ahead}개를 기다리는 중…` : "랩 대기열에서 차례를 기다리는 중…"
+  : job.message;
+
+/**
+ * MiniMax H3 Ref2VA on the lab. The bundle comes from the live viewport, so the clip is conditioned on the frames the
+ * world view showed, and it must be the shot state the receipt names: a bundle whose hash differs from the model
+ * input's is not sent. A job takes tens of minutes; the connector polls until it ends or `signal` aborts, and an abort
+ * cancels the lab job too.
+ */
+export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; pollMs?: number } = {}): VideoConnector => {
+  const connector: VideoConnector = {
+    id: "h3-lab",
+    modelVersion: "minimax-h3-ref2va",
+    async submit(input, signal, context = {}) {
+      parseShotModelInput(input);
+      const say = context.progress ?? (() => undefined);
+      const endpoint = `${base}${H3_JOBS_ENDPOINT}`;
+      let probe: Response;
+      try {
+        probe = await fetch(endpoint, { signal });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw new VideoJobError(unreachable);
+      }
+      if (!probe.ok) throw await failure(probe, unreachable);
+      const availability = h3AvailabilitySchema.safeParse(await readJson(probe));
+      if (!availability.success) throw new VideoJobError(unreachable);
+      if (!availability.data.available) {
+        return {
+          jobId: `stub-${input.recipe.generateHash}-${Date.now()}`,
+          status: "stubbed",
+          modelVersion: "none",
+          message: availability.data.reason ?? "랩에 H3 실행 환경이 없어 파일을 만들지 않았습니다.",
+        };
+      }
+      if (!context.conditions) throw new VideoJobError("뷰포트가 열려 있지 않아 조건 번들을 렌더하지 못했습니다.");
+      say("월드뷰 미리보기에서 H3 조건 번들을 렌더하는 중…");
+      let bundle: ConditionBundle;
+      try {
+        bundle = await context.conditions(H3_JOB_SPEC, say);
+      } catch (error) {
+        throw new VideoJobError(error instanceof Error ? error.message : "조건 번들을 렌더하지 못했습니다.");
+      }
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      if (bundle.shotId !== input.shotId || bundle.generateHash !== input.recipe.generateHash) {
+        throw new VideoJobError("조건을 렌더하는 동안 샷이 바뀌었습니다. 다시 생성하세요.");
+      }
+      say(`조건 번들 ${Math.ceil(bundle.blob.size / 1024 ** 2)} MB를 랩 서버로 보내는 중…`);
+      const query = new URLSearchParams({ hash: bundle.generateHash, seed: "0" });
+      let created: H3Job;
+      try {
+        created = await readJob(await fetch(`${endpoint}?${query}`, {
+          method: "POST",
+          headers: { "content-type": "application/x-tar" },
+          body: bundle.blob,
+          signal,
+        }));
+      } catch (error) {
+        if (signal.aborted || error instanceof VideoJobError) throw error;
+        throw new VideoJobError(unreachable);
+      }
+      let job = created;
+      const cancel = () => { void fetch(`${base}${h3JobUri(job.id)}`, { method: "DELETE" }).catch(() => undefined); };
+      signal.addEventListener("abort", cancel, { once: true });
+      say(waiting(job));
+      try {
+        while (job.status === "queued" || job.status === "running") {
+          await wait(pollMs, signal);
+          let response: Response | undefined;
+          try {
+            response = await fetch(`${base}${h3JobUri(job.id)}`, { signal });
+          } catch (error) {
+            if (signal.aborted) throw error;
+          }
+          // A dropped tunnel (no answer, or the proxy's 502–504) does not end a job on the lab. Keep polling until it
+          // answers or the person cancels.
+          if (!response || response.status >= 502) {
+            say(`${unreachable} 다시 확인하는 중…`);
+            continue;
+          }
+          job = await readJob(response);
+          say(waiting(job));
+        }
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+      return {
+        jobId: job.id,
+        status: job.status,
+        modelVersion: `${connector.modelVersion}/${job.recipe}`,
+        message: job.message,
+        artifactUri: job.clipUri,
+      };
+    },
+  };
+  return connector;
 };
 
-/** A blank cloud URL is the honest stub. A configured URL never falls back to that stub. */
-export const createVideoConnectorFromEnv = ({ lyraCloudUrl }: { lyraCloudUrl?: string }): VideoConnector => {
-  const url = lyraCloudUrl?.trim();
-  return url ? lyraConnector(url) : stubConnector;
-};
+/** Generate video goes to the lab's H3. When the lab has no H3 runtime the receipt is the honest stub. */
+export const createVideoConnector = (): VideoConnector => h3LabConnector();

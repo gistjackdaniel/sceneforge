@@ -1,9 +1,12 @@
 import { generateHash, prepareModelInput, type EnvironmentView, type Shot, type ShotCommand, type ShotRender } from "../../domain/shot";
-import { createVideoConnectorFromEnv, type VideoConnector, type VideoJob } from "../../infrastructure/connectors/video/createVideoConnector";
+import type { ConditionBundleSource } from "../../domain/render/h3LabJob";
+import { createVideoConnector, VideoJobError, type VideoConnector, type VideoJob } from "../../infrastructure/connectors/video/createVideoConnector";
 
 export type ShotRenderJobView = {
   status: "queued" | "running" | "succeeded" | "failed" | "stubbed" | "cancelled";
   message: string;
+  /** The clip, once a job succeeded. */
+  artifactUri?: string;
 };
 
 export type ShotRenderListener = {
@@ -34,6 +37,8 @@ export const runShotRender = async (args: {
   environment?: EnvironmentView;
   outputAspect: string;
   connector: VideoConnector;
+  /** Renders the condition bundle from the live viewport, for a connector that sends one. */
+  conditions?: ConditionBundleSource;
   signal: AbortSignal;
   now?: string;
   listener: ShotRenderListener;
@@ -51,8 +56,11 @@ export const runShotRender = async (args: {
   args.listener.onJob({ status: "queued", message: "샷을 영상 모델에 보내는 중…" });
   const stamped = args.now ?? new Date().toISOString();
   try {
-    const job = await args.connector.submit(prepared.input, args.signal);
-    args.listener.onJob({ status: job.status, message: job.message });
+    const job = await args.connector.submit(prepared.input, args.signal, {
+      conditions: args.conditions,
+      progress: (message) => args.listener.onJob({ status: "running", message }),
+    });
+    args.listener.onJob({ status: job.status, message: job.message, artifactUri: job.artifactUri });
     args.listener.onReceipt({ type: "RECORD_SHOT_RENDER", shotId: shot.id, receipt: receipt(shot, args.connector, job, stamped) });
   } catch (error) {
     const aborted = args.signal.aborted || (error instanceof DOMException && error.name === "AbortError");
@@ -62,7 +70,8 @@ export const runShotRender = async (args: {
       args.listener.onReceipt({ type: "RECORD_SHOT_RENDER", shotId: shot.id, receipt: receipt(shot, args.connector, job, stamped) });
       return;
     }
-    args.listener.onJob(failed("영상 생성에 실패했습니다."));
+    const message = error instanceof VideoJobError ? error.message : "영상 생성에 실패했습니다.";
+    args.listener.onJob(failed(message));
     args.listener.onReceipt({
       type: "RECORD_SHOT_RENDER",
       shotId: shot.id,
@@ -70,14 +79,11 @@ export const runShotRender = async (args: {
         jobId: `failed-${prepared.input.recipe.generateHash}-${stamped}`,
         status: "failed",
         modelVersion: args.connector.modelVersion,
-        message: "영상 생성에 실패했습니다.",
+        message,
       }, stamped),
     });
   }
 };
 
-export const startShotRender = (args: Omit<Parameters<typeof runShotRender>[0], "connector"> & { lyraCloudUrl?: string }) =>
-  runShotRender({
-    ...args,
-    connector: createVideoConnectorFromEnv({ lyraCloudUrl: args.lyraCloudUrl }),
-  });
+export const startShotRender = (args: Omit<Parameters<typeof runShotRender>[0], "connector">) =>
+  runShotRender({ ...args, connector: createVideoConnector() });

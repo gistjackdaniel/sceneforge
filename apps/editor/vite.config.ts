@@ -8,7 +8,9 @@ import { photoAvatarPlugin } from "./server/photoAvatar";
 import { mobileCameraPlugin } from "./server/mobileCamera";
 import { arucoModule } from "./server/arucoModule";
 import { takeBodyPlugin } from "./server/takeBody";
+import { h3JobsPlugin } from "./server/h3Jobs";
 import { PHOTO_ACTOR_ENDPOINT } from "./src/domain/worlds/photoActor";
+import { H3_JOBS_ENDPOINT } from "./src/domain/render/h3LabJob";
 
 const editorRoot = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -36,7 +38,8 @@ function modelServerProxy(modelServer: URL): Record<string, ProxyOptions> {
       });
     },
   };
-  return { [PHOTO_ACTOR_ENDPOINT]: options, "/api/kimodo/generate": options };
+  // Generate video's jobs run on the lab: the bundle goes up, and the job and its clip come back, under one prefix.
+  return { [PHOTO_ACTOR_ENDPOINT]: options, "/api/kimodo/generate": options, [H3_JOBS_ENDPOINT]: options };
 }
 
 export default defineConfig(({ mode }) => {
@@ -45,7 +48,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(), arucoModule(), kimodoMotionPlugin(editorRoot, mode, modelServer), ardyPlugin(editorRoot, mode),
-      ...(modelServer ? [] : [photoAvatarPlugin(editorRoot, mode)]), mobileCameraPlugin(editorRoot), takeBodyPlugin(editorRoot, mode),
+      ...(modelServer ? [] : [photoAvatarPlugin(editorRoot, mode), h3JobsPlugin(editorRoot, mode)]),
+      mobileCameraPlugin(editorRoot), takeBodyPlugin(editorRoot, mode),
     ],
     optimizeDeps: { exclude: ["js-aruco2"] },
     build: {

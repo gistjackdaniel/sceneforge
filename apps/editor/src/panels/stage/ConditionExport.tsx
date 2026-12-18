@@ -9,6 +9,7 @@ import { actorDirection, type ActorStage } from "../../domain/performance/compos
 import { actorPerformanceAt } from "../../domain/performance/take";
 import { generateHash, resolveCameraTakeFrames, selectedTake } from "../../domain/shot";
 import { takeHandheld } from "../../domain/shot/handheld";
+import type { ConditionBundle } from "../../domain/render/h3LabJob";
 import type { OpenConditionCapture } from "./StageViewport";
 
 const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -33,6 +34,8 @@ const png = async (rgb: Uint8Array, width: number, height: number): Promise<Uint
  * `seek` sets a fractional shot-local time the panel evaluates instead of the playhead; `undefined` hands back to the playhead.
  * `busy` must make the panel evaluate pose keys, so props move with the time. `stage` is what the panel composes its
  * actors from, so each person's direction is the one its pose was composed under.
+ * `run` downloads the bundle of the chosen spec. `render` gives it to Generate video. Both throw away a bundle when the
+ * shot changed while its frames rendered, since its frames would then mix two states.
  */
 export function useConditionExport({ stage, aspect, capture, seek }: {
   stage: ActorStage | undefined;
@@ -48,22 +51,21 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
     cancelled.current = false;
     return () => { cancelled.current = true; };
   }, []);
+  const latest = useRef(stage);
+  latest.current = stage;
+  const working = useRef(false);
 
-  const run = useCallback(async () => {
+  const render = useCallback(async (specId: ConditionSpecId, progress?: (message: string) => void): Promise<ConditionBundle & { label: string; fps: number }> => {
     const open = capture.current;
-    if (!stage || !open) return;
+    if (!stage || !open) throw new Error("Open the viewport to render the shot's conditions.");
+    if (working.current) throw new Error("Another condition render is running. Try again when it ends.");
     const { shot } = stage;
     const take = selectedTake(shot);
-    if (!take) return;
+    if (!take) throw new Error("Select a camera take to render the shot's conditions.");
     const spec = CONDITION_SPECS[specId];
     const size = conditionSize(spec, aspect);
-    let times: number[];
-    try {
-      times = conditionFrameSchedule(spec, shot.time);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "This shot doesn't fit the video model.");
-      return;
-    }
+    const times = conditionFrameSchedule(spec, shot.time);
+    const hash = generateHash(shot);
     const cameraTruth = resolveCameraTakeFrames(take, shot, { frames: times, imageSize: [size.width, size.height] });
     // The layer the take moves as: a phone take saved without one carries its own hand (RECORDED_HAND).
     const layer = takeHandheld(take);
@@ -72,6 +74,7 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
       const subject = shot.subjects.find((item) => item.id === persistentId);
       return subject?.kind === "human" ? subject : undefined;
     };
+    working.current = true;
     setBusy(true);
     // The capture names each instance by its subject id.
     const session = open({ ...size, detail: (persistentId) => proxyDetail(shot.subjects.find((item) => item.id === persistentId)) });
@@ -80,12 +83,13 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
       const cameras = [];
       for (const [index, time] of times.entries()) {
         setNotice(`Rendering condition frame ${index + 1} of ${times.length}…`);
+        progress?.(`월드뷰 미리보기에서 조건 프레임 ${index + 1}/${times.length}을 렌더하는 중…`);
         seek(time);
         const { fx, fy, cx, cy } = cameraTruth[index].intrinsics;
         let rendered = session.frame(time, { fx, fy, cx, cy });
         for (let attempt = 0; !rendered && attempt < 120; attempt += 1) {
           await nextPaint();
-          if (cancelled.current) return;
+          if (cancelled.current) throw new Error("The viewport closed while the conditions rendered.");
           rendered = session.frame(time, { fx, fy, cx, cy });
         }
         if (!rendered) throw new Error(`The viewport did not reach shot frame ${time.toFixed(2)}.`);
@@ -105,7 +109,7 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
         geometry: "stage-meshes",
         spec: specId,
         shotId: shot.id,
-        generateHash: generateHash(shot),
+        generateHash: hash,
         ...size,
         fps: spec.fps,
         shotFps: shot.time.fps,
@@ -131,21 +135,35 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
       });
       json("scene.json", shot);
       parts.push(new Uint8Array(1024));
-      const url = URL.createObjectURL(new Blob(parts, { type: "application/x-tar" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${shot.id}-${specId}-conditions.tar`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setNotice(`Condition bundle downloaded · ${spec.label} · ${times.length} frames at ${size.width}×${size.height}, ${spec.fps} fps.`);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Couldn't export the condition bundle.");
+      if (cancelled.current) throw new Error("The viewport closed while the conditions rendered.");
+      const now = latest.current?.shot;
+      if (!now || (now !== shot && generateHash(now) !== hash)) throw new Error("The shot changed while its conditions rendered. Render again.");
+      return {
+        blob: new Blob(parts, { type: "application/x-tar" }), shotId: shot.id, generateHash: hash, frames: times.length,
+        ...size, label: spec.label, fps: spec.fps,
+      };
     } finally {
       session.dispose();
       seek(undefined);
       setBusy(false);
+      working.current = false;
     }
-  }, [stage, aspect, capture, seek, specId]);
+  }, [stage, aspect, capture, seek]);
 
-  return { busy, notice, run, specId, setSpecId };
+  const run = useCallback(async () => {
+    try {
+      const bundle = await render(specId);
+      const url = URL.createObjectURL(bundle.blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${bundle.shotId}-${specId}-conditions.tar`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setNotice(`Condition bundle downloaded · ${bundle.label} · ${bundle.frames} frames at ${bundle.width}×${bundle.height}, ${bundle.fps} fps.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Couldn't export the condition bundle.");
+    }
+  }, [render, specId]);
+
+  return { busy, notice, run, render, specId, setSpecId };
 }

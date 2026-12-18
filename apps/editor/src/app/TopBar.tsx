@@ -30,13 +30,16 @@ export const TopBar = () => {
           disabled={!ready || busy}
           title={
             ready
-              ? `Send 3D assets, poses, and ${take?.name ?? "the selected take"} to the video model.`
+              ? `Render the H3 conditions of ${take?.name ?? "the selected take"} from the world view and make a clip on the lab's H3.`
               : "Record a take or press K in Motion, then Generate."
           }
         >
           {busy ? "Generating…" : "Generate video"}
         </button>
-        {job?.message && <span className="muted">{job.message}</span>}
+        {job?.message && <span className="muted" role="status">{job.message}</span>}
+        {job?.status === "succeeded" && job.artifactUri && (
+          <a href={job.artifactUri} target="_blank" rel="noreferrer">Open clip</a>
+        )}
       </div>
       <div className="top-bar-meta">
         <button type="button" onClick={() => dispatch({ type: "undo" })} disabled={ui.commandBus.undoStack.length === 0}>
