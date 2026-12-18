@@ -1,0 +1,44 @@
+{
+ "note": "AMB: does an undirected bystander stay alive in the clip when the scene state gives them an ambient performance? eval-e-move with B given no motion: eval-amb-still leaves B frozen in the rig pose and the prompt says B stays in place; eval-amb-alive gives B an idle loop, head attention and breath from the scene state (performance/ambient.ts, seed 1, energy 0.5) and the prompt says B stands breathing, shifting weight and glancing around. A waves in both and must not change. R2g5pf at seeds 0-2 on both shots. Measure in the WSL estimator env with python h3_queue.py measure artifacts/h3-lab/queue-amb.json --families pose,live --bundles B --runs R --metrics M after both shots are generated: \"pairs\" makes each alive clip run liveliness.py --video alive --paired still (the still clip of the same seed), giving B's energy_gain and head_turns_over_paired (the alive clip's head yaw minus the still clip's, which cancels the camera's share: a clip's head yaw is seen from the camera, so on the bundles' own keypoints a frozen B already counts one turn from the camera move alone). Add motion_naturalness.py for B's foot slide and jerk, and a sheet of B at frames 48, 96, 144. Gate (proposed): for each seed, B's energy_gain is 1.5 or more and B's head_turns_over_paired is 1 or more (None means the detector missed B's nose or ears in over half the 0.5 s windows: the bundles mark B's ears hidden in every frame, so then judge the head from the sheet); A's take_following unchanged; no extra person. On the bundles' own keypoints (a clip that copies the bundle exactly) energy_gain is 2.2 and head_turns_over_paired is 2. Bundles: artifacts/h3-lab/bundles-j1-amb.sha256. Docs: docs/research/2026-12-18-handheld-ambient.md.",
+ "recipes": {
+  "R2g5pf": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-amb-alive",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R2g5pf",
+   "shot": "eval-amb-still",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  }
+ ],
+ "pairs": {
+  "eval-amb-alive": "eval-amb-still"
+ }
+}

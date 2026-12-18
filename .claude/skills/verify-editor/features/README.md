@@ -35,3 +35,5 @@
 - [Kimodo 모션 생성](./kimodo-motion.md): 텍스트 지시로 구간 모션을 생성해 적용한다. UI 경로와 API 경로가 있다.
 - [연기 take](./performance-take.md): 웹캠 연기를 배우와 구간에 묶은 take로 녹화하고, 골라 적용하고, 조건 수출과 리로드 뒤까지 따라간다.
 - [영상 파일로 연기 take](./video-file-take.md): 사람이 연기한 영상을 올려 GEM-X가 읽은 전신이나 상체 take를 배우의 구간에 붙인다.
+- [카메라 손떨림](./camera-handheld.md): 카메라 take에 프로파일 흔들림이나 휴대폰의 녹화된 손을 얹고, `Shake gain`, 프리셋, 매니페스트의 `intent_c2w`와 `camera_handheld`까지 따라간다.
+- [대기 연기](./ambient-performance.md): 감독하지 않은 배우를 `Alive when undirected`로 살리고, energy, 대기 클립을 기다리는 수출, 매니페스트의 `people[].direction`까지 따라간다.
