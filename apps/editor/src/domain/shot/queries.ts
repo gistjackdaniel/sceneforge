@@ -440,42 +440,53 @@ const takePathRecord = (take: CameraTake) => ({
   trackingEvents: take.trackingEvents,
 });
 
-/** Ignores display names, take names, and render receipts. A borrowed hand shake adds its source take's path. */
-export const generateHash = (shot: Shot): string => {
+/** What the condition render reads of one subject. Ignores its id, display name and receipts. */
+export const subjectRecord = (subject: Shot["subjects"][number]) => {
+  if (subject.kind === "light") {
+    return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color };
+  }
+  return {
+    assetId: subject.assetId,
+    assetVersion: subject.assetVersion,
+    uri: subject.uri,
+    kind: subject.kind,
+    representation: subject.representation,
+    placement: subject.placement,
+    motion: subject.motion,
+    proxyDetail: subject.proxyDetail,
+    performance: appliedBodies(subject),
+    breath: subject.breath,
+    ambient: subject.ambient,
+  };
+};
+
+/** What the condition render reads of the shot's camera: the selected take's path, lens and hand. */
+export const cameraRecord = (shot: Shot) => {
   const take = selectedTake(shot);
   const lender = take && borrowedShakeSource(shot, take);
+  return take
+    ? {
+        interpolation: shot.camera.interpolation,
+        lens: shot.camera.lens,
+        takeId: take.id,
+        ...takePathRecord(take),
+        ...(take.handheld ? { handheld: take.handheld } : {}),
+        ...(lender ? { handheldSource: takePathRecord(lender) } : {}),
+      }
+    : { interpolation: shot.camera.interpolation, lens: shot.camera.lens, takeId: null };
+};
+
+/** Stable text of a record, the same order for the same content. */
+export const stableJson = (value: unknown): string => JSON.stringify(stable(value));
+
+/** Ignores display names, take names, and render receipts. A borrowed hand shake adds its source take's path. */
+export const generateHash = (shot: Shot): string => {
   const body = {
     time: shot.time,
     environment: shot.environment?.revisionId ? shot.environment : shot.environment?.worldId ?? null,
     motionConditions: motionConditionGraph(shot),
-    subjects: shot.subjects.map((subject) => {
-      if (subject.kind === "light") {
-        return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color };
-      }
-      return {
-        assetId: subject.assetId,
-        assetVersion: subject.assetVersion,
-        uri: subject.uri,
-        kind: subject.kind,
-        representation: subject.representation,
-        placement: subject.placement,
-        motion: subject.motion,
-        proxyDetail: subject.proxyDetail,
-        performance: appliedBodies(subject),
-        breath: subject.breath,
-        ambient: subject.ambient,
-      };
-    }),
-    camera: take
-      ? {
-          interpolation: shot.camera.interpolation,
-          lens: shot.camera.lens,
-          takeId: take.id,
-          ...takePathRecord(take),
-          ...(take.handheld ? { handheld: take.handheld } : {}),
-          ...(lender ? { handheldSource: takePathRecord(lender) } : {}),
-        }
-      : { interpolation: shot.camera.interpolation, lens: shot.camera.lens, takeId: null },
+    subjects: shot.subjects.map(subjectRecord),
+    camera: cameraRecord(shot),
   };
-  return fnv(JSON.stringify(stable(body)));
+  return fnv(stableJson(body));
 };

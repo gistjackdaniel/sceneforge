@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editReceiptSchema } from "../shot/editReceipt";
 
 /**
  * Generate video on the lab: the browser renders the shot's h3-ref2va condition bundle from the live viewport, the
@@ -13,6 +14,7 @@ export const H3_MAX_BUNDLE_BYTES = 8 * 1024 ** 3;
 
 export const h3JobStatusSchema = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
 export type H3JobStatus = z.infer<typeof h3JobStatusSchema>;
+
 
 export const h3JobSchema = z.object({
   id: z.string().regex(/^h3-[a-z0-9-]+$/),
@@ -30,6 +32,8 @@ export const h3JobSchema = z.object({
   ahead: z.number().int().min(0).optional(),
   /** Where the clip is served once the job succeeded. */
   clipUri: z.string().optional(),
+  /** Set when the job regenerates only what changed since its anchor. */
+  edit: editReceiptSchema.optional(),
 });
 export type H3Job = z.infer<typeof h3JobSchema>;
 

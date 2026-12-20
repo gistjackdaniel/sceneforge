@@ -97,6 +97,27 @@ describe("H3 lab video connector", () => {
     ]));
   });
 
+  it("asks for only the changes since an anchor clip and carries the preservation receipt", async () => {
+    const input = shot();
+    const edit = {
+      anchorJobId: "h3-20261217-old", edited: [{ subjectId: "box-1", change: "changed" as const }], path: "masked" as const,
+      locality: { maskShare: 0.08, leakOut: 0.0003, madOut: 1.33, madIn: 30.2, lpipsOut: null },
+    };
+    const replies = [
+      json({ available: true, recipe: "R2g5pf" }),
+      json(job("queued"), 202),
+      json(job("succeeded", { message: "done", clipUri: "/api/h3/jobs/h3-20261218-abc/clip.mp4", edit })),
+    ];
+    const fetchMock = vi.fn(async (..._args: unknown[]) => replies.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await h3LabConnector({ pollMs: 1 }).submit(input, new AbortController().signal, {
+      conditions: async () => bundleOf(input), anchorJobId: "h3-20261217-old",
+    });
+    const [url] = fetchMock.mock.calls[1] as [string];
+    expect(new URL(url, "http://editor").searchParams.get("anchor")).toBe("h3-20261217-old");
+    expect(result.edit).toEqual(edit);
+  });
+
   it("cancels the lab job when the editor aborts", async () => {
     const input = shot();
     const replies = [json({ available: true, recipe: "R2g5pf" }), json(job("queued"), 202)];

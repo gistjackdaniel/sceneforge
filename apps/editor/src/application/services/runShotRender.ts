@@ -24,6 +24,7 @@ const receipt = (shot: Shot, connector: VideoConnector, job: VideoJob, now: stri
   artifactUri: job.artifactUri,
   recordedAt: now,
   message: job.message,
+  ...(job.edit ? { edit: job.edit } : {}),
 });
 
 const failed = (message: string): ShotRenderJobView => ({ status: "failed", message });
@@ -39,6 +40,8 @@ export const runShotRender = async (args: {
   connector: VideoConnector;
   /** Renders the condition bundle from the live viewport, for a connector that sends one. */
   conditions?: ConditionBundleSource;
+  /** Regenerate only what changed since this succeeded job of the shot (`editAnchor`). */
+  anchorJobId?: string;
   signal: AbortSignal;
   now?: string;
   listener: ShotRenderListener;
@@ -58,6 +61,7 @@ export const runShotRender = async (args: {
   try {
     const job = await args.connector.submit(prepared.input, args.signal, {
       conditions: args.conditions,
+      anchorJobId: args.anchorJobId,
       progress: (message) => args.listener.onJob({ status: "running", message }),
     });
     args.listener.onJob({ status: job.status, message: job.message, artifactUri: job.artifactUri });

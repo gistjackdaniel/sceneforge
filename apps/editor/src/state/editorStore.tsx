@@ -343,7 +343,8 @@ type EditorAction =
   | { type: "set-light-transform"; clipId: string; lightId: string; position: [number, number, number]; rotation: [number, number, number] }
   | { type: "submit-video-render"; clipId: string }
   | { type: "shot"; command: ShotCommand; logMessage?: string }
-  | { type: "request-shot-render"; shotId: string; outputAspect: string }
+  /** With `anchorJobId`, regenerates only what changed since that succeeded clip of the shot. */
+  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string }
   | { type: "set-shot-render-job"; job?: ShotRenderJobView }
   | { type: "set-video-render-job"; job?: LyraVideoRenderJobState }
   | { type: "complete-video-render"; clipId: string; job: LyraVideoRenderJobState }
@@ -2750,6 +2751,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
         environment: environmentFromWorld(world, shot?.environment?.revisionId),
         outputAspect: action.outputAspect,
         conditions: conditionSource.current ?? undefined,
+        anchorJobId: action.anchorJobId,
         signal: controller.signal,
         listener: {
           onJob: (job) => baseDispatch({ type: "set-shot-render-job", job }),
