@@ -10,7 +10,7 @@ import { z } from "zod";
 import {
   H3_JOBS_ENDPOINT, H3_JOB_SPEC, H3_MAX_BUNDLE_BYTES, h3ClipUri, type H3Availability, type H3Job,
 } from "../src/domain/render/h3LabJob";
-import { editLocalitySchema } from "../src/domain/shot/editReceipt";
+import { editLocalitySchema, editReceiptLine } from "../src/domain/shot/editReceipt";
 import { editScope } from "../src/domain/shot/editScope";
 import { parseShot } from "../src/domain/shot/schema";
 import type { Shot } from "../src/domain/shot/types";
@@ -482,10 +482,8 @@ export class H3JobQueue {
         await this.finish(started, "failed", `랩이 합성한 클립의 보존 영수증(${LOCALITY})을 남기지 못했습니다. 랩의 ${join(folder, "runner.log")}을 보세요.`);
         return;
       }
-      const percent = (value: number | null) => (value === null ? "잴 수 없음" : `${(value * 100).toFixed(2)}%`);
-      await this.finish(started, "succeeded",
-        `바뀐 곳만 다시 만들었습니다. 화면의 ${percent(locality.maskShare)}를 다시 만들었고, 그 밖의 픽셀 변화는 ${percent(locality.leakOut)}입니다 (${started.recipe}, 시드 ${started.seed}).`,
-        { ...started.edit, locality });
+      const edit = { ...started.edit, locality };
+      await this.finish(started, "succeeded", `바뀐 곳만 다시 만들었습니다. ${editReceiptLine(edit)} (${started.recipe}, 시드 ${started.seed}).`, edit);
     } else {
       console.error(`[h3 jobs] ${started.id} exited with ${code}. See ${join(folder, "runner.log")} and ${log}.`);
       await this.finish(started, "failed", `랩의 H3가 클립을 만들지 못했습니다. 랩의 ${log}을 보세요.`);

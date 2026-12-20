@@ -1,5 +1,6 @@
 import { hasSelectedTake, selectedTake } from "../domain/shot";
 import { editAnchor } from "../domain/shot/editScope";
+import { editReceiptLine } from "../domain/shot/editReceipt";
 import { useEditorStore } from "../state/editorStore";
 
 export const TopBar = () => {
@@ -15,6 +16,9 @@ export const TopBar = () => {
   const busy = job?.status === "queued" || job?.status === "running";
   // The latest lab clip, when the shot changed since it: the anchor of "Regenerate changes only".
   const anchor = shot ? editAnchor(shot) : undefined;
+  // The preservation receipt of the shot's latest render, when it regenerated only the changes.
+  const latest = shot?.renders[shot.renders.length - 1];
+  const receipt = latest?.status === "succeeded" && latest.edit ? editReceiptLine(latest.edit) : undefined;
   const generate = (anchorJobId?: string) => {
     if (shot) dispatch({ type: "request-shot-render", shotId: shot.id, outputAspect: ui.outputAspect, anchorJobId });
   };
@@ -52,6 +56,15 @@ export const TopBar = () => {
         {job?.message && <span className="muted" role="status">{job.message}</span>}
         {job?.status === "succeeded" && job.artifactUri && (
           <a href={job.artifactUri} target="_blank" rel="noreferrer">Open clip</a>
+        )}
+        {receipt && (
+          <span
+            className="muted"
+            data-testid="edit-receipt"
+            title="Outside the regenerated region the clip keeps the anchor clip's pixels. The mp4 encoding loss alone leaves about 0.02%."
+          >
+            {receipt}
+          </span>
         )}
       </div>
       <div className="top-bar-meta">

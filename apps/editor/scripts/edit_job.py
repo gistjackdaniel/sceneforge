@@ -10,7 +10,8 @@ before the edit. The job folder holds the queue of one clip and the bundle after
    the region from its surroundings and does not draw an added object.
 3. `composite`: the anchor outside the mask, the regenerated clip inside it, written as `edited.mp4`.
 4. `measure`: section 6 numbers of `edited.mp4` against the anchor, written as `locality.json` in the shape of the
-   editor's `editLocalitySchema`. LPIPS is measured where the `lpips` package is installed, else null.
+   editor's `editLocalitySchema`, with the seam at the mask's edge. LPIPS is measured where the `lpips` package is
+   installed, else null.
 
 Exit 0 only when `edited.mp4` and `locality.json` were written.
 
@@ -29,7 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from edit_locality import composite, differences, edit_mask, frame_count_check, grow, read_mask, read_video  # noqa: E402
+from edit_locality import composite, differences, edit_mask, frame_count_check, grow, read_mask, read_video, seam  # noqa: E402
 from h3_queue import bundle, load  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -39,9 +40,9 @@ MASK = "mask.mp4"
 LOCALITY = "locality.json"
 
 
-def receipt(anchor: np.ndarray, edited: np.ndarray, mask: np.ndarray) -> dict:
+def receipt(anchor: np.ndarray, regenerated: np.ndarray, edited: np.ndarray, mask: np.ndarray) -> dict:
     """The receipt in the editor's `editLocalitySchema` shape."""
-    numbers = differences(anchor, edited, mask)
+    numbers = {**differences(anchor, edited, mask), **seam(anchor, regenerated, edited, mask)}
     lpips_out = None
     try:
         from edit_locality import lpips_maps
@@ -51,7 +52,7 @@ def receipt(anchor: np.ndarray, edited: np.ndarray, mask: np.ndarray) -> dict:
     except ImportError:
         pass
     return {"maskShare": numbers["mask_share"], "leakOut": numbers["leak_out"], "madOut": numbers["mad_out"],
-            "madIn": numbers["mad_in"], "lpipsOut": lpips_out}
+            "madIn": numbers["mad_in"], "lpipsOut": lpips_out, "seamExcess": numbers["seam_excess"], "seamShare": numbers["seam_share"]}
 
 
 def generate_command(queue: Path, folder: Path, path: str, anchor_clip: Path, extra: list[str]) -> list[str]:
@@ -94,7 +95,7 @@ def main() -> None:
     write_mp4(args.folder / EDITED, composite(anchor, fresh, mask), 24)
     # The receipt is of the file the editor plays, encoding loss included.
     edited = read_video(args.folder / EDITED)
-    record = receipt(anchor, edited, mask)
+    record = receipt(anchor, fresh, edited, mask)
     (args.folder / LOCALITY).write_text(json.dumps(record, indent=1))
     print(json.dumps({"edited": EDITED, **record}), flush=True)
 

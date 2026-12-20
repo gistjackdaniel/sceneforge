@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 from camera_metrics import Bundle
-from edit_locality import composite, differences, edit_mask, grow
+from edit_locality import composite, differences, edit_mask, grow, seam
 
 ACTOR_B = [238, 43, 213]
 ROOM = [43, 100, 238]
@@ -88,6 +88,40 @@ class NumbersTest(unittest.TestCase):
         out = composite(self.anchor, regenerated, self.mask)
         self.assertEqual(differences(self.anchor, out, self.mask)["mad_out"], 0)
         self.assertTrue((out[self.mask] == 7).all())
+
+class SeamTest(unittest.TestCase):
+    """A 1-frame 6x8 clip whose mask is the left half."""
+
+    mask = np.zeros((1, 6, 8), dtype=bool)
+    mask[:, :, :4] = True
+
+    @staticmethod
+    def flat(level: int) -> np.ndarray:
+        return np.full((1, 6, 8, 3), level, dtype=np.uint8)
+
+    def test_a_composite_of_two_clips_that_disagree_at_the_edge_has_a_seam(self):
+        anchor, regenerated = self.flat(50), self.flat(150)
+        edited = composite(anchor, regenerated, self.mask)
+        numbers = seam(anchor, regenerated, edited, self.mask)
+        self.assertAlmostEqual(numbers["seam_excess"], 50.0, places=3)
+        self.assertEqual(numbers["seam_share"], 1.0)
+
+    def test_clips_that_agree_at_the_edge_leave_no_seam(self):
+        anchor = self.flat(80)
+        regenerated = anchor.copy()
+        regenerated[:, 1:3, 1:3] = 200  # the edit, away from the edge
+        numbers = seam(anchor, regenerated, composite(anchor, regenerated, self.mask), self.mask)
+        self.assertEqual(numbers["seam_excess"], 0.0)
+
+    def test_a_natural_edge_along_the_mask_is_not_a_seam(self):
+        anchor = self.flat(40)
+        anchor[:, :, 4:] = 220  # a wall corner on the mask's edge, in both clips
+        numbers = seam(anchor, anchor.copy(), composite(anchor, anchor.copy(), self.mask), self.mask)
+        self.assertEqual(numbers["seam_excess"], 0.0)
+
+    def test_a_mask_without_an_edge_has_no_seam_number(self):
+        clip = self.flat(10)
+        self.assertIsNone(seam(clip, clip, clip, np.zeros((1, 6, 8), dtype=bool))["seam_excess"])
 
 
 if __name__ == "__main__":

@@ -13,19 +13,20 @@ class ReceiptTest(unittest.TestCase):
         mask[:, :2, :2] = True
         edited = anchor.copy()
         edited[mask] = 200
-        record = receipt(anchor, edited, mask)
+        record = receipt(anchor, edited, edited, mask)
         self.assertEqual(record["maskShare"], 0.25)
         self.assertEqual(record["leakOut"], 0.0)
         self.assertEqual(record["madOut"], 0.0)
         self.assertEqual(record["madIn"], 200.0)
-        self.assertEqual(set(record), {"maskShare", "leakOut", "madOut", "madIn", "lpipsOut"})
+        self.assertEqual(set(record), {"maskShare", "leakOut", "madOut", "madIn", "lpipsOut", "seamExcess", "seamShare"})
+        self.assertEqual(record["seamExcess"], 0.0)
 
     def test_a_change_outside_the_mask_shows_as_leak(self):
         anchor = np.zeros((1, 2, 2, 3), dtype=np.uint8)
         mask = np.array([[[True, False], [False, False]]])
         edited = anchor.copy()
         edited[0, 1, 1] = 50
-        self.assertAlmostEqual(receipt(anchor, edited, mask)["leakOut"], 1 / 3)
+        self.assertAlmostEqual(receipt(anchor, edited, edited, mask)["leakOut"], 1 / 3)
 
 
 class GenerateCommandTest(unittest.TestCase):
