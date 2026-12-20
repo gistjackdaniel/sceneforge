@@ -3,7 +3,7 @@ import { editReceiptSchema } from "../shot/editReceipt";
 
 /**
  * Generate video on the lab: the browser renders the shot's h3-ref2va condition bundle from the live viewport, the
- * same frames the world view previews, and the lab's editor server makes one clip from it with `h3_queue.py`.
+ * same frames the world view previews, and the lab's editor server makes one clip from it with the chosen backend.
  * The model server proxy forwards every path under this one.
  */
 export const H3_JOBS_ENDPOINT = "/api/h3/jobs";
@@ -11,6 +11,28 @@ export const H3_JOBS_ENDPOINT = "/api/h3/jobs";
 export const H3_JOB_SPEC = "h3-ref2va" as const;
 /** A bundle is about 1 GB at 192 frames. */
 export const H3_MAX_BUNDLE_BYTES = 8 * 1024 ** 3;
+
+/**
+ * The renderers a lab job can run on. The bundle is the same for all: the scene state is the source, the backend is a
+ * swappable renderer (edit preservation direction, P2).
+ *
+ * - `h3`: MiniMax H3 Ref2VA on the lab's GPU through ComfyUI (`h3_queue.py`). It reads the depth and pose channels and
+ *   takes a mask, so an edit can regenerate the region with the anchor around it.
+ * - `muse-video-2`: Meta Muse Video 2 on Meta's Model API (`api_render.py`). It restyles the bundle's preview render.
+ * - `kling-o1-edit`: Kling O1 Edit on fal (`api_render.py`). It restyles the bundle's preview render.
+ *
+ * An API backend takes no mask, so its edits go the paste way: the whole shot is regenerated and only the edited
+ * region is pasted on the anchor. Preservation comes from the composite, not the model, so the receipt is the same.
+ */
+export const labBackendSchema = z.enum(["h3", "muse-video-2", "kling-o1-edit"]);
+export type LabBackend = z.infer<typeof labBackendSchema>;
+export const DEFAULT_LAB_BACKEND: LabBackend = "h3";
+
+export const LAB_BACKENDS: Readonly<Record<LabBackend, { label: string; masks: boolean; modelVersion: string }>> = {
+  h3: { label: "MiniMax H3 (lab GPU)", masks: true, modelVersion: "minimax-h3-ref2va" },
+  "muse-video-2": { label: "Meta Muse Video 2 (API)", masks: false, modelVersion: "meta-muse-video-2.0" },
+  "kling-o1-edit": { label: "Kling O1 Edit (fal API)", masks: false, modelVersion: "fal-kling-video-o1-edit" },
+};
 
 export const h3JobStatusSchema = z.enum(["queued", "running", "succeeded", "failed", "cancelled"]);
 export type H3JobStatus = z.infer<typeof h3JobStatusSchema>;
@@ -21,6 +43,8 @@ export const h3JobSchema = z.object({
   shotId: z.string().min(1),
   /** The manifest's `generateHash`: the shot state the bundle was rendered from, and so the receipt's. */
   generateHash: z.string().min(1),
+  /** The renderer. Jobs stored before backends existed ran on H3. */
+  backend: labBackendSchema.default(DEFAULT_LAB_BACKEND),
   recipe: z.string().min(1),
   seed: z.number().int().min(0),
   status: h3JobStatusSchema,
@@ -35,13 +59,24 @@ export const h3JobSchema = z.object({
   /** Set when the job regenerates only what changed since its anchor. */
   edit: editReceiptSchema.optional(),
 });
-export type H3Job = z.infer<typeof h3JobSchema>;
+export type H3Job = z.output<typeof h3JobSchema>;
 
+export const labBackendAvailabilitySchema = z.object({
+  id: labBackendSchema,
+  available: z.boolean(),
+  /** Why this backend cannot take a job, for the person at the editor. */
+  reason: z.string().optional(),
+});
+export type LabBackendAvailability = z.infer<typeof labBackendAvailabilitySchema>;
+
+/** `available`, `reason` and `recipe` are the H3 backend's, as before backends existed. */
 export const h3AvailabilitySchema = z.object({
   available: z.boolean(),
   /** Why the lab cannot take a job, for the person at the editor. */
   reason: z.string().optional(),
   recipe: z.string().optional(),
+  /** Every backend the lab knows. Absent from a lab server older than backends. */
+  backends: z.array(labBackendAvailabilitySchema).optional(),
 });
 export type H3Availability = z.infer<typeof h3AvailabilitySchema>;
 

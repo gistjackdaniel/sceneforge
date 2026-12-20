@@ -2,8 +2,8 @@ import { parseShotModelInput } from "../../../domain/shot";
 import type { EditReceipt } from "../../../domain/shot/editReceipt";
 import type { ShotModelInput } from "../../../domain/shot";
 import {
-  H3_JOBS_ENDPOINT, H3_JOB_SPEC, h3AvailabilitySchema, h3ErrorSchema, h3JobSchema, h3JobUri,
-  type ConditionBundle, type ConditionBundleSource, type H3Job,
+  DEFAULT_LAB_BACKEND, H3_JOBS_ENDPOINT, H3_JOB_SPEC, LAB_BACKENDS, h3AvailabilitySchema, h3ErrorSchema, h3JobSchema, h3JobUri,
+  type ConditionBundle, type ConditionBundleSource, type H3Availability, type H3Job, type LabBackend, type LabBackendAvailability,
 } from "../../../domain/render/h3LabJob";
 
 export type VideoJobStatus = "succeeded" | "failed" | "stubbed" | "cancelled";
@@ -25,6 +25,8 @@ export type VideoSubmitContext = {
   progress?: (message: string) => void;
   /** A succeeded job of the same shot. The job then regenerates only what changed since that clip. */
   anchorJobId?: string;
+  /** The lab's renderer. Absent means H3. */
+  backend?: LabBackend;
 };
 
 export type VideoConnector = {
@@ -68,12 +70,20 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   }, { once: true });
 });
 
+/** Why `backend` cannot run on the lab, or undefined when it can. A lab older than backends knows only H3. */
+const backendUnavailable = (availability: H3Availability, backend: LabBackend): string | undefined => {
+  const entry = availability.backends?.find((item) => item.id === backend);
+  if (entry) return entry.available ? undefined : entry.reason ?? `랩에서 ${LAB_BACKENDS[backend].label}를 쓸 수 없습니다.`;
+  if (backend !== DEFAULT_LAB_BACKEND) return `이 랩 서버는 ${LAB_BACKENDS[backend].label}를 모릅니다. 랩의 에디터를 업데이트하세요.`;
+  return availability.available ? undefined : availability.reason ?? "랩에 H3 실행 환경이 없어 파일을 만들지 않았습니다.";
+};
+
 const waiting = (job: H3Job) => job.status === "queued"
   ? job.ahead ? `랩 대기열에서 앞의 작업 ${job.ahead}개를 기다리는 중…` : "랩 대기열에서 차례를 기다리는 중…"
   : job.message;
 
 /**
- * MiniMax H3 Ref2VA on the lab. The bundle comes from the live viewport, so the clip is conditioned on the frames the
+ * The lab's renderers, MiniMax H3 Ref2VA by default and the video API backends on request (`context.backend`). The bundle comes from the live viewport, so the clip is conditioned on the frames the
  * world view showed, and it must be the shot state the receipt names: a bundle whose hash differs from the model
  * input's is not sent. A job takes tens of minutes; the connector polls until it ends or `signal` aborts, and an abort
  * cancels the lab job too.
@@ -96,12 +106,14 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
       if (!probe.ok) throw await failure(probe, unreachable);
       const availability = h3AvailabilitySchema.safeParse(await readJson(probe));
       if (!availability.success) throw new VideoJobError(unreachable);
-      if (!availability.data.available) {
+      const backend = context.backend ?? DEFAULT_LAB_BACKEND;
+      const unavailable = backendUnavailable(availability.data, backend);
+      if (unavailable) {
         return {
           jobId: `stub-${input.recipe.generateHash}-${Date.now()}`,
           status: "stubbed",
           modelVersion: "none",
-          message: availability.data.reason ?? "랩에 H3 실행 환경이 없어 파일을 만들지 않았습니다.",
+          message: unavailable,
         };
       }
       if (!context.conditions) throw new VideoJobError("뷰포트가 열려 있지 않아 조건 번들을 렌더하지 못했습니다.");
@@ -117,7 +129,11 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
         throw new VideoJobError("조건을 렌더하는 동안 샷이 바뀌었습니다. 다시 생성하세요.");
       }
       say(`조건 번들 ${Math.ceil(bundle.blob.size / 1024 ** 2)} MB를 랩 서버로 보내는 중…`);
-      const query = new URLSearchParams({ hash: bundle.generateHash, seed: "0", ...(context.anchorJobId ? { anchor: context.anchorJobId } : {}) });
+      const query = new URLSearchParams({
+        hash: bundle.generateHash, seed: "0",
+        ...(context.anchorJobId ? { anchor: context.anchorJobId } : {}),
+        ...(backend !== DEFAULT_LAB_BACKEND ? { backend } : {}),
+      });
       let created: H3Job;
       try {
         created = await readJob(await fetch(`${endpoint}?${query}`, {
@@ -158,7 +174,7 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
       return {
         jobId: job.id,
         status: job.status,
-        modelVersion: `${connector.modelVersion}/${job.recipe}`,
+        modelVersion: `${LAB_BACKENDS[job.backend].modelVersion}/${job.recipe}`,
         message: job.message,
         artifactUri: job.clipUri,
         ...(job.edit ? { edit: job.edit } : {}),
@@ -170,3 +186,18 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
 
 /** Generate video goes to the lab's H3. When the lab has no H3 runtime the receipt is the honest stub. */
 export const createVideoConnector = (): VideoConnector => h3LabConnector();
+
+/**
+ * The lab's backends and why each cannot run, for the backend picker. Undefined when the lab is unreachable or older
+ * than backends; the picker then offers them all and a job says what is missing.
+ */
+export const fetchLabBackends = async (base = ""): Promise<LabBackendAvailability[] | undefined> => {
+  try {
+    const response = await fetch(`${base}${H3_JOBS_ENDPOINT}`);
+    if (!response.ok) return undefined;
+    const availability = h3AvailabilitySchema.safeParse(await readJson(response));
+    return availability.success ? availability.data.backends : undefined;
+  } catch {
+    return undefined;
+  }
+};

@@ -255,4 +255,71 @@ describe("H3 lab jobs", () => {
       expect(runs).toHaveLength(1);
     });
   });
+
+  describe("on a video API backend", () => {
+    it("lists every backend and says which key is missing", async () => {
+      const without = await queue(fakeRunner().spawn).availability();
+      expect(without.backends?.map((item) => [item.id, item.available])).toEqual([["h3", true], ["muse-video-2", false], ["kling-o1-edit", false]]);
+      expect(without.backends?.[1].reason).toContain("META_API_KEY");
+      const withKey = await queue(fakeRunner().spawn, { META_API_KEY: "k" }).availability();
+      expect(withKey.backends?.[1]).toEqual({ id: "muse-video-2", available: true });
+      await expect(queue(fakeRunner().spawn).submit(stream(bundle()), { hash: "hash-1", seed: 0, backend: "kling-o1-edit" }))
+        .rejects.toMatchObject({ status: 503, message: expect.stringContaining("FAL_KEY") });
+    });
+
+    it("runs api_render.py without ComfyUI and serves its clip", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { META_API_KEY: "k", H3_COMFY_DIR: "" });
+      const job = await lab.submit(stream(bundle()), { hash: "hash-1", seed: 4, backend: "muse-video-2" });
+      expect(job).toMatchObject({ backend: "muse-video-2", recipe: "musevideo2" });
+      await settle();
+      const folder = join(root, ".local/h3-jobs", job.id);
+      const { command, args } = runs[0];
+      expect(command).toBe("python3");
+      expect(args[0]).toBe(join(root, "apps/editor/scripts/api_render.py"));
+      expect(args).toEqual(expect.arrayContaining(["--backend", "muse-video-2", "--cast", join(folder, "cast.json"), "--out", join(folder, "clip.mp4"), "--seed", "4"]));
+      expect(args).not.toContain("--comfy-dir");
+      expect(lab.view(job.id)?.message).toContain("Muse Video 2");
+      writeFileSync(join(folder, "clip.mp4"), "clip");
+      runs[0].exit(0);
+      await settle();
+      expect(lab.view(job.id)).toMatchObject({ status: "succeeded", message: expect.stringContaining("Muse Video 2") });
+      expect(lab.clipPath(job.id)).toBe(join(folder, "clip.mp4"));
+    });
+
+    it("pastes an edit on the anchor, because an API takes no mask, whatever backend made the anchor", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { META_API_KEY: "k" });
+      const anchorShot = phase0Shot();
+      const anchor = await lab.submit(stream(bundle({ shot: anchorShot })), { hash: "hash-1", seed: 0 });
+      await settle();
+      writeFileSync(join(root, ".local/h3-jobs", anchor.id, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`), "clip");
+      runs[0].exit(0);
+      await settle();
+      const moved: Shot = { ...anchorShot, subjects: anchorShot.subjects.map((subject) => (subject.id === "actor-a"
+        ? { ...subject, placement: { ...subject.placement, position: [0, 0, 1] } }
+        : subject)) };
+      const job = await lab.submit(stream(bundle({ shot: moved, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: anchor.id, backend: "muse-video-2" });
+      expect(job.edit).toMatchObject({ path: "paste", edited: [{ subjectId: "actor-a", change: "changed" }] });
+      await settle();
+      const args = runs[1].args;
+      expect(args[0]).toBe(join(root, "apps/editor/scripts/edit_job.py"));
+      expect(args).toEqual(expect.arrayContaining(["--path", "paste", "--render", "api", "--backend", "muse-video-2",
+        "--anchor-clip", join(root, ".local/h3-jobs", anchor.id, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`)]));
+      expect(args).not.toContain("--comfy-dir");
+    });
+
+    it("reads a job stored before backends existed as an H3 job", async () => {
+      const { spawn } = fakeRunner();
+      const job = await queue(spawn).submit(stream(bundle()), { hash: "hash-1", seed: 0 });
+      await settle();
+      const file = join(root, ".local/h3-jobs", job.id, "job.json");
+      const stored = JSON.parse(readFileSync(file, "utf8"));
+      delete stored.backend;
+      writeFileSync(file, JSON.stringify({ ...stored, status: "succeeded" }));
+      const restarted = queue(fakeRunner().spawn);
+      await restarted.restore();
+      expect(restarted.view(job.id)).toMatchObject({ backend: "h3", status: "succeeded" });
+    });
+  });
 });

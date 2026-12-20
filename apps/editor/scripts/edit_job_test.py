@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from edit_job import generate_command, receipt
+from edit_job import api_command, generate_command, receipt
 
 
 class ReceiptTest(unittest.TestCase):
@@ -38,6 +38,12 @@ class GenerateCommandTest(unittest.TestCase):
     def test_the_paste_way_regenerates_the_whole_shot(self):
         command = generate_command(Path("F/queue.json"), Path("F"), "paste", Path("A/anchor.mp4"), [])
         self.assertNotIn("--edit", command)
+
+    def test_an_api_backend_regenerates_the_whole_shot_with_the_cast(self):
+        command = api_command("muse-video-2", Path("F/shot.tar"), Path("F/cast.json"), Path("F"), 3)
+        self.assertTrue(command[2].endswith("api_render.py"))
+        self.assertEqual(command[3:], ["--backend", "muse-video-2", "--bundle", str(Path("F/shot.tar")), "--cast", str(Path("F/cast.json")),
+                                       "--out", str(Path("F/regenerated.mp4")), "--seed", "3"])
 
 
 if __name__ == "__main__":

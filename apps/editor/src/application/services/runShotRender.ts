@@ -1,5 +1,5 @@
 import { generateHash, prepareModelInput, type EnvironmentView, type Shot, type ShotCommand, type ShotRender } from "../../domain/shot";
-import type { ConditionBundleSource } from "../../domain/render/h3LabJob";
+import type { ConditionBundleSource, LabBackend } from "../../domain/render/h3LabJob";
 import { createVideoConnector, VideoJobError, type VideoConnector, type VideoJob } from "../../infrastructure/connectors/video/createVideoConnector";
 
 export type ShotRenderJobView = {
@@ -42,6 +42,8 @@ export const runShotRender = async (args: {
   conditions?: ConditionBundleSource;
   /** Regenerate only what changed since this succeeded job of the shot (`editAnchor`). */
   anchorJobId?: string;
+  /** The lab's renderer. Absent means H3. */
+  backend?: LabBackend;
   signal: AbortSignal;
   now?: string;
   listener: ShotRenderListener;
@@ -62,6 +64,7 @@ export const runShotRender = async (args: {
     const job = await args.connector.submit(prepared.input, args.signal, {
       conditions: args.conditions,
       anchorJobId: args.anchorJobId,
+      backend: args.backend,
       progress: (message) => args.listener.onJob({ status: "running", message }),
     });
     args.listener.onJob({ status: job.status, message: job.message, artifactUri: job.artifactUri });

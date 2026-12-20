@@ -29,7 +29,7 @@ const shot = () => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const job = (status: H3Job["status"], extra: Partial<H3Job> = {}): H3Job => ({
-  id: "h3-20261218-abc", shotId: "clip-001", generateHash: "hash", recipe: "R2g5pf", seed: 0, status,
+  id: "h3-20261218-abc", shotId: "clip-001", generateHash: "hash", backend: "h3", recipe: "R2g5pf", seed: 0, status,
   message: status, createdAt: "2026-12-18T00:00:00.000Z", ...extra,
 });
 
@@ -116,6 +116,32 @@ describe("H3 lab video connector", () => {
     const [url] = fetchMock.mock.calls[1] as [string];
     expect(new URL(url, "http://editor").searchParams.get("anchor")).toBe("h3-20261217-old");
     expect(result.edit).toEqual(edit);
+  });
+
+  it("sends the chosen backend and stubs with its reason when the lab cannot run it", async () => {
+    const input = shot();
+    const backends = [{ id: "h3", available: true }, { id: "muse-video-2", available: false, reason: "랩 에디터에 META_API_KEY가 없어" }, { id: "kling-o1-edit", available: true }];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ available: true, recipe: "R2g5pf", backends })));
+    const stub = await h3LabConnector().submit(input, new AbortController().signal, { conditions: vi.fn(), backend: "muse-video-2" });
+    expect(stub).toMatchObject({ status: "stubbed", message: expect.stringContaining("META_API_KEY") });
+
+    const replies = [
+      json({ available: true, recipe: "R2g5pf", backends }),
+      json(job("queued", { backend: "kling-o1-edit", recipe: "klingo1edit" }), 202),
+      json(job("succeeded", { backend: "kling-o1-edit", recipe: "klingo1edit", message: "done", clipUri: "/api/h3/jobs/h3-20261218-abc/clip.mp4" })),
+    ];
+    const fetchMock = vi.fn(async (..._args: unknown[]) => replies.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await h3LabConnector({ pollMs: 1 }).submit(input, new AbortController().signal, { conditions: async () => bundleOf(input), backend: "kling-o1-edit" });
+    const [url] = fetchMock.mock.calls[1] as [string];
+    expect(new URL(url, "http://editor").searchParams.get("backend")).toBe("kling-o1-edit");
+    expect(result.modelVersion).toBe("fal-kling-video-o1-edit/klingo1edit");
+  });
+
+  it("refuses an API backend on a lab older than backends", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ available: true, recipe: "R2g5pf" })));
+    const result = await h3LabConnector().submit(shot(), new AbortController().signal, { conditions: vi.fn(), backend: "muse-video-2" });
+    expect(result).toMatchObject({ status: "stubbed", message: expect.stringContaining("업데이트") });
   });
 
   it("cancels the lab job when the editor aborts", async () => {

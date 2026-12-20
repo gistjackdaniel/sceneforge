@@ -5,9 +5,10 @@ before the edit. The job folder holds the queue of one clip and the bundle after
 
 1. `mask`: the edited subjects' pixels before or after the edit, from both bundles' `instance` channel, grown by 8 px
    for the masked way and 32 px for the paste way (E1, 2026-12-08).
-2. `generate`: `h3_queue.py generate` of the queue. The masked way adds `--edit ANCHOR MASK`, so the model regenerates
-   the region with the anchor outside it. The paste way regenerates the whole shot, because masked regeneration fills
-   the region from its surroundings and does not draw an added object.
+2. `generate`: with `--render h3`, `h3_queue.py generate` of the queue. The masked way adds `--edit ANCHOR MASK`, so the
+   model regenerates the region with the anchor outside it. The paste way regenerates the whole shot, because masked
+   regeneration fills the region from its surroundings and does not draw an added object. With `--render api`,
+   `api_render.py --backend B` regenerates the whole shot on a video API; an API takes no mask, so only the paste way.
 3. `composite`: the anchor outside the mask, the regenerated clip inside it, written as `edited.mp4`.
 4. `measure`: section 6 numbers of `edited.mp4` against the anchor, written as `locality.json` in the shape of the
    editor's `editLocalitySchema`, with the seam at the mask's edge. LPIPS is measured where the `lpips` package is
@@ -55,10 +56,18 @@ def receipt(anchor: np.ndarray, regenerated: np.ndarray, edited: np.ndarray, mas
             "madIn": numbers["mad_in"], "lpipsOut": lpips_out, "seamExcess": numbers["seam_excess"], "seamShare": numbers["seam_share"]}
 
 
+API_CLIP = "regenerated.mp4"
+
+
 def generate_command(queue: Path, folder: Path, path: str, anchor_clip: Path, extra: list[str]) -> list[str]:
     edit = ["--edit", str(anchor_clip), str(folder / MASK)] if path == "masked" else []
     return [sys.executable, "-u", str(SCRIPTS / "h3_queue.py"), "generate", str(queue), "--bundles", str(folder),
             "--runs", str(folder), *extra, *edit]
+
+
+def api_command(backend: str, after: Path, cast: Path, folder: Path, seed: int) -> list[str]:
+    return [sys.executable, "-u", str(SCRIPTS / "api_render.py"), "--backend", backend, "--bundle", str(after), "--cast", str(cast),
+            "--out", str(folder / API_CLIP), "--seed", str(seed)]
 
 
 def main() -> None:
@@ -71,7 +80,11 @@ def main() -> None:
     parser.add_argument("--anchor-clip", type=Path, required=True)
     parser.add_argument("--instances", required=True, help="Comma-separated subject ids of the edited subjects.")
     parser.add_argument("--path", choices=sorted(GROW), required=True)
+    parser.add_argument("--render", choices=["h3", "api"], default="h3")
+    parser.add_argument("--backend", help="api_render.py backend, with --render api.")
     args, extra = parser.parse_known_args()
+    if args.render == "api" and (args.path != "paste" or not args.backend):
+        parser.error("--render api takes --backend and only --path paste: an API takes no mask.")
 
     clips = load(args.queue)
     if len(clips) != 1:
@@ -84,11 +97,14 @@ def main() -> None:
     write_mp4(args.folder / MASK, np.repeat((mask * 255).astype(np.uint8)[..., None], 3, -1), after.manifest["fps"])
     print(json.dumps({"mask": MASK, "share": float(mask.mean())}), flush=True)
 
-    if subprocess.run(generate_command(args.queue, args.folder, args.path, args.anchor_clip, extra)).returncode != 0:
-        raise SystemExit("h3_queue.py did not make the clip.")
-    regenerated = args.folder / f"{clip.name}.mp4"
+    if args.render == "api":
+        command, regenerated = api_command(args.backend, bundle(args.folder, clip.shot), clip.cast, args.folder, clip.seed), args.folder / API_CLIP
+    else:
+        command, regenerated = generate_command(args.queue, args.folder, args.path, args.anchor_clip, extra), args.folder / f"{clip.name}.mp4"
+    if subprocess.run(command).returncode != 0:
+        raise SystemExit(f"{Path(command[2]).name} did not make the clip.")
     if not regenerated.exists():
-        raise SystemExit(f"h3_queue.py wrote no {regenerated.name}.")
+        raise SystemExit(f"{Path(command[2]).name} wrote no {regenerated.name}.")
 
     anchor, fresh, mask = read_video(args.anchor_clip), read_video(regenerated), read_mask(args.folder / MASK)
     frame_count_check(anchor, fresh, mask)
