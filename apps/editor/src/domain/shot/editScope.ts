@@ -10,7 +10,8 @@ import type { Shot, ShotRender } from "./types";
  * - An `added` subject goes the paste way: the whole shot is regenerated and only the region is pasted on the anchor,
  *   because masked regeneration fills the region from its surroundings and does not draw a new object.
  */
-export type EditedSubject = { subjectId: string; change: "changed" | "added" | "removed" };
+/** `name` is the subject's name in the editor, for the receipt the person reads. */
+export type EditedSubject = { subjectId: string; name?: string; change: "changed" | "added" | "removed" };
 export type EditPath = "masked" | "paste";
 
 export type EditScope =
@@ -50,10 +51,11 @@ export const editScope = (anchor: Shot, now: Shot): EditScope => {
     const a = shown(was);
     const b = shown(is);
     if (!a && !b) continue;
-    if (!a) edited.push({ subjectId: id, change: "added" });
-    else if (!b) edited.push({ subjectId: id, change: "removed" });
+    const name = (is ?? was)!.name;
+    if (!a) edited.push({ subjectId: id, name, change: "added" });
+    else if (!b) edited.push({ subjectId: id, name, change: "removed" });
     else if (!same(subjectRecord(a), subjectRecord(b)) || !same(motionOf(anchor, id), motionOf(now, id))) {
-      edited.push({ subjectId: id, change: "changed" });
+      edited.push({ subjectId: id, name, change: "changed" });
     }
   }
   if (edited.length === 0) return { kind: "none" };

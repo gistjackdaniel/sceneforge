@@ -207,7 +207,7 @@ describe("H3 lab jobs", () => {
       const lab = queue(spawn);
       const anchor = await approved(lab, runs);
       const job = await lab.submit(stream(bundle({ shot: movedB, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: anchor.id });
-      expect(job.edit).toEqual({ anchorJobId: anchor.id, edited: [{ subjectId: "actor-b", change: "changed" }], path: "masked" });
+      expect(job.edit).toEqual({ anchorJobId: anchor.id, edited: [{ subjectId: "actor-b", name: "B", change: "changed" }], path: "masked" });
       await settle();
       const folder = join(root, ".local/h3-jobs", job.id);
       const anchorFolder = join(root, ".local/h3-jobs", anchor.id);

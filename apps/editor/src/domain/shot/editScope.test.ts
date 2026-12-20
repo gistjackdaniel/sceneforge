@@ -22,14 +22,14 @@ describe("editScope", () => {
   it("regenerates only the moved actor, the masked way", () => {
     const anchor = phase0Shot();
     const edited = withSubjects(anchor, (list) => list.map((subject) => (subject.id === "actor-b" ? { ...subject, placement: moved(subject.placement) } : subject)));
-    expect(editScope(anchor, edited)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "actor-b", change: "changed" }] });
+    expect(editScope(anchor, edited)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "actor-b", name: "B", change: "changed" }] });
   });
 
   it("takes a hidden subject as removed and a shown one as added, which goes the paste way", () => {
     const anchor = phase0Shot();
     const hidden = withSubjects(anchor, (list) => list.map((subject) => (subject.id === "object-cup" ? { ...subject, visible: false } : subject)));
-    expect(editScope(anchor, hidden)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "object-cup", change: "removed" }] });
-    expect(editScope(hidden, anchor)).toEqual({ kind: "local", path: "paste", edited: [{ subjectId: "object-cup", change: "added" }] });
+    expect(editScope(anchor, hidden)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "object-cup", name: "컵", change: "removed" }] });
+    expect(editScope(hidden, anchor)).toEqual({ kind: "local", path: "paste", edited: [{ subjectId: "object-cup", name: "컵", change: "added" }] });
   });
 
   it("counts a face track change as the actor's, though the bundle renders faces neutral", () => {
@@ -37,7 +37,7 @@ describe("editScope", () => {
     const smiling = withSubjects(anchor, (list) => list.map((subject) => (subject.id === "actor-a" && subject.kind !== "light"
       ? { ...subject, face: { fps: 16, startFrame: 16, channels: ["mouthSmileLeft"], samples: [[0], [1], [0]] } }
       : subject)));
-    expect(editScope(anchor, smiling)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "actor-a", change: "changed" }] });
+    expect(editScope(anchor, smiling)).toEqual({ kind: "local", path: "masked", edited: [{ subjectId: "actor-a", name: "A", change: "changed" }] });
   });
 
   it("refuses a local edit when the camera, the world or the clock changed", () => {

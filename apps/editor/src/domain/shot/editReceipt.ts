@@ -30,7 +30,12 @@ export type EditLocality = z.infer<typeof editLocalitySchema>;
 export const editReceiptSchema = z.object({
   /** The job of the anchor clip. */
   anchorJobId: z.string().min(1),
-  edited: z.array(z.object({ subjectId: z.string().min(1), change: z.enum(["changed", "added", "removed"]) })).min(1),
+  edited: z.array(z.object({
+    subjectId: z.string().min(1),
+    /** The subject's name in the editor. Absent in receipts from before 2026-12-20. */
+    name: z.string().optional(),
+    change: z.enum(["changed", "added", "removed"]),
+  })).min(1),
   path: z.enum(["masked", "paste"]),
   /** Present once the job succeeded. */
   locality: editLocalitySchema.optional(),
@@ -46,7 +51,7 @@ const percent = (value: number | null | undefined) => (value === null || value =
 export const editReceiptLine = (edit: EditReceipt): string | undefined => {
   const locality = edit.locality;
   if (!locality) return undefined;
-  const subjects = edit.edited.map((item) => item.subjectId).join(", ");
+  const subjects = edit.edited.map((item) => item.name || item.subjectId).join(", ");
   const parts = [
     `다시 만든 영역 ${percent(locality.maskShare)} (${subjects})`,
     `그 밖의 픽셀 변화 ${percent(locality.leakOut)}`,
