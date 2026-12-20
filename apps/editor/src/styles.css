@@ -127,6 +127,12 @@ textarea {
   align-items: center;
 }
 
+/* The renderer picker sizes to its longest label instead of filling the bar. */
+.top-bar-prompt select {
+  width: auto;
+  flex: none;
+}
+
 .prompt-input {
   flex: 1;
   min-width: 0;

@@ -616,7 +616,7 @@ export function h3JobsHandler(queue: H3JobQueue) {
 /** Serves Generate video's jobs. An editor with MODEL_SERVER_URL forwards them to the lab instead. */
 export function h3JobsPlugin(editorRoot: string, mode: string): Plugin {
   const repoRoot = resolve(editorRoot, "../..");
-  const settings = h3Settings(repoRoot, { ...loadEnv(mode, repoRoot, "H3_"), ...process.env });
+  const settings = h3Settings(repoRoot, { ...loadEnv(mode, repoRoot, ["H3_", "LAB_", "META_API_", "FAL_"]), ...process.env });
   const queue = new H3JobQueue(settings);
   const ready = mkdir(settings.jobsDir, { recursive: true }).then(() => queue.restore()).catch((error: unknown) => {
     console.error("[h3 jobs]", error instanceof Error ? error.message : error);
