@@ -65,7 +65,7 @@ import { applyCommand } from "../application/commands/apply";
 import type { ShotCommand } from "../domain/shot";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
 import { startShotRender, type ShotRenderJobView } from "../application/services/runShotRender";
-import type { ConditionBundleSource } from "../domain/render/h3LabJob";
+import type { ConditionBundleSource, LabBackend } from "../domain/render/h3LabJob";
 import { sampleViewportWorlds } from "../domain/worlds";
 import { applyDirtyEventToNodes } from "../domain/graph/dependencyService";
 import { collectAllEdges, markDirty } from "../domain/graph/dirty";
@@ -344,7 +344,7 @@ type EditorAction =
   | { type: "submit-video-render"; clipId: string }
   | { type: "shot"; command: ShotCommand; logMessage?: string }
   /** With `anchorJobId`, regenerates only what changed since that succeeded clip of the shot. */
-  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string }
+  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string; backend?: LabBackend; review?: boolean }
   | { type: "set-shot-render-job"; job?: ShotRenderJobView }
   | { type: "set-video-render-job"; job?: LyraVideoRenderJobState }
   | { type: "complete-video-render"; clipId: string; job: LyraVideoRenderJobState }
@@ -2752,6 +2752,8 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
         outputAspect: action.outputAspect,
         conditions: conditionSource.current ?? undefined,
         anchorJobId: action.anchorJobId,
+        backend: action.backend,
+        review: action.review,
         signal: controller.signal,
         listener: {
           onJob: (job) => baseDispatch({ type: "set-shot-render-job", job }),

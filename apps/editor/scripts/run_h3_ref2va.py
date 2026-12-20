@@ -368,6 +368,8 @@ def main() -> None:
     parser.add_argument("--server", default="http://127.0.0.1:8190")
     parser.add_argument("--comfy-dir", type=Path, default=Path(__file__).parents[3] / ".local/comfyui/ComfyUI")
     parser.add_argument("--prompt", default=f"{PROMPT} {REFERENCE}")
+    parser.add_argument("--correction", help="clip_review.py's correction of the last attempt, the prompt's last line as "
+                                             "`Correction: ...` (AuraWorld's repair line).")
     args = parser.parse_args()
 
     models = MODELS | dict(args.models)
@@ -490,6 +492,8 @@ def main() -> None:
                                        performances=tuple(subject for subject, _ in args.performance),
                                        performance_sound=args.performance_audio, voices=tuple(subject for subject, _ in args.voice),
                                        room_picture="plate" if args.room_plate is not None else "photo") if cast else args.prompt)
+            if args.correction:
+                prompt = f"{prompt}\nCorrection: {' '.join(args.correction.split())}"
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
                           tuple(performances), tuple(soundtracks), tuple(voices))

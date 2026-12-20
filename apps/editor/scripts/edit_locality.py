@@ -9,7 +9,12 @@ regenerated, and outside it the anchor's pixels are kept. Three steps, one subco
 - `measure`: the protocol numbers of an edited clip against the anchor. Outside the mask, the mean absolute 8-bit RGB
   difference (`mad_out`), LPIPS (`lpips_out`) and the leak ratio (`leak_out`, the share of pixels whose largest
   channel difference is over 8). Inside the mask, the same two differences. Inside smaller than outside means the
-  edit did not happen.
+  edit did not happen. With `--regenerated`, also the seam at the mask's edge (`seam_excess`, `seam_share`).
+
+The seam is what the composite adds at the mask's edge that neither source has: on the pixels next to the edge, the
+luminance gradient of the edited clip beyond the larger of the anchor's and the regenerated clip's. A natural edge
+that runs along the mask is in a source too and does not count. `seam_share` is the share of edge pixels whose excess
+is over `LEAK_LEVEL`. The locality numbers cannot see a seam: outside the mask is the anchor's either way (E1).
 
 LPIPS is AlexNet LPIPS with its spatial map averaged over the region. It runs on the CPU by default, so it never takes
 GPU memory from a generation.
@@ -92,6 +97,35 @@ def differences(anchor: np.ndarray, edited: np.ndarray, mask: np.ndarray) -> dic
     }
 
 
+def edge_band(mask: np.ndarray) -> np.ndarray:
+    """(F, H, W) bool: pixels whose 4-neighbourhood crosses the mask's edge, on both sides of it."""
+    band = np.zeros_like(mask)
+    vertical = mask[:, 1:, :] != mask[:, :-1, :]
+    horizontal = mask[:, :, 1:] != mask[:, :, :-1]
+    band[:, 1:, :] |= vertical
+    band[:, :-1, :] |= vertical
+    band[:, :, 1:] |= horizontal
+    band[:, :, :-1] |= horizontal
+    return band
+
+
+def gradient_magnitude(clip: np.ndarray) -> np.ndarray:
+    """(F, H, W) central-difference gradient magnitude of Rec. 601 luminance, in 8-bit units."""
+    luma = clip[..., :3].astype(np.float64) @ np.array([0.299, 0.587, 0.114])
+    dy, dx = np.gradient(luma, axis=(1, 2))
+    return np.hypot(dx, dy)
+
+
+def seam(anchor: np.ndarray, regenerated: np.ndarray, edited: np.ndarray, mask: np.ndarray) -> dict:
+    """The composite's own edge at the mask's boundary. None when the mask has no edge."""
+    band = edge_band(mask)
+    if not band.any():
+        return {"seam_excess": None, "seam_share": None}
+    sources = np.maximum(gradient_magnitude(anchor), gradient_magnitude(regenerated))
+    excess = np.clip(gradient_magnitude(edited) - sources, 0, None)[band]
+    return {"seam_excess": float(excess.mean()), "seam_share": float((excess > LEAK_LEVEL).mean())}
+
+
 def lpips_maps(anchor: np.ndarray, edited: np.ndarray, device: str, batch: int = 4) -> np.ndarray:
     """(F, H, W) AlexNet LPIPS spatial maps."""
     import lpips
@@ -133,6 +167,7 @@ def main() -> None:
     measure_command.add_argument("--edited", type=Path, required=True)
     measure_command.add_argument("--mask", type=Path, required=True)
     measure_command.add_argument("--label", required=True)
+    measure_command.add_argument("--regenerated", type=Path, help="The regenerated clip, to measure the seam at the mask's edge.")
     measure_command.add_argument("--device", default="cpu")
     measure_command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -158,6 +193,10 @@ def main() -> None:
         maps = lpips_maps(anchor, edited, args.device)
         numbers["lpips_out"] = float(maps[~mask].mean()) if (~mask).any() else None
         numbers["lpips_in"] = float(maps[mask].mean()) if mask.any() else None
+        if args.regenerated:
+            regenerated = read_video(args.regenerated)
+            frame_count_check(anchor, regenerated, mask)
+            numbers.update(seam(anchor, regenerated, edited, mask))
         record = {"label": args.label, "anchor": str(args.anchor), "edited": str(args.edited), "mask": str(args.mask),
                   "frames": len(mask), "leak_level": LEAK_LEVEL, **numbers}
         args.out.parent.mkdir(parents=True, exist_ok=True)

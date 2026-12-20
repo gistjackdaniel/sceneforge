@@ -127,6 +127,26 @@ textarea {
   align-items: center;
 }
 
+/* The renderer picker sizes to its longest label instead of filling the bar. */
+.top-bar-prompt select {
+  width: auto;
+  flex: none;
+}
+
+/* The proxy review switch: a checkbox and its label on one line. */
+.top-bar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  white-space: nowrap;
+}
+
+.top-bar-check input {
+  width: auto;
+  margin: 0;
+}
+
 .prompt-input {
   flex: 1;
   min-width: 0;
