@@ -309,6 +309,15 @@ describe("H3 lab jobs", () => {
       expect(args).not.toContain("--comfy-dir");
     });
 
+    it("passes the API keys of .env.local to the runner, not only to the availability check", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { META_API_KEY: "from-env-local", META_API_BASE: "http://meta.test/v1", ANTHROPIC_API_KEY: "a-key", UNRELATED: "x" });
+      await lab.submit(stream(bundle()), { hash: "hash-1", seed: 0, backend: "muse-video-2" });
+      await settle();
+      expect(runs[0].env).toMatchObject({ META_API_KEY: "from-env-local", META_API_BASE: "http://meta.test/v1", ANTHROPIC_API_KEY: "a-key" });
+      expect(runs[0].env.UNRELATED).toBe(process.env.UNRELATED);
+    });
+
     it("reads a job stored before backends existed as an H3 job", async () => {
       const { spawn } = fakeRunner();
       const job = await queue(spawn).submit(stream(bundle()), { hash: "hash-1", seed: 0 });
@@ -320,6 +329,97 @@ describe("H3 lab jobs", () => {
       const restarted = queue(fakeRunner().spawn);
       await restarted.restore();
       expect(restarted.view(job.id)).toMatchObject({ backend: "h3", status: "succeeded" });
+    });
+  });
+
+  describe("with proxy review", () => {
+    const reviewRecord = (verdict: "PASS" | "REWORK" | null, extra: object = {}) => JSON.stringify({
+      schema: "sceneforge-clip-review-v1", model: "claude-opus-5-5", fps: 24, attempts_allowed: 2, kept: 2, verdict, error: null,
+      attempts: [
+        { attempt: 1, correction: null, review: { verdict: "REWORK", checks: { camera: "PASS", performance: "REWORK" },
+          defects: [{ video_frame: 48, proxy_frame: 48, subject: "B", check: "performance", error_type: "facing_flip", reason: "B faces the camera." }] },
+          next_correction: "From 2.00 s B keeps his back to the camera." },
+        { attempt: 2, correction: "From 2.00 s B keeps his back to the camera.", review: verdict === "REWORK"
+          ? { verdict, checks: { camera: "PASS", performance: "REWORK" }, defects: [{ video_frame: 60, proxy_frame: 60, subject: "B", check: "performance", error_type: "action_phase", reason: "B bows late." }] }
+          : { verdict: "PASS", checks: { camera: "PASS", performance: "PASS" }, defects: [] } },
+      ],
+      ...extra,
+    });
+
+    it("says when the lab has no reviewer and refuses a reviewed job", async () => {
+      const without = await queue(fakeRunner().spawn).availability();
+      expect(without.review).toMatchObject({ available: false, attempts: 2, reason: expect.stringContaining("ANTHROPIC_API_KEY") });
+      expect((await queue(fakeRunner().spawn, { LAB_REVIEW: "1", LAB_REVIEW_ATTEMPTS: "3" }).availability()).review).toEqual({ available: true, attempts: 3 });
+      await expect(queue(fakeRunner().spawn).submit(stream(bundle()), { hash: "hash-1", seed: 0, review: true }))
+        .rejects.toMatchObject({ status: 503, message: expect.stringContaining("ANTHROPIC_API_KEY") });
+    });
+
+    it("runs the generator inside clip_review.py loop and keeps the review's summary", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { META_API_KEY: "k", ANTHROPIC_API_KEY: "a" });
+      const job = await lab.submit(stream(bundle()), { hash: "hash-1", seed: 0, backend: "muse-video-2", review: true });
+      expect(job.review).toEqual({ attempts: 2 });
+      await settle();
+      const folder = join(root, ".local/h3-jobs", job.id);
+      const { args } = runs[0];
+      expect(args.slice(0, 2)).toEqual([join(root, "apps/editor/scripts/clip_review.py"), "loop"]);
+      expect(args).toEqual(expect.arrayContaining(["--clip", join(folder, "clip.mp4"), "--out", join(folder, "review.json"),
+        "--attempts", "2", "--keep", join(folder, "clip.json")]));
+      const generator = args.slice(args.indexOf("--") + 1);
+      expect(generator[0]).toBe("python3");
+      expect(generator[1]).toBe(join(root, "apps/editor/scripts/api_render.py"));
+      writeFileSync(join(folder, "clip.mp4"), "clip");
+      writeFileSync(join(folder, "review.json"), reviewRecord("PASS"));
+      runs[0].exit(0);
+      await settle();
+      expect(lab.view(job.id)).toMatchObject({
+        status: "succeeded",
+        message: expect.stringContaining("프록시 검토 · 통과 (2번 만들어 2번째를 남김)"),
+        review: { attempts: 2, verdict: "PASS", kept: 2, tried: 2, failing: [], defects: [], model: "claude-opus-5-5" },
+      });
+    });
+
+    it("reviews an edit with its subjects, mask and receipt, and reports a defect that is left", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { LAB_REVIEW: "1" });
+      const anchorShot = phase0Shot();
+      const anchor = await lab.submit(stream(bundle({ shot: anchorShot })), { hash: "hash-1", seed: 0 });
+      await settle();
+      writeFileSync(join(root, ".local/h3-jobs", anchor.id, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`), "clip");
+      runs[0].exit(0);
+      await settle();
+      const moved: Shot = { ...anchorShot, subjects: anchorShot.subjects.map((subject) => (subject.id === "actor-b"
+        ? { ...subject, placement: { ...subject.placement, position: [0, 0, 1] } }
+        : subject)) };
+      const job = await lab.submit(stream(bundle({ shot: moved, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: anchor.id, review: true });
+      await settle();
+      const folder = join(root, ".local/h3-jobs", job.id);
+      const { args } = runs[1];
+      expect(args).toEqual(expect.arrayContaining(["--edited", "B", "--mask", join(folder, "mask.mp4"), "--clip", join(folder, "edited.mp4"),
+        "--keep", join(folder, "locality.json"), "--keep", join(folder, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.json`)]));
+      expect(args[args.indexOf("--") + 2]).toBe(join(root, "apps/editor/scripts/edit_job.py"));
+      writeFileSync(join(folder, "edited.mp4"), "clip");
+      writeFileSync(join(folder, "locality.json"), JSON.stringify({ maskShare: 0.1, leakOut: 0.0003, madOut: 1.3, madIn: 30, lpipsOut: null }));
+      writeFileSync(join(folder, "review.json"), reviewRecord("REWORK"));
+      runs[1].exit(0);
+      await settle();
+      expect(lab.view(job.id)).toMatchObject({
+        status: "succeeded",
+        message: expect.stringContaining("프록시 검토 · 고칠 곳 남음 · B, 2.5초: B bows late."),
+        edit: { locality: { maskShare: 0.1 } },
+        review: { verdict: "REWORK", failing: ["performance"], defects: [{ subject: "B", check: "performance", errorType: "action_phase", seconds: 2.5, reason: "B bows late." }] },
+      });
+    });
+
+    it("keeps the clip and says so when the review record is missing", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn, { META_API_KEY: "k", ANTHROPIC_API_KEY: "a" });
+      const job = await lab.submit(stream(bundle()), { hash: "hash-1", seed: 0, backend: "muse-video-2", review: true });
+      await settle();
+      writeFileSync(join(root, ".local/h3-jobs", job.id, "clip.mp4"), "clip");
+      runs[0].exit(0);
+      await settle();
+      expect(lab.view(job.id)).toMatchObject({ status: "succeeded", review: { verdict: null, error: expect.stringContaining("review.json") } });
     });
   });
 });

@@ -9,10 +9,11 @@ import { loadEnv, type Plugin } from "vite";
 import { z } from "zod";
 import {
   DEFAULT_LAB_BACKEND, H3_JOBS_ENDPOINT, H3_JOB_SPEC, H3_MAX_BUNDLE_BYTES, LAB_BACKENDS, h3ClipUri, h3JobSchema, labBackendSchema,
-  type H3Availability, type H3Job, type LabBackend, type LabBackendAvailability,
+  type H3Availability, type H3Job, type LabBackend, type LabBackendAvailability, type LabReviewAvailability,
 } from "../src/domain/render/h3LabJob";
 import { editLocalitySchema, editReceiptLine } from "../src/domain/shot/editReceipt";
 import { editScope } from "../src/domain/shot/editScope";
+import { proxyReviewLine, type ProxyReview } from "../src/domain/shot/proxyReview";
 import { parseShot } from "../src/domain/shot/schema";
 import type { Shot } from "../src/domain/shot/types";
 
@@ -24,12 +25,34 @@ import type { Shot } from "../src/domain/shot/types";
  * A job with an anchor, a succeeded job of the same shot, regenerates only what changed since it (`edit_job.py`): the
  * scope comes from the two bundles' scene.json, and the job ends with the composite and its edit-locality receipt.
  *
+ * A job with `review` runs its command inside `clip_review.py loop` (after AuraWorld): a vision model that did not make
+ * the clip compares it with the bundle's preview render, and a REWORK is made again with the reviewer's correction, up
+ * to the lab's attempts. The job keeps the best attempt and a summary of its review.
+ *
  * The cast comes from the scene, not from the request: each actor's pictures are those the cast registry lists for the
  * actor's asset pin, and the room's for the shot's world. An actor without pictures stops the job before the GPU.
  */
 
 const BLOCK = 512;
 const RESTARTED = "에디터 서버가 다시 시작되어 이 작업이 멈췄습니다. 다시 생성하세요.";
+
+/** What `clip_review.py loop` writes: every attempt, its verdict, and the attempt whose clip was kept. */
+const reviewRecordSchema = z.object({
+  model: z.string(),
+  fps: z.number().positive(),
+  kept: z.number().int().min(1),
+  verdict: z.enum(["PASS", "REWORK"]).nullable(),
+  error: z.string().nullable().optional(),
+  attempts: z.array(z.object({
+    attempt: z.number().int().min(1),
+    review: z.object({
+      checks: z.record(z.string(), z.enum(["PASS", "REWORK"])),
+      defects: z.array(z.object({
+        video_frame: z.number().int().min(0), subject: z.string().nullable(), check: z.string(), error_type: z.string(), reason: z.string(),
+      })),
+    }).optional(),
+  })),
+});
 
 const pictureSchema = z.object({
   file: z.string().min(1),
@@ -74,7 +97,16 @@ export type H3Settings = {
   apiPython?: string;
   /** Keys of the API backends, read from the server's environment. A backend without its key is unavailable. */
   apiKeys: { meta?: string; fal?: string };
+  /** Proxy review: available with `ANTHROPIC_API_KEY` (or `LAB_REVIEW=1` after `ant auth login`), `LAB_REVIEW_ATTEMPTS` generations. */
+  review: LabReviewAvailability;
+  /**
+   * The API backends' and the reviewer's settings, for the runner. `.env.local` values reach only these settings, not
+   * `process.env`, so the runner gets them here.
+   */
+  runnerEnv: Record<string, string>;
 };
+
+const RUNNER_ENV = /^(META_API_|FAL_|ANTHROPIC_|LAB_REVIEW_)/;
 
 export const h3Settings = (repoRoot: string, env: Record<string, string | undefined>): H3Settings => {
   const path = (value: string | undefined, fallback: string) => {
@@ -93,7 +125,15 @@ export const h3Settings = (repoRoot: string, env: Record<string, string | undefi
     castRegistry: path(env.H3_CAST_REGISTRY, "artifacts/h3-lab/cast-registry.json"),
     apiPython: env.LAB_API_PYTHON?.trim() || env.H3_PYTHON?.trim() || undefined,
     apiKeys: { meta: env.META_API_KEY?.trim() || undefined, fal: env.FAL_KEY?.trim() || undefined },
+    review: reviewSettings(env),
+    runnerEnv: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => RUNNER_ENV.test(entry[0]) && Boolean(entry[1]))),
   };
+};
+
+const reviewSettings = (env: Record<string, string | undefined>): LabReviewAvailability => {
+  const attempts = Math.min(4, Math.max(1, Number.parseInt(env.LAB_REVIEW_ATTEMPTS ?? "", 10) || 2));
+  if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || env.LAB_REVIEW?.trim() === "1") return { available: true, attempts };
+  return { available: false, attempts, reason: "랩 에디터에 ANTHROPIC_API_KEY가 없어 프록시 검토를 할 수 없습니다. ant auth login으로 로그인했다면 LAB_REVIEW=1을 주세요." };
 };
 
 class Rejection extends Error {
@@ -198,6 +238,7 @@ const EDITED_CLIP = "edited.mp4";
 const API_CLIP = "clip.mp4";
 const labelOf = (backend: LabBackend) => LAB_BACKENDS[backend].label;
 const LOCALITY = "locality.json";
+const REVIEW = "review.json";
 const bundleName = (shotId: string) => `${shotId}-${H3_JOB_SPEC}-conditions.tar`;
 
 const shotOf = (bytes: Buffer | undefined, what: string): Shot => {
@@ -286,8 +327,9 @@ export class H3JobQueue {
       backends.push(reason ? { id, available: false, reason } : { id, available: true });
     }
     const h3 = backends[0];
-    if (!h3.available) return { available: false, reason: h3.reason, backends };
-    return { available: true, recipe: (await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피")).name, backends };
+    const review = this.settings.review;
+    if (!h3.available) return { available: false, reason: h3.reason, backends, review };
+    return { available: true, recipe: (await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피")).name, backends, review };
   }
 
   /** Reads the jobs a previous server left. One that was queued or running is over: its runner died with that server. */
@@ -339,9 +381,12 @@ export class H3JobQueue {
   }
 
   /** Stores the uploaded bundle, checks it is the shot state `hash` names, resolves its cast and queues it. */
-  async submit(body: AsyncIterable<Buffer>, query: { hash: string; seed: number; anchor?: string; backend?: LabBackend }): Promise<H3Job> {
+  async submit(
+    body: AsyncIterable<Buffer>,
+    query: { hash: string; seed: number; anchor?: string; backend?: LabBackend; review?: boolean },
+  ): Promise<H3Job> {
     const backend = query.backend ?? DEFAULT_LAB_BACKEND;
-    const reason = await this.unavailable(backend);
+    const reason = await this.unavailable(backend) ?? (query.review && !this.settings.review.available ? this.settings.review.reason : undefined);
     if (reason) throw new Rejection(503, reason);
     const created = this.now();
     const id = `h3-${created.toISOString().replace(/[^0-9]/g, "").slice(0, 14)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -384,6 +429,7 @@ export class H3JobQueue {
         id, shotId: manifest.data.shotId, generateHash: manifest.data.generateHash, backend, recipe: recipe.name, seed: query.seed,
         status: "queued", message: edit ? "바뀐 곳만 다시 만드는 작업이 랩 대기열에 들어갔습니다." : "랩 대기열에 들어갔습니다.",
         createdAt: created.toISOString(), ...(edit ? { edit } : {}),
+        ...(query.review ? { review: { attempts: this.settings.review.attempts } } : {}),
       };
       // h3_queue.py finds a shot's bundle by this name.
       await rename(upload, join(folder, bundleName(job.shotId)));
@@ -436,13 +482,33 @@ export class H3JobQueue {
     await writeFile(join(this.settings.jobsDir, job.id, "job.json"), JSON.stringify(job, null, 1));
   }
 
-  private async finish(job: H3Job, status: H3Job["status"], message: string, edit = job.edit) {
+  private async finish(job: H3Job, status: H3Job["status"], message: string, patch: Pick<H3Job, "edit" | "review"> = {}) {
     const clipUri = status === "succeeded" ? h3ClipUri(job.id) : undefined;
-    await this.save({ ...job, status, message, finishedAt: this.now().toISOString(), ...(clipUri ? { clipUri } : {}), ...(edit ? { edit } : {}) });
+    await this.save({ ...job, ...patch, status, message, finishedAt: this.now().toISOString(), ...(clipUri ? { clipUri } : {}) });
   }
 
-  /** The command of a job: `h3_queue.py generate`, or `edit_job.py` around it for an edit. */
+  /** The command of a job, inside `clip_review.py loop` when the job is reviewed. */
   private command(job: H3Job, folder: string): { python: string; args: string[] } {
+    const generate = this.generator(job, folder);
+    if (!job.review) return generate;
+    const run = `${job.shotId}-h3-${job.recipe}-s${job.seed}`;
+    // Files a retry must make again: `h3_queue.py` skips a clip whose record exists, and an edit's receipt is per attempt.
+    const keep = job.edit
+      ? [LOCALITY, ...(job.backend === "h3" ? [`${run}.mp4`, `${run}.json`] : ["regenerated.json"])]
+      : [job.backend === "h3" ? `${run}.json` : "clip.json"];
+    const names = job.edit?.edited.map((item) => item.name || item.subjectId) ?? [];
+    return { python: this.settings.apiPython ?? (process.platform === "win32" ? "python" : "python3"), args: [
+      join(this.settings.repoRoot, "apps/editor/scripts", "clip_review.py"), "loop",
+      "--bundle", join(folder, bundleName(job.shotId)), "--clip", join(folder, clipName(job)), "--cast", join(folder, "cast.json"),
+      "--out", join(folder, REVIEW), "--attempts", String(job.review.attempts),
+      ...(job.edit ? ["--edited", names.join(","), "--mask", join(folder, "mask.mp4")] : []),
+      ...keep.flatMap((file) => ["--keep", join(folder, file)]),
+      "--", generate.python, ...generate.args,
+    ] };
+  }
+
+  /** The generator of a job: `h3_queue.py generate` or `api_render.py`, or `edit_job.py` around them for an edit. */
+  private generator(job: H3Job, folder: string): { python: string; args: string[] } {
     const { comfyDir, models, comfyServer, repoRoot, jobsDir, python, apiPython } = this.settings;
     const script = (name: string) => join(repoRoot, "apps/editor/scripts", name);
     const api = job.backend !== "h3";
@@ -464,6 +530,29 @@ export class H3JobQueue {
       "--anchor-bundle", join(anchorFolder, bundleName(anchor.shotId)), "--anchor-clip", join(anchorFolder, clipName(anchor)),
       "--instances", job.edit.edited.map((item) => item.subjectId).join(","), "--path", job.edit.path, ...runtime,
     ] };
+  }
+
+  /** The summary of what `clip_review.py loop` wrote: the kept attempt's verdict, failed checks and defects. */
+  private async reviewOf(folder: string, review: ProxyReview): Promise<ProxyReview> {
+    const unread = { ...review, verdict: null, error: `검토 기록(${REVIEW})을 읽지 못했습니다.` };
+    let record: z.infer<typeof reviewRecordSchema>;
+    try {
+      const parsed = reviewRecordSchema.safeParse(JSON.parse(await readFile(join(folder, REVIEW), "utf8")));
+      if (!parsed.success) return unread;
+      record = parsed.data;
+    } catch {
+      return unread;
+    }
+    const kept = record.attempts.find((attempt) => attempt.attempt === record.kept);
+    const checks = Object.entries(kept?.review?.checks ?? {});
+    return {
+      attempts: review.attempts, verdict: record.verdict, kept: record.kept, tried: record.attempts.length, model: record.model,
+      failing: checks.filter(([, value]) => value === "REWORK").map(([name]) => name),
+      defects: (kept?.review?.defects ?? []).map((defect) => ({
+        subject: defect.subject, check: defect.check, errorType: defect.error_type, seconds: defect.video_frame / record.fps, reason: defect.reason,
+      })),
+      ...(record.error ? { error: record.error } : {}),
+    };
   }
 
   /** The edit-locality receipt `edit_job.py` wrote, or undefined when it is missing or malformed. */
@@ -498,7 +587,7 @@ export class H3JobQueue {
     const started: H3Job = { ...next, status: "running", startedAt: this.now().toISOString(), message: `랩의 ${label}가 클립을 만드는 중…` };
     await this.save(started);
     const { python, args } = this.command(started, folder);
-    const env = { ...process.env, ...(gpu ? { CUDA_VISIBLE_DEVICES: gpu } : {}) };
+    const env = { ...process.env, ...this.settings.runnerEnv, ...(gpu ? { CUDA_VISIBLE_DEVICES: gpu } : {}) };
     let runner: Runner;
     try {
       runner = this.runner(python, args, { cwd: repoRoot, env, log: join(folder, "runner.log") });
@@ -515,8 +604,10 @@ export class H3JobQueue {
     if (cancelled) {
       await this.finish(started, "cancelled", "생성을 취소했습니다.");
     } else if (code === 0 && existsSync(join(folder, clipName(started)))) {
+      const review = started.review ? await this.reviewOf(folder, started.review) : undefined;
+      const reviewed = review ? ` ${proxyReviewLine(review)}.` : "";
       if (!started.edit) {
-        await this.finish(started, "succeeded", `랩의 ${label}가 클립을 만들었습니다 (${started.recipe}, 시드 ${started.seed}).`);
+        await this.finish(started, "succeeded", `랩의 ${label}가 클립을 만들었습니다 (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { review });
         return;
       }
       const locality = await this.locality(folder);
@@ -525,7 +616,7 @@ export class H3JobQueue {
         return;
       }
       const edit = { ...started.edit, locality };
-      await this.finish(started, "succeeded", `바뀐 곳만 다시 만들었습니다. ${editReceiptLine(edit)} (${started.recipe}, 시드 ${started.seed}).`, edit);
+      await this.finish(started, "succeeded", `바뀐 곳만 다시 만들었습니다. ${editReceiptLine(edit)} (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { edit, review });
     } else {
       console.error(`[h3 jobs] ${started.id} exited with ${code}. See ${join(folder, "runner.log")} and ${log}.`);
       await this.finish(started, "failed", `랩의 ${label}가 클립을 만들지 못했습니다. 랩의 ${log}을 보세요.`);
@@ -585,7 +676,8 @@ export function h3JobsHandler(queue: H3JobQueue) {
         if (!backend.success) return reply(response, 400, { error: `모르는 백엔드입니다. ${labBackendSchema.options.join(", ")} 중에서 고르세요.` });
         if (!hash || !Number.isInteger(seed) || seed < 0) return reply(response, 400, { error: "hash와 seed를 주세요." });
         if (anchor !== undefined && !/^h3-[a-z0-9-]+$/.test(anchor)) return reply(response, 400, { error: "앵커 작업 id가 맞지 않습니다." });
-        return reply(response, 202, await queue.submit(request, { hash, seed, anchor, backend: backend.data }));
+        const review = url.searchParams.get("review") === "1";
+        return reply(response, 202, await queue.submit(request, { hash, seed, anchor, backend: backend.data, review }));
       }
       const match = JOB_PATH.exec(path);
       if (!match) return reply(response, 404, { error: "없는 경로입니다." });
@@ -616,7 +708,7 @@ export function h3JobsHandler(queue: H3JobQueue) {
 /** Serves Generate video's jobs. An editor with MODEL_SERVER_URL forwards them to the lab instead. */
 export function h3JobsPlugin(editorRoot: string, mode: string): Plugin {
   const repoRoot = resolve(editorRoot, "../..");
-  const settings = h3Settings(repoRoot, { ...loadEnv(mode, repoRoot, ["H3_", "LAB_", "META_API_", "FAL_"]), ...process.env });
+  const settings = h3Settings(repoRoot, { ...loadEnv(mode, repoRoot, ["H3_", "LAB_", "META_API_", "FAL_", "ANTHROPIC_"]), ...process.env });
   const queue = new H3JobQueue(settings);
   const ready = mkdir(settings.jobsDir, { recursive: true }).then(() => queue.restore()).catch((error: unknown) => {
     console.error("[h3 jobs]", error instanceof Error ? error.message : error);

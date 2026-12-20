@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { editReceiptSchema } from "../shot/editReceipt";
+import { proxyReviewSchema } from "../shot/proxyReview";
 
 /**
  * Generate video on the lab: the browser renders the shot's h3-ref2va condition bundle from the live viewport, the
@@ -58,6 +59,8 @@ export const h3JobSchema = z.object({
   clipUri: z.string().optional(),
   /** Set when the job regenerates only what changed since its anchor. */
   edit: editReceiptSchema.optional(),
+  /** Set when the clip is reviewed against its proxy and regenerated with corrections (`clip_review.py`). */
+  review: proxyReviewSchema.optional(),
 });
 export type H3Job = z.output<typeof h3JobSchema>;
 
@@ -69,6 +72,14 @@ export const labBackendAvailabilitySchema = z.object({
 });
 export type LabBackendAvailability = z.infer<typeof labBackendAvailabilitySchema>;
 
+/** Whether the lab can review clips against their proxy, and how many generations a reviewed job may make. */
+export const labReviewAvailabilitySchema = z.object({
+  available: z.boolean(),
+  reason: z.string().optional(),
+  attempts: z.number().int().min(1),
+});
+export type LabReviewAvailability = z.infer<typeof labReviewAvailabilitySchema>;
+
 /** `available`, `reason` and `recipe` are the H3 backend's, as before backends existed. */
 export const h3AvailabilitySchema = z.object({
   available: z.boolean(),
@@ -77,6 +88,8 @@ export const h3AvailabilitySchema = z.object({
   recipe: z.string().optional(),
   /** Every backend the lab knows. Absent from a lab server older than backends. */
   backends: z.array(labBackendAvailabilitySchema).optional(),
+  /** Absent from a lab server older than proxy review. */
+  review: labReviewAvailabilitySchema.optional(),
 });
 export type H3Availability = z.infer<typeof h3AvailabilitySchema>;
 

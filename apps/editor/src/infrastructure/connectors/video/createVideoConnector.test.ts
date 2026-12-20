@@ -138,6 +138,26 @@ describe("H3 lab video connector", () => {
     expect(result.modelVersion).toBe("fal-kling-video-o1-edit/klingo1edit");
   });
 
+  it("asks the lab to review the clip against its proxy and carries the review, or stubs when the lab cannot", async () => {
+    const input = shot();
+    vi.stubGlobal("fetch", vi.fn(async () => json({ available: true, recipe: "R2g5pf", review: { available: false, attempts: 2, reason: "ANTHROPIC_API_KEY가 없어" } })));
+    const stub = await h3LabConnector().submit(input, new AbortController().signal, { conditions: vi.fn(), review: true });
+    expect(stub).toMatchObject({ status: "stubbed", message: expect.stringContaining("ANTHROPIC_API_KEY") });
+
+    const review = { attempts: 2, verdict: "PASS" as const, kept: 2, tried: 2, failing: [], defects: [] };
+    const replies = [
+      json({ available: true, recipe: "R2g5pf", review: { available: true, attempts: 2 } }),
+      json(job("queued", { review: { attempts: 2 } }), 202),
+      json(job("succeeded", { message: "done", clipUri: "/api/h3/jobs/h3-20261218-abc/clip.mp4", review })),
+    ];
+    const fetchMock = vi.fn(async (..._args: unknown[]) => replies.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await h3LabConnector({ pollMs: 1 }).submit(input, new AbortController().signal, { conditions: async () => bundleOf(input), review: true });
+    const [url] = fetchMock.mock.calls[1] as [string];
+    expect(new URL(url, "http://editor").searchParams.get("review")).toBe("1");
+    expect(result.review).toEqual(review);
+  });
+
   it("refuses an API backend on a lab older than backends", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ available: true, recipe: "R2g5pf" })));
     const result = await h3LabConnector().submit(shot(), new AbortController().signal, { conditions: vi.fn(), backend: "muse-video-2" });

@@ -1,9 +1,10 @@
 import { parseShotModelInput } from "../../../domain/shot";
 import type { EditReceipt } from "../../../domain/shot/editReceipt";
+import type { ProxyReview } from "../../../domain/shot/proxyReview";
 import type { ShotModelInput } from "../../../domain/shot";
 import {
   DEFAULT_LAB_BACKEND, H3_JOBS_ENDPOINT, H3_JOB_SPEC, LAB_BACKENDS, h3AvailabilitySchema, h3ErrorSchema, h3JobSchema, h3JobUri,
-  type ConditionBundle, type ConditionBundleSource, type H3Availability, type H3Job, type LabBackend, type LabBackendAvailability,
+  type ConditionBundle, type ConditionBundleSource, type H3Availability, type H3Job, type LabBackend,
 } from "../../../domain/render/h3LabJob";
 
 export type VideoJobStatus = "succeeded" | "failed" | "stubbed" | "cancelled";
@@ -16,6 +17,8 @@ export type VideoJob = {
   artifactUri?: string;
   /** Set when the job regenerated only what changed since the anchor, with the preservation receipt. */
   edit?: EditReceipt;
+  /** Set when the lab reviewed the clip against its proxy. */
+  review?: ProxyReview;
 };
 
 export type VideoSubmitContext = {
@@ -27,6 +30,8 @@ export type VideoSubmitContext = {
   anchorJobId?: string;
   /** The lab's renderer. Absent means H3. */
   backend?: LabBackend;
+  /** Review the clip against its proxy and regenerate it with the reviewer's corrections, within the lab's attempts. */
+  review?: boolean;
 };
 
 export type VideoConnector = {
@@ -107,7 +112,10 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
       const availability = h3AvailabilitySchema.safeParse(await readJson(probe));
       if (!availability.success) throw new VideoJobError(unreachable);
       const backend = context.backend ?? DEFAULT_LAB_BACKEND;
-      const unavailable = backendUnavailable(availability.data, backend);
+      const unavailable = backendUnavailable(availability.data, backend)
+        ?? (context.review && !availability.data.review?.available
+          ? availability.data.review?.reason ?? "이 랩 서버는 프록시 검토를 모릅니다. 랩의 에디터를 업데이트하세요."
+          : undefined);
       if (unavailable) {
         return {
           jobId: `stub-${input.recipe.generateHash}-${Date.now()}`,
@@ -133,6 +141,7 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
         hash: bundle.generateHash, seed: "0",
         ...(context.anchorJobId ? { anchor: context.anchorJobId } : {}),
         ...(backend !== DEFAULT_LAB_BACKEND ? { backend } : {}),
+        ...(context.review ? { review: "1" } : {}),
       });
       let created: H3Job;
       try {
@@ -178,6 +187,7 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
         message: job.message,
         artifactUri: job.clipUri,
         ...(job.edit ? { edit: job.edit } : {}),
+        ...(job.review ? { review: job.review } : {}),
       };
     },
   };
@@ -188,15 +198,16 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
 export const createVideoConnector = (): VideoConnector => h3LabConnector();
 
 /**
- * The lab's backends and why each cannot run, for the backend picker. Undefined when the lab is unreachable or older
- * than backends; the picker then offers them all and a job says what is missing.
+ * What the lab offers, for the backend picker and the review switch: each backend and proxy review, with why one cannot
+ * run. Undefined when the lab is unreachable; a field is absent when the lab is older than it. The picker then offers
+ * everything and a job says what is missing.
  */
-export const fetchLabBackends = async (base = ""): Promise<LabBackendAvailability[] | undefined> => {
+export const fetchLabOptions = async (base = ""): Promise<Pick<H3Availability, "backends" | "review"> | undefined> => {
   try {
     const response = await fetch(`${base}${H3_JOBS_ENDPOINT}`);
     if (!response.ok) return undefined;
     const availability = h3AvailabilitySchema.safeParse(await readJson(response));
-    return availability.success ? availability.data.backends : undefined;
+    return availability.success ? { backends: availability.data.backends, review: availability.data.review } : undefined;
   } catch {
     return undefined;
   }

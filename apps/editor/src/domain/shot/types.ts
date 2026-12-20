@@ -1,5 +1,6 @@
 import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
 import type { EditReceipt } from "./editReceipt";
+import type { ProxyReview } from "./proxyReview";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
 import type { FaceTrack } from "../performance/faceTrack";
 import type { PerformanceTake, RecordedTake } from "../performance/take";
@@ -318,6 +319,8 @@ export type ShotRender = {
   message: string;
   /** Set when the render regenerated only what changed since an anchor clip, with its preservation receipt. */
   edit?: EditReceipt;
+  /** Set when the clip was reviewed against its proxy (`clip_review.py`). */
+  review?: ProxyReview;
 };
 
 /**

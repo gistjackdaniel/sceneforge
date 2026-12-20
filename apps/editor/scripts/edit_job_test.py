@@ -46,5 +46,12 @@ class GenerateCommandTest(unittest.TestCase):
                                        "--out", str(Path("F/regenerated.mp4")), "--seed", "3"])
 
 
+    def test_a_review_correction_reaches_either_generator(self):
+        api = api_command("muse-video-2", Path("F/shot.tar"), Path("F/cast.json"), Path("F"), 3, "B turns away at 2 s.")
+        self.assertEqual(api[-2:], ["--correction", "B turns away at 2 s."])
+        h3 = generate_command(Path("F/queue.json"), Path("F"), "masked", Path("A/anchor.mp4"), [], "B turns away at 2 s.")
+        self.assertEqual(h3[-2:], ["--correction", "B turns away at 2 s."])
+
+
 if __name__ == "__main__":
     unittest.main()

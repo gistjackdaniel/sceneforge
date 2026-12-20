@@ -67,9 +67,16 @@ class PromptTest(unittest.TestCase):
     def test_the_prompt_names_each_picture_by_its_tag(self):
         text = prompt(references(CAST, 20), "@Video1", "@Video1's")
         self.assertIn("Restyle @Video1", text)
-        self.assertIn("A is the woman in teal, who looks as in @Image1.", text)
+        self.assertIn("A is the woman in teal, who looks as in @Image1; where A is and how they move follow @Video1.", text)
+        self.assertIn("@Video1's flat colours, plain shapes and mannequin bodies are placeholders", text)
         self.assertIn("seen from the back", text)
         self.assertIn("as in @Image4", text)
+        self.assertNotIn("Correction:", text)
+
+    def test_a_correction_ends_the_prompt_on_one_line(self):
+        text = prompt(references(CAST, 20), "the input video", "its", "At 2.0 s B  faces\nthe camera.")
+        self.assertTrue(text.endswith("Correction: At 2.0 s B faces the camera."))
+        self.assertIn("Its flat colours", text)
 
 
 class FakeMuse(BaseHTTPRequestHandler):

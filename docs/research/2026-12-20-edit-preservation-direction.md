@@ -141,10 +141,45 @@ LAB_API_PYTHON=python3      # numpy, pillow, av, scipy가 있는 파이썬
 
 몰지 못한 것: 실제 Muse, Kling API 호출(이 환경의 네트워크가 `api.meta.ai`와 fal을 막는다). 브라우저에서 번들을 수출하는 경로(소프트웨어 WebGL이 1344×768 조건 프레임 하나에 약 1분 걸려 192프레임 번들 두 개를 그리지 못했다). 렌더러 선택 화면은 브라우저에서 확인했고, 상단 바의 영수증 줄은 테스트로만 확인했다.
 
+#### 프록시 검토 루프 (AuraWorld에서 가져온 것, 2026-12-20)
+
+[AuraWorld](https://github.com/NoizAI/AuraWorld)(arXiv 2612.26709, MIT)도 H3 Ref2VA에 프록시 영상을 넣어 클립을 만든다. 거기서 가져온 것은 "만든 클립을 프록시와 나란히 놓고 독립 검토자가 판정하고, 고칠 말을 다음 프롬프트에 붙여 다시 만드는" 루프다. 보존 영수증이 "고치지 않은 곳이 그대로인가"를 증명한다면, 이 검토는 "만든 곳이 프록시를 따랐는가"를 본다.
+
+가져온 것:
+
+- 검토자와 제안자를 나눈다. 검토자는 PASS/REWORK와 고정 체크(카메라, 배치, 연기, 정체성, 실사감, 연속성, 수정이면 이음매)를 답하고, 결함을 `{video_frame, subject, check, error_type, reason}`로 낸다. 판정과 체크가 어긋나면 코드가 거부한다. 제안자는 결함 프레임만 보고 900자 안의 긍정형 보정 한 단락을 쓴다(프레임 번호 대신 초).
+- 볼 프레임은 모델이 아니라 코드가 고른다: 고르게 8장 + 카메라가 가장 빨리 도는 프레임 + 사람마다 가장 빨리 움직이는 프레임 + 수정 영역이 가장 큰 프레임, 최대 12장. 이유가 기록에 남는다.
+- 보정은 프롬프트 끝에 `Correction: …`으로 붙고, 시도 횟수는 랩 설정으로 제한한다(기본 2, 최대 4). 마지막까지 통과하지 못하면 체크를 가장 많이 통과한 시도를 남긴다.
+- 프롬프트 문구: 프록시의 평평한 색, 단순한 모양, 마네킹 몸은 자리표시라서 진짜 표면과 사람으로 그리라고 적는다.
+
+가져오지 않은 것: 월드마다 LoRA를 스스로 학습하는 루프와 사진에서 월드를 만드는 에이전트. 둘 다 GPU 시간이 크고 P1 측정 전에는 값을 알 수 없어 P3 연구 트랙으로 둔다.
+
+만든 것:
+
+- [clip_review.py](../../apps/editor/scripts/clip_review.py): `review`(한 번 판정)와 `loop`(생성기 명령을 `--` 뒤에 받아 판정 → 보정 → 재생성). 시도마다 `attempts/<n>/`에 클립과 기록을 남기고 `review.json`을 쓴다. 검토자는 Claude(`claude-opus-5-5`, 공식 `anthropic` SDK, 구조화 출력, 거절 시 서버 측 대체 모델)이고 `LAB_REVIEW_MODEL`로 바꾼다.
+- `api_render.py`, `run_h3_ref2va.py`, `edit_job.py`: `--correction`. 세 생성기 모두 같은 보정을 받는다.
+- [h3Jobs.ts](../../apps/editor/server/h3Jobs.ts): `?review=1`이면 생성기를 검토 루프로 감싸고, 작업에 판정 요약(`review`)을 싣는다. 이때 `.env.local`의 `META_API_`, `FAL_`, `ANTHROPIC_`, `LAB_REVIEW_` 값을 러너 프로세스에 넘긴다. 전에는 이 값을 서버만 읽고 러너에 넘기지 않아, `.env.local`에만 키를 둔 랩에서 API 백엔드가 키 없이 돌았을 것이다.
+- [proxyReview.ts](../../apps/editor/src/domain/shot/proxyReview.ts)와 [TopBar.tsx](../../apps/editor/src/app/TopBar.tsx): `Review vs proxy` 토글과 영수증 아래 한 줄("프록시 검토 · 통과 (2번 만들어 2번째를 남김)", "고칠 곳 남음 · B, 2.5초: …"). 랩이 검토를 못 하면 토글에 이유가 붙고, 켠 채로 보내면 503을 받는다.
+
+설정(랩 에디터의 `.env.local`):
+
+```text
+ANTHROPIC_API_KEY=...       # 또는 ant auth login으로 로그인하고 LAB_REVIEW=1
+LAB_REVIEW_ATTEMPTS=2       # 1–4
+LAB_REVIEW_MODEL=claude-opus-5-5
+```
+
+`LAB_API_PYTHON`(없으면 `H3_PYTHON`)에 `pip install anthropic`이 필요하다.
+
+증거(2026-12-20): `npx tsc` 오류 없음, `npm test` 119파일 659개 통과, Python `clip_review_test edit_job_test api_render_test edit_locality_test` 35개 통과(scripts 폴더 전체는 241개 중 7개가 이 환경에 `cv2`가 없어 오류, 이번 변경과 무관). 검증 서버의 실제 `/api/h3/jobs`에 `review=1`로 위의 두 번들을 다시 보냈다. Muse와 Claude는 가짜 HTTP 서버다(Claude 가짜는 홀수 번째 판정을 REWORK, 짝수 번째를 PASS로 답한다). 새 클립: 1차 REWORK(B가 1.88초에 카메라를 봄) → 보정 "From 1.30 s to the end, B keeps his back to the camera…"가 Muse 두 번째 요청의 프롬프트 끝에 실림 → 2차 PASS, "프록시 검토 · 통과 (2번 만들어 2번째를 남김)". 수정 클립(B 삭제): 같은 순서로 2차 PASS, 보존 영수증과 검토 줄이 함께 나왔고 `edit_blend` 체크와 "edited region largest" 프레임이 들어갔다.
+
+몰지 못한 것: 실제 Claude 판정의 질(이 환경에 키가 없다), 실제 Muse, Kling, H3 생성. 합성 번들에는 카메라 행렬과 사람 키포인트가 없어서 "카메라가 가장 빨리 도는 프레임"은 단위 테스트로만 확인했다. 판정 한 번에 사진 10–14장이 들어가므로 실제 비용은 랩에서 처음 돌릴 때 잰다.
+
 ### P3. 연구 트랙
 
 - SIGGRAPH 제출(1월)과 표정(X1), 정체성(I1–I8), 손떨림·대기 연기 실험은 연구 트랙이다. 마감일을 정하고, 그 뒤로는 제품 트랙의 검사(P0의 영수증)를 깨지 않는 범위에서만 들인다.
 - 연구 결과가 제품으로 오는 조건: P1의 측정표에서 그 기능이 수정 요청 수나 저작 시간을 줄인다는 증거.
+- AuraWorld의 월드별 LoRA 자가 학습 루프는 여기서 실험한다. 들이는 조건은 위와 같고, 재는 값은 프록시 검토의 첫 시도 통과율과 시도당 GPU 시간이다.
 
 ## 하지 않는 것
 

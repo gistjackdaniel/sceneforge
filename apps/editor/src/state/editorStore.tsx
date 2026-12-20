@@ -344,7 +344,7 @@ type EditorAction =
   | { type: "submit-video-render"; clipId: string }
   | { type: "shot"; command: ShotCommand; logMessage?: string }
   /** With `anchorJobId`, regenerates only what changed since that succeeded clip of the shot. */
-  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string; backend?: LabBackend }
+  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string; backend?: LabBackend; review?: boolean }
   | { type: "set-shot-render-job"; job?: ShotRenderJobView }
   | { type: "set-video-render-job"; job?: LyraVideoRenderJobState }
   | { type: "complete-video-render"; clipId: string; job: LyraVideoRenderJobState }
@@ -2753,6 +2753,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
         conditions: conditionSource.current ?? undefined,
         anchorJobId: action.anchorJobId,
         backend: action.backend,
+        review: action.review,
         signal: controller.signal,
         listener: {
           onJob: (job) => baseDispatch({ type: "set-shot-render-job", job }),

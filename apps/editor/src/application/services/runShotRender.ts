@@ -25,6 +25,7 @@ const receipt = (shot: Shot, connector: VideoConnector, job: VideoJob, now: stri
   recordedAt: now,
   message: job.message,
   ...(job.edit ? { edit: job.edit } : {}),
+  ...(job.review ? { review: job.review } : {}),
 });
 
 const failed = (message: string): ShotRenderJobView => ({ status: "failed", message });
@@ -44,6 +45,8 @@ export const runShotRender = async (args: {
   anchorJobId?: string;
   /** The lab's renderer. Absent means H3. */
   backend?: LabBackend;
+  /** Review the clip against its proxy on the lab and regenerate it with corrections. */
+  review?: boolean;
   signal: AbortSignal;
   now?: string;
   listener: ShotRenderListener;
@@ -65,6 +68,7 @@ export const runShotRender = async (args: {
       conditions: args.conditions,
       anchorJobId: args.anchorJobId,
       backend: args.backend,
+      review: args.review,
       progress: (message) => args.listener.onJob({ status: "running", message }),
     });
     args.listener.onJob({ status: job.status, message: job.message, artifactUri: job.artifactUri });

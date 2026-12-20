@@ -43,6 +43,9 @@ from camera_metrics import Bundle  # noqa: E402
 
 RESTYLE = ("Restyle {video} into photoreal live-action footage; do not continue it. Keep {video_own} camera move, framing, "
            "and each person's place, movement and timing.")
+# AuraWorld's proxy wording (prompts/generation/video-fragments.json): the preview's look is a placeholder to replace.
+PLACEHOLDER = ("{video_own_cap} flat colours, plain shapes and mannequin bodies are placeholders: draw real surfaces and people "
+               "in their place, not textured copies of them.")
 
 
 @dataclass(frozen=True)
@@ -104,14 +107,19 @@ def references(cast: list[dict], limit: int) -> list[dict]:
     return ordered
 
 
-def prompt(pictures: list[dict], video: str, video_own: str) -> str:
-    lines = [RESTYLE.format(video=video, video_own=video_own)]
+def prompt(pictures: list[dict], video: str, video_own: str, correction: str | None = None) -> str:
+    """The restyle prompt. A picture gives a person's look only; where they are and how they move follow the video.
+    `correction` is the review loop's (`clip_review.py`), the prompt's last line."""
+    lines = [RESTYLE.format(video=video, video_own=video_own), PLACEHOLDER.format(video_own_cap=video_own[:1].upper() + video_own[1:])]
     for index, picture in enumerate(pictures, 1):
         if picture["subject"] == "room":
             lines.append(f"The place is {picture['description']}, as in @Image{index}.")
         else:
             seen = f" seen from the {picture['view']}" if picture.get("view") else ""
-            lines.append(f"{picture['subject']} is {picture['description']}, who looks as in @Image{index}{seen}.")
+            lines.append(f"{picture['subject']} is {picture['description']}, who looks as in @Image{index}{seen}; "
+                         f"where {picture['subject']} is and how they move follow {video}.")
+    if correction:
+        lines.append(f"Correction: {' '.join(correction.split())}")
     return " ".join(lines)
 
 
@@ -192,8 +200,9 @@ class MuseVideo2:
         body = head + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
         return json.loads(self._request("POST", "/files", body, f"multipart/form-data; boundary={boundary}"))["id"]
 
-    def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path) -> dict:
-        text = prompt(pictures, "@Video1", "@Video1's")
+    def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path,
+               correction: str | None = None) -> dict:
+        text = prompt(pictures, "@Video1", "@Video1's", correction)
         video_id = self.upload(video, "video/mp4")
         images = [{"file_id": self.upload(Path(picture["file"]), mime(picture["file"]))} for picture in pictures]
         ratio = next(name for name, size in MUSE_SIZES.items() if size == (placement.width, placement.height))
@@ -247,10 +256,11 @@ class KlingO1Edit:
         if not KLING_SECONDS[0] <= seconds <= KLING_SECONDS[1]:
             raise BackendError(f"Kling O1 Edit은 {KLING_SECONDS[0]}–{KLING_SECONDS[1]}초 영상을 받습니다. 이 샷은 {seconds:.2f}초입니다.")
 
-    def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path) -> dict:
+    def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path,
+               correction: str | None = None) -> dict:
         import fal_client
 
-        text = prompt(pictures, "the input video", "its")
+        text = prompt(pictures, "the input video", "its", correction)
         result = fal_client.subscribe(self.model, arguments={
             "prompt": text, "video_url": fal_client.upload_file(str(video)),
             "image_urls": [fal_client.upload_file(picture["file"]) for picture in pictures], "keep_audio": False,
@@ -268,7 +278,7 @@ def mime(file: str) -> str:
     return {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(Path(file).suffix.lower(), "application/octet-stream")
 
 
-def render(backend, bundle: Bundle, cast: list[dict], out: Path, seed: int = 0) -> dict:
+def render(backend, bundle: Bundle, cast: list[dict], out: Path, seed: int = 0, correction: str | None = None) -> dict:
     """Restyles the bundle's preview render with `backend` and writes the fitted clip at `out`. Returns the record."""
     cameras = bundle.manifest["cameras"]
     fps = float(bundle.manifest["fps"])
@@ -284,7 +294,7 @@ def render(backend, bundle: Bundle, cast: list[dict], out: Path, seed: int = 0) 
     write_mp4(driving_path, driving, send_fps)
     pictures = references(cast, backend.max_pictures)
     raw = out.with_name(f"{out.stem}-raw.mp4")
-    sent = backend.render(driving_path, seconds, pictures, placement, seed, raw)
+    sent = backend.render(driving_path, seconds, pictures, placement, seed, raw, correction)
     returned, returned_fps = read_mp4(raw)
     if returned.shape[1:3] != (placement.height, placement.width):
         returned = np.stack([resize(frame, (placement.width, placement.height)) for frame in returned])
@@ -304,6 +314,7 @@ def main() -> None:
     parser.add_argument("--cast", type=Path, required=True, help="run_h3_ref2va.py --cast entries: subject, file, description, view?.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--correction", help="clip_review.py's correction, appended to the prompt as `Correction: ...`.")
     parser.add_argument("--check", action="store_true", help="Only say whether the backend can run here, and exit 0 or 1.")
     args = parser.parse_args()
     backend = BACKENDS[args.backend]()
@@ -312,7 +323,7 @@ def main() -> None:
     if args.check:
         return
     try:
-        record = render(backend, Bundle(args.bundle), json.loads(args.cast.read_text()), args.out, args.seed)
+        record = render(backend, Bundle(args.bundle), json.loads(args.cast.read_text()), args.out, args.seed, args.correction)
     except BackendError as error:
         raise SystemExit(str(error)) from error
     print(json.dumps({"clip": str(args.out), "backend": record["backend"], "request_id": record.get("request_id")}), flush=True)

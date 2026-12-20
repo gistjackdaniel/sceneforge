@@ -59,15 +59,15 @@ def receipt(anchor: np.ndarray, regenerated: np.ndarray, edited: np.ndarray, mas
 API_CLIP = "regenerated.mp4"
 
 
-def generate_command(queue: Path, folder: Path, path: str, anchor_clip: Path, extra: list[str]) -> list[str]:
+def generate_command(queue: Path, folder: Path, path: str, anchor_clip: Path, extra: list[str], correction: str | None = None) -> list[str]:
     edit = ["--edit", str(anchor_clip), str(folder / MASK)] if path == "masked" else []
     return [sys.executable, "-u", str(SCRIPTS / "h3_queue.py"), "generate", str(queue), "--bundles", str(folder),
-            "--runs", str(folder), *extra, *edit]
+            "--runs", str(folder), *extra, *edit, *(["--correction", correction] if correction else [])]
 
 
-def api_command(backend: str, after: Path, cast: Path, folder: Path, seed: int) -> list[str]:
+def api_command(backend: str, after: Path, cast: Path, folder: Path, seed: int, correction: str | None = None) -> list[str]:
     return [sys.executable, "-u", str(SCRIPTS / "api_render.py"), "--backend", backend, "--bundle", str(after), "--cast", str(cast),
-            "--out", str(folder / API_CLIP), "--seed", str(seed)]
+            "--out", str(folder / API_CLIP), "--seed", str(seed), *(["--correction", correction] if correction else [])]
 
 
 def main() -> None:
@@ -82,6 +82,7 @@ def main() -> None:
     parser.add_argument("--path", choices=sorted(GROW), required=True)
     parser.add_argument("--render", choices=["h3", "api"], default="h3")
     parser.add_argument("--backend", help="api_render.py backend, with --render api.")
+    parser.add_argument("--correction", help="clip_review.py's correction, passed to the generator's prompt.")
     args, extra = parser.parse_known_args()
     if args.render == "api" and (args.path != "paste" or not args.backend):
         parser.error("--render api takes --backend and only --path paste: an API takes no mask.")
@@ -98,9 +99,11 @@ def main() -> None:
     print(json.dumps({"mask": MASK, "share": float(mask.mean())}), flush=True)
 
     if args.render == "api":
-        command, regenerated = api_command(args.backend, bundle(args.folder, clip.shot), clip.cast, args.folder, clip.seed), args.folder / API_CLIP
+        command = api_command(args.backend, bundle(args.folder, clip.shot), clip.cast, args.folder, clip.seed, args.correction)
+        regenerated = args.folder / API_CLIP
     else:
-        command, regenerated = generate_command(args.queue, args.folder, args.path, args.anchor_clip, extra), args.folder / f"{clip.name}.mp4"
+        command = generate_command(args.queue, args.folder, args.path, args.anchor_clip, extra, args.correction)
+        regenerated = args.folder / f"{clip.name}.mp4"
     if subprocess.run(command).returncode != 0:
         raise SystemExit(f"{Path(command[2]).name} did not make the clip.")
     if not regenerated.exists():
