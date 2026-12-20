@@ -1,4 +1,5 @@
 import { hasSelectedTake, selectedTake } from "../domain/shot";
+import { editAnchor } from "../domain/shot/editScope";
 import { useEditorStore } from "../state/editorStore";
 
 export const TopBar = () => {
@@ -12,8 +13,10 @@ export const TopBar = () => {
   const ready = Boolean(shot && hasSelectedTake(shot));
   const job = ui.shotRenderJob;
   const busy = job?.status === "queued" || job?.status === "running";
-  const generate = () => {
-    if (shot) dispatch({ type: "request-shot-render", shotId: shot.id, outputAspect: ui.outputAspect });
+  // The latest lab clip, when the shot changed since it: the anchor of "Regenerate changes only".
+  const anchor = shot ? editAnchor(shot) : undefined;
+  const generate = (anchorJobId?: string) => {
+    if (shot) dispatch({ type: "request-shot-render", shotId: shot.id, outputAspect: ui.outputAspect, anchorJobId });
   };
 
   return (
@@ -26,7 +29,7 @@ export const TopBar = () => {
         <button
           type="button"
           className="btn-primary"
-          onClick={generate}
+          onClick={() => generate()}
           disabled={!ready || busy}
           title={
             ready
@@ -36,6 +39,16 @@ export const TopBar = () => {
         >
           {busy ? "Generating…" : "Generate video"}
         </button>
+        {anchor && (
+          <button
+            type="button"
+            onClick={() => generate(anchor.jobId)}
+            disabled={!ready || busy}
+            title="Regenerate only the subjects changed since the last lab clip. The rest of the frame keeps that clip's pixels, and the receipt says how many changed."
+          >
+            Regenerate changes only
+          </button>
+        )}
         {job?.message && <span className="muted" role="status">{job.message}</span>}
         {job?.status === "succeeded" && job.artifactUri && (
           <a href={job.artifactUri} target="_blank" rel="noreferrer">Open clip</a>

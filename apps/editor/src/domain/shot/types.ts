@@ -1,4 +1,5 @@
 import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
+import type { EditReceipt } from "./editReceipt";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
 import type { FaceTrack } from "../performance/faceTrack";
 import type { PerformanceTake, RecordedTake } from "../performance/take";
@@ -315,6 +316,8 @@ export type ShotRender = {
   artifactUri?: string;
   recordedAt: string;
   message: string;
+  /** Set when the render regenerated only what changed since an anchor clip, with its preservation receipt. */
+  edit?: EditReceipt;
 };
 
 /**

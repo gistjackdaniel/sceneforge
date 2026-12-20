@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SCENE_COORDINATE_CONTRACT, mat4Schema, quatSchema, sceneCoordinateContractSchema } from "../worlds/coordinates";
 import { faceTrackSchema } from "../performance/faceTrack";
+import { editReceiptSchema } from "./editReceipt";
 import { breathSchema } from "../performance/breath";
 import { ambientSchema } from "../performance/ambient";
 import { performanceTakesSchema } from "../performance/take";
@@ -277,6 +278,7 @@ const renderSchema = z.object({
   artifactUri: z.string().min(1).optional(),
   recordedAt: z.string().min(1),
   message: z.string(),
+  edit: editReceiptSchema.optional(),
 }).superRefine((render, ctx) => {
   if (render.status === "succeeded" && !render.artifactUri) {
     ctx.addIssue({ code: "custom", message: "A finished render needs an artifact." });

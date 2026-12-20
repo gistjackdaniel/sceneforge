@@ -4,19 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addTarFile } from "../src/application/services/shotPassArchive";
+import { PHASE0_SHOT_ID, PHASE0_WORLD_ID, phase0Shot } from "../src/domain/shot/phase0Sample";
+import type { Shot } from "../src/domain/shot/types";
 import { H3JobQueue, h3Settings, readTarFiles, type Runner, type RunnerSpawn } from "./h3Jobs";
 
 const encoder = new TextEncoder();
 
 /** A bundle as ConditionExport writes it: frame files first, the manifest and scene last. */
-const bundle = (overrides: { hash?: string; frames?: number; subjects?: unknown[]; worldId?: string } = {}) => {
+const bundle = (overrides: { hash?: string; frames?: number; subjects?: unknown[]; worldId?: string; shot?: Shot } = {}) => {
   const parts: BlobPart[] = [];
   addTarFile(parts, "rgb/0000.png", [new Uint8Array(1500).fill(7)]);
   addTarFile(parts, "manifest.json", [encoder.encode(JSON.stringify({
-    spec: "h3-ref2va", shotId: "eval-amb-alive", generateHash: overrides.hash ?? "hash-1",
+    spec: "h3-ref2va", shotId: overrides.shot?.id ?? "eval-amb-alive", generateHash: overrides.hash ?? "hash-1",
     cameras: Array.from({ length: overrides.frames ?? 192 }, (_, index) => ({ index })),
   }))]);
-  addTarFile(parts, "scene.json", [encoder.encode(JSON.stringify({
+  addTarFile(parts, "scene.json", [encoder.encode(JSON.stringify(overrides.shot ?? {
     subjects: overrides.subjects ?? [
       { name: "A", kind: "human", assetRef: { assetId: "ast_a" } },
       { name: "B", kind: "human", assetRef: { assetId: "ast_b" } },
@@ -71,8 +73,13 @@ describe("H3 lab jobs", () => {
       actors: {
         ast_a: [{ file: "refs/a.png", description: "the woman in teal" }],
         ast_b: [{ file: "refs/b.png", description: "the man in orange" }, { file: "refs/b.png", description: "the man in orange", view: "back" }],
+        ast_phase0_a: [{ file: "refs/a.png", description: "the woman in teal" }],
+        ast_phase0_b: [{ file: "refs/b.png", description: "the man in orange" }],
       },
-      rooms: { "world-room": { file: "refs/room.png", description: "a wooden classroom" } },
+      rooms: {
+        "world-room": { file: "refs/room.png", description: "a wooden classroom" },
+        [PHASE0_WORLD_ID]: { file: "refs/room.png", description: "a living room" },
+      },
     }));
   });
 
@@ -173,5 +180,79 @@ describe("H3 lab jobs", () => {
     const restarted = queue(fakeRunner().spawn);
     await restarted.restore();
     expect(restarted.view(job.id)).toMatchObject({ status: "failed", message: expect.stringContaining("다시 시작") });
+  });
+
+  describe("an edit since an approved clip", () => {
+    const anchorShot = phase0Shot();
+    const movedB: Shot = {
+      ...anchorShot,
+      subjects: anchorShot.subjects.map((subject) => (subject.id === "actor-b"
+        ? { ...subject, placement: { ...subject.placement, position: [subject.placement.position[0] + 0.5, subject.placement.position[1], subject.placement.position[2]] } }
+        : subject)),
+    };
+
+    /** A succeeded job of the phase 0 shot, the anchor of the edits. */
+    const approved = async (lab: H3JobQueue, runs: FakeRun[]) => {
+      const job = await lab.submit(stream(bundle({ shot: anchorShot })), { hash: "hash-1", seed: 0 });
+      await settle();
+      writeFileSync(join(root, ".local/h3-jobs", job.id, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`), "clip");
+      runs[runs.length - 1].exit(0);
+      await settle();
+      expect(lab.view(job.id)?.status).toBe("succeeded");
+      return job;
+    };
+
+    it("regenerates only the moved actor around the anchor clip and serves the composite with its receipt", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn);
+      const anchor = await approved(lab, runs);
+      const job = await lab.submit(stream(bundle({ shot: movedB, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: anchor.id });
+      expect(job.edit).toEqual({ anchorJobId: anchor.id, edited: [{ subjectId: "actor-b", change: "changed" }], path: "masked" });
+      await settle();
+      const folder = join(root, ".local/h3-jobs", job.id);
+      const anchorFolder = join(root, ".local/h3-jobs", anchor.id);
+      const args = runs[runs.length - 1].args;
+      expect(args[0]).toBe(join(root, "apps/editor/scripts/edit_job.py"));
+      expect(args).toEqual(expect.arrayContaining([
+        "--anchor-bundle", join(anchorFolder, `${PHASE0_SHOT_ID}-h3-ref2va-conditions.tar`),
+        "--anchor-clip", join(anchorFolder, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`),
+        "--instances", "actor-b", "--path", "masked", "--comfy-dir", join(root, "comfy"),
+      ]));
+
+      writeFileSync(join(folder, "edited.mp4"), "composite");
+      writeFileSync(join(folder, "locality.json"), JSON.stringify({ maskShare: 0.08, leakOut: 0.0003, madOut: 1.33, madIn: 30.2, lpipsOut: null }));
+      runs[runs.length - 1].exit(0);
+      await settle();
+      const done = lab.view(job.id)!;
+      expect(done.status).toBe("succeeded");
+      expect(done.edit?.locality).toEqual({ maskShare: 0.08, leakOut: 0.0003, madOut: 1.33, madIn: 30.2, lpipsOut: null });
+      expect(done.message).toContain("0.03%");
+      expect(lab.clipPath(job.id)).toBe(join(folder, "edited.mp4"));
+    });
+
+    it("fails an edit whose runner left no receipt", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn);
+      const anchor = await approved(lab, runs);
+      const job = await lab.submit(stream(bundle({ shot: movedB, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: anchor.id });
+      await settle();
+      writeFileSync(join(root, ".local/h3-jobs", job.id, "edited.mp4"), "composite");
+      runs[runs.length - 1].exit(0);
+      await settle();
+      expect(lab.view(job.id)).toMatchObject({ status: "failed", message: expect.stringContaining("locality.json") });
+    });
+
+    it("refuses an edit with nothing to regenerate, one that changes the whole frame, and an anchor it does not have", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn);
+      const anchor = await approved(lab, runs);
+      const zoomed = { ...anchorShot, camera: { ...anchorShot.camera, lens: { ...anchorShot.camera.lens, focalLengthMm: anchorShot.camera.lens.focalLengthMm + 15 } } } as Shot;
+      await expect(lab.submit(stream(bundle({ shot: anchorShot })), { hash: "hash-1", seed: 0, anchor: anchor.id })).rejects.toMatchObject({ status: 409 });
+      await expect(lab.submit(stream(bundle({ shot: zoomed, hash: "hash-3" })), { hash: "hash-3", seed: 0, anchor: anchor.id }))
+        .rejects.toThrow("카메라");
+      await expect(lab.submit(stream(bundle({ shot: movedB, hash: "hash-2" })), { hash: "hash-2", seed: 0, anchor: "h3-missing" }))
+        .rejects.toMatchObject({ status: 404 });
+      expect(runs).toHaveLength(1);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { parseShotModelInput } from "../../../domain/shot";
+import type { EditReceipt } from "../../../domain/shot/editReceipt";
 import type { ShotModelInput } from "../../../domain/shot";
 import {
   H3_JOBS_ENDPOINT, H3_JOB_SPEC, h3AvailabilitySchema, h3ErrorSchema, h3JobSchema, h3JobUri,
@@ -13,6 +14,8 @@ export type VideoJob = {
   modelVersion: string;
   message: string;
   artifactUri?: string;
+  /** Set when the job regenerated only what changed since the anchor, with the preservation receipt. */
+  edit?: EditReceipt;
 };
 
 export type VideoSubmitContext = {
@@ -20,6 +23,8 @@ export type VideoSubmitContext = {
   conditions?: ConditionBundleSource;
   /** A line for the person at the editor while the job runs. */
   progress?: (message: string) => void;
+  /** A succeeded job of the same shot. The job then regenerates only what changed since that clip. */
+  anchorJobId?: string;
 };
 
 export type VideoConnector = {
@@ -112,7 +117,7 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
         throw new VideoJobError("조건을 렌더하는 동안 샷이 바뀌었습니다. 다시 생성하세요.");
       }
       say(`조건 번들 ${Math.ceil(bundle.blob.size / 1024 ** 2)} MB를 랩 서버로 보내는 중…`);
-      const query = new URLSearchParams({ hash: bundle.generateHash, seed: "0" });
+      const query = new URLSearchParams({ hash: bundle.generateHash, seed: "0", ...(context.anchorJobId ? { anchor: context.anchorJobId } : {}) });
       let created: H3Job;
       try {
         created = await readJob(await fetch(`${endpoint}?${query}`, {
@@ -156,6 +161,7 @@ export const h3LabConnector = ({ base = "", pollMs = 5_000 }: { base?: string; p
         modelVersion: `${connector.modelVersion}/${job.recipe}`,
         message: job.message,
         artifactUri: job.clipUri,
+        ...(job.edit ? { edit: job.edit } : {}),
       };
     },
   };
