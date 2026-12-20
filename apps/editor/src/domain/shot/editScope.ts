@@ -28,9 +28,6 @@ const motionOf = (shot: Shot, subjectId: string) => {
   return { spans, sources: spans.map((span) => graph!.sources[span.sourceId]) };
 };
 
-/** The face track: the bundle renders faces neutral, but the prompt reads it. */
-const faceOf = (subject: Shot["subjects"][number]) => (subject.kind === "light" ? undefined : subject.face ?? null);
-
 const environmentOf = (shot: Shot) => (shot.environment?.revisionId ? shot.environment : shot.environment?.worldId ?? null);
 
 export const editScope = (anchor: Shot, now: Shot): EditScope => {
@@ -55,7 +52,7 @@ export const editScope = (anchor: Shot, now: Shot): EditScope => {
     if (!a && !b) continue;
     if (!a) edited.push({ subjectId: id, change: "added" });
     else if (!b) edited.push({ subjectId: id, change: "removed" });
-    else if (!same(subjectRecord(a), subjectRecord(b)) || !same(motionOf(anchor, id), motionOf(now, id)) || !same(faceOf(a), faceOf(b))) {
+    else if (!same(subjectRecord(a), subjectRecord(b)) || !same(motionOf(anchor, id), motionOf(now, id))) {
       edited.push({ subjectId: id, change: "changed" });
     }
   }

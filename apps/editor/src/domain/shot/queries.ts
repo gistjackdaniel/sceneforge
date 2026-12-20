@@ -440,12 +440,29 @@ const takePathRecord = (take: CameraTake) => ({
   trackingEvents: take.trackingEvents,
 });
 
-/** What the condition render reads of one subject. Ignores its id, display name and receipts. */
+/**
+ * The faces the prompt reads: the actor's face track and its applied takes' faces. The bundle renders faces neutral,
+ * but `h3_prompt.py` writes them as timed sentences. Undefined when there is none, so such shots keep their old hash.
+ */
+const promptFaces = (subject: PosedSubject) => {
+  const takes = (subject.performanceTakes ?? []).flatMap((take) => (take.applied && take.face ? [{ span: take.span, face: take.face }] : []));
+  if (!subject.face && takes.length === 0) return undefined;
+  return { track: subject.face ?? null, takes };
+};
+
+/**
+ * What the condition render and the prompt read of one subject. Ignores its id, display name and receipts. A hidden
+ * subject is not in the bundle; `hidden` is set only then, so a shot whose subjects all show keeps its old hash.
+ */
 export const subjectRecord = (subject: Shot["subjects"][number]) => {
+  const hidden = subject.visible === false ? { hidden: true } : {};
   if (subject.kind === "light") {
-    return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color };
+    return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color, ...hidden };
   }
+  const faces = promptFaces(subject);
   return {
+    ...hidden,
+    ...(faces ? { faces } : {}),
     assetId: subject.assetId,
     assetVersion: subject.assetVersion,
     uri: subject.uri,
