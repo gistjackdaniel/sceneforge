@@ -1,0 +1,10 @@
+{
+ "note": "Proxy review loop on the 12-16 R2g5p cross clip (B should show his back), reviewer = Claude Code session. Attempt 1 is the 12-16 clip; attempt 2 is R2g5p plus the reviewer's correction, without --facing.",
+ "recipes": {
+  "R2g5p": {
+   "cast": "C:/Users/juhyeong/sceneforge/artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "depth:1.0", "--control", "gray:0.5", "--room-plate", "0", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  }
+ },
+ "runs": [{"recipe": "R2g5p", "shot": "eval-k1-h-cross-high", "seeds": [0]}]
+}

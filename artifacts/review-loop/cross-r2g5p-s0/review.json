@@ -1,0 +1,169 @@
+{
+ "schema": "sceneforge-clip-review-v1",
+ "model": "claude-opus-5-5 (Claude Code session, no API key)",
+ "fps": 24.0,
+ "attempts_allowed": 2,
+ "attempts": [
+  {
+   "attempt": 1,
+   "correction": null,
+   "folder": "C:\\Users\\juhyeong\\sceneforge\\.local\\review-loop\\cross-r2g5p-s0\\attempts\\1",
+   "review": {
+    "frames": [
+     0,
+     1,
+     27,
+     55,
+     56,
+     65,
+     82,
+     109,
+     136,
+     164,
+     191
+    ],
+    "reasons": {
+     "0": [
+      "spread over the shot"
+     ],
+     "1": [
+      "camera turns fastest"
+     ],
+     "27": [
+      "spread over the shot"
+     ],
+     "55": [
+      "spread over the shot"
+     ],
+     "56": [
+      "A moves fastest"
+     ],
+     "65": [
+      "B moves fastest"
+     ],
+     "82": [
+      "spread over the shot"
+     ],
+     "109": [
+      "spread over the shot"
+     ],
+     "136": [
+      "spread over the shot"
+     ],
+     "164": [
+      "spread over the shot"
+     ],
+     "191": [
+      "spread over the shot"
+     ]
+    },
+    "verdict": "REWORK",
+    "summary": "The camera, the room and A follow the proxy: A stands in front, waves her right hand high around 1.1 s and lowers it, and her face and clothing match her cast picture. B does not. In the proxy B shows his back to the camera for the whole shot and walks away from the camera toward the blackboard, so he is hidden behind A around 4.5 to 5.7 s and ends small, far back by the blackboard to the right of A. In the clip B faces the camera from the first frame, walks toward the camera, stays visible to the right of A, and ends in front of the teacher's desk at about twice the proxy's size.",
+    "checks": {
+     "camera": "PASS",
+     "continuity": "PASS",
+     "identity": "PASS",
+     "layout": "REWORK",
+     "performance": "REWORK",
+     "photoreal": "PASS"
+    },
+    "defects": [
+     {
+      "video_frame": 82,
+      "proxy_frame": 82,
+      "subject": "B",
+      "error_type": "facing_flip",
+      "check": "performance",
+      "reason": "B faces the camera with his face and chest visible while walking; the proxy shows his back and the back of his head as he walks away from the camera toward the blackboard."
+     },
+     {
+      "video_frame": 136,
+      "proxy_frame": 136,
+      "subject": "B",
+      "error_type": "position_change",
+      "check": "layout",
+      "reason": "B walks toward the camera to the right of A and is fully visible beside the teacher's desk; in the proxy he is far back by the blackboard, almost entirely hidden behind A."
+     },
+     {
+      "video_frame": 191,
+      "proxy_frame": 191,
+      "subject": "B",
+      "error_type": "position_change",
+      "check": "layout",
+      "reason": "B ends standing in front of the teacher's desk, about twice the proxy's height, facing the camera; the proxy ends with him small and far back at the blackboard to the right of A, his back to the camera."
+     }
+    ]
+   },
+   "next_correction": "The man in the orange t-shirt keeps his back to the camera for the entire shot: the camera sees the back of his head, his back and the backs of his legs, never his face. From 0.0 s to 2.0 s he stands at the left of the room facing the blackboard. From 2.0 s to 4.0 s he walks away from the camera, deeper into the room toward the blackboard, and stops close to it. From about 4.5 s to 6.0 s he is behind the woman in the teal t-shirt and hidden by her. He ends the shot small and far from the camera, standing at the blackboard just to the right of the woman, still facing the blackboard. The woman in the teal t-shirt stays in front, facing the camera, as she is."
+  },
+  {
+   "attempt": 2,
+   "correction": "The man in the orange t-shirt keeps his back to the camera for the entire shot: the camera sees the back of his head, his back and the backs of his legs, never his face. From 0.0 s to 2.0 s he stands at the left of the room facing the blackboard. From 2.0 s to 4.0 s he walks away from the camera, deeper into the room toward the blackboard, and stops close to it. From about 4.5 s to 6.0 s he is behind the woman in the teal t-shirt and hidden by her. He ends the shot small and far from the camera, standing at the blackboard just to the right of the woman, still facing the blackboard. The woman in the teal t-shirt stays in front, facing the camera, as she is.",
+   "folder": "C:\\Users\\juhyeong\\sceneforge\\.local\\review-loop\\cross-r2g5p-s0\\attempts\\2",
+   "review": {
+    "frames": [
+     0,
+     1,
+     27,
+     55,
+     56,
+     65,
+     82,
+     109,
+     136,
+     164,
+     191
+    ],
+    "reasons": {
+     "0": [
+      "spread over the shot"
+     ],
+     "1": [
+      "camera turns fastest"
+     ],
+     "27": [
+      "spread over the shot"
+     ],
+     "55": [
+      "spread over the shot"
+     ],
+     "56": [
+      "A moves fastest"
+     ],
+     "65": [
+      "B moves fastest"
+     ],
+     "82": [
+      "spread over the shot"
+     ],
+     "109": [
+      "spread over the shot"
+     ],
+     "136": [
+      "spread over the shot"
+     ],
+     "164": [
+      "spread over the shot"
+     ],
+     "191": [
+      "spread over the shot"
+     ]
+    },
+    "verdict": "PASS",
+    "summary": "The camera, the room and the layout follow the proxy through frame 191. A stands in front facing the camera, waves her right hand high around 1.1 s and lowers it; at 2.3 s her hand comes down slightly later than the proxy's, a small timing difference within the allowed range. B shows his back to the camera in every frame, walks away from the camera toward the blackboard from about 2 s, is hidden behind A at 4.54 s and 5.67 s as in the proxy, reappears small at the blackboard to the right of A at 6.83 s and ends there at the proxy's size and place. Both match their cast pictures in clothing and build, A also in face and hair. The footage is photographic and neighbouring frames continue each other.",
+    "checks": {
+     "camera": "PASS",
+     "continuity": "PASS",
+     "identity": "PASS",
+     "layout": "PASS",
+     "performance": "PASS",
+     "photoreal": "PASS"
+    },
+    "defects": []
+   }
+  }
+ ],
+ "kept": 2,
+ "verdict": "PASS",
+ "error": null
+}
