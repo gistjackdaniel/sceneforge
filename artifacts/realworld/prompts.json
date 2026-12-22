@@ -1,0 +1,58 @@
+[
+ {
+  "file": "people/sheet-a.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1920,
+  "height": 1088,
+  "seed": 1,
+  "prompt": "A photographic character reference sheet of one real person, a woman in her late thirties with olive skin, light freckles across her nose and cheeks, visible natural skin pores, faint fine lines at the corners of her eyes, no makeup, shoulder-length wavy dark brown hair, wearing a fitted rust-red short-sleeve cotton t-shirt and straight dark gray trousers with white canvas sneakers. Three views of the same person side by side on a plain light gray seamless studio backdrop: on the left a large close-up portrait of the head and shoulders, facing the camera with a neutral relaxed expression, showing detailed natural skin texture, pores and fine hairs; in the middle the full body from head to feet, facing the camera, standing upright with arms relaxed slightly away from the body; on the right the full body from head to feet seen from directly behind. Same face, hair and clothes in every view. Soft even studio lighting, sharp focus, 85mm lens, high detail, unretouched photograph."
+ },
+ {
+  "file": "people/sheet-b.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1920,
+  "height": 1088,
+  "seed": 0,
+  "prompt": "A photographic character reference sheet of one real person, a man in his early forties with light brown skin, short black hair graying at the temples, a short salt-and-pepper beard, visible natural skin pores, faint laugh lines around his eyes, wearing a plain navy short-sleeve henley shirt and beige chino trousers with brown leather shoes. Three views of the same person side by side on a plain light gray seamless studio backdrop: on the left a large close-up portrait of the head and shoulders, facing the camera with a neutral relaxed expression, showing detailed natural skin texture, pores and fine hairs; in the middle the full body from head to feet, facing the camera, standing upright with arms relaxed slightly away from the body; on the right the full body from head to feet seen from directly behind. Same face, hair and clothes in every view. Soft even studio lighting, sharp focus, 85mm lens, high detail, unretouched photograph."
+ },
+ {
+  "file": "worlds/cafe.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1792,
+  "height": 1024,
+  "seed": 0,
+  "prompt": "The interior of a small neighborhood coffee shop in the morning: a wooden counter with an espresso machine, cups and a pastry case along the back wall, open shelves with jars and plants, round pendant lamps, tall windows on the left letting in soft daylight, a few small wooden tables and chairs pushed against the side walls, a polished concrete floor. The open floor in the middle of the room, a few meters in front of the camera, is empty. Unretouched photograph taken from standing eye height with a 28mm wide-angle lens, the camera held level and looking straight ahead, natural perspective, realistic materials and lighting, sharp focus, high detail. No people."
+ },
+ {
+  "file": "worlds/office.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1792,
+  "height": 1024,
+  "seed": 0,
+  "prompt": "An open-plan design studio office in daylight: white walls, wooden desks with monitors and lamps along the walls, large factory windows with daylight, tall potted plants, a whiteboard covered with sketches and sticky notes, exposed ceiling with pendant lights, a light gray floor. The open floor in the middle of the room, a few meters in front of the camera, is empty. Unretouched photograph taken from standing eye height with a 28mm wide-angle lens, the camera held level and looking straight ahead, natural perspective, realistic materials and lighting, sharp focus, high detail. No people."
+ },
+ {
+  "file": "worlds/park.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1792,
+  "height": 1024,
+  "seed": 0,
+  "prompt": "A city park at golden hour: a wide gravel path leading away from the camera, green lawns on both sides, tall leafy trees lit by warm low sunlight from behind, a wooden bench at the side of the path, a lamp post, distant city buildings softly visible through the trees. The path a few meters in front of the camera is empty. Unretouched photograph taken from standing eye height with a 28mm wide-angle lens, the camera held level and looking straight ahead, natural perspective, realistic materials and lighting, sharp focus, high detail. No people."
+ },
+ {
+  "file": "worlds/street.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1792,
+  "height": 1024,
+  "seed": 0,
+  "prompt": "A quiet city sidewalk outside a small corner bakery on an overcast afternoon: a red brick building facade with a large shop window, a dark green awning and a hand-painted sign, potted plants and a bicycle leaning against the wall, the wide gray paved sidewalk in front of the camera is empty, parked cars along the curb on the right, more buildings down the street. Unretouched photograph taken from standing eye height with a 28mm wide-angle lens, the camera held level and looking straight ahead, natural perspective, realistic materials and lighting, sharp focus, high detail. No people."
+ },
+ {
+  "file": "worlds/bookstore.png",
+  "model": "z_image_turbo_bf16",
+  "width": 1792,
+  "height": 1024,
+  "seed": 1,
+  "prompt": "The inside of a small independent bookstore: tall wooden bookshelves full of books along the walls, a display table of books at the back, warm pendant lights, a rolling library ladder, a worn wooden floor with a runner rug. The open aisle in the middle, a few meters in front of the camera, is empty. Unretouched photograph taken from standing eye height with a 28mm wide-angle lens, the camera held level and looking straight ahead, natural perspective, realistic materials and lighting, sharp focus, high detail. No people."
+ }
+]

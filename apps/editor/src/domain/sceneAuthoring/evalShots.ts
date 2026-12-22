@@ -45,6 +45,17 @@ export const EVAL_MOTIONS = {
   walkAfterTwoSeconds: clip("walk-after-60f", "3c995dab6378cafd10292ea0a0327afc11e6eb1568d497814f0ab9a70e87d21b", 0, [[IDLE, 60], [WALK, 60], [IDLE, 120]],
     // The old walk's end point, so B still stops behind A.
     [{ frame: 119, x: -0.399, z: 2.486 }, { frame: 239, x: -0.399, z: 2.486 }]),
+  // RW: the two-shot performances of the realistic-world clips (Kimodo, seed 0, docs/research/2026-12-21-realistic-worlds.md).
+  rwBookstoreA: clip("rw-bookstore-a", "fae9d99f72b6db583268618a088d581452f7596a1a013ed25b3e880889fc4cd1", 0, [["A person stands in place, listening curiously with her head tilted to one side.", 90], ["A person stands in place, leans in to listen and covers her mouth with one hand, stifling a laugh.", 75], ["A person stands in place and laughs quietly, her shoulders shaking, then lowers her hand.", 75]]),
+  rwBookstoreB: clip("rw-bookstore-b", "58edd809929f64165dfe9e77b49dc37d1c03d5e2579b813e9eafe3e2b787243a", 0, [["A person stands in place, holding an open book in both hands and presenting it.", 90], ["A person stands in place, leans in and whispers with one hand raised beside his mouth.", 60], ["A person stands in place, stands back up straight, smiling and raising his eyebrows, hands at his sides.", 90]]),
+  rwCafeA: clip("rw-cafe-a", "6e827f78c6c084eae06c3f06faeb517a528a31b6b336d987560fb037dc13677a", 0, [["A person stands in place and tells an exciting story, gesturing expressively with both hands and arms.", 135], ["A person stands in place and laughs, putting one hand on her chest and leaning back slightly.", 60], ["A person stands in place relaxed, smiling and shifting her weight.", 45]]),
+  rwCafeB: clip("rw-cafe-b", "3aaa48c7d92a6ece61c05050514a5d79b90f083d357f8a0975afe1e189eb8eac", 0, [["A person stands in place with arms relaxed, listening and nodding slowly.", 90], ["A person stands in place, throws both hands up in surprise, then claps his hands once.", 60], ["A person stands in place and laughs heartily, leaning back and then forward, hands on his stomach.", 90]]),
+  rwOfficeA: clip("rw-office-a", "800bbaf3deddad286ff8134c687787235dcb9e4145edb8107e2b715433dec153", 0, [["A person stands in place with her arms crossed, listening skeptically and shifting her weight.", 105], ["A person stands in place and puts one hand on her forehead in disbelief, then lowers it.", 60], ["A person stands in place, laughs and shakes her head, gesturing with one open hand.", 75]]),
+  rwOfficeB: clip("rw-office-b", "cc1ce1ce1a39b201f2d9dee76f76d111f25f157ce6c0b55b943b8157dc2068f9", 0, [["A person stands in place and explains something, counting points on the fingers of one hand with the other hand.", 105], ["A person stands in place and shrugs apologetically with both palms turned up.", 45], ["A person stands in place, relaxes, smiles and gestures with open hands as he talks.", 90]]),
+  rwParkA: clip("rw-park-a", "2d3c60c5fd79333fe79b37b9f279db5d9155e38f5fe773255d1610d010e94174", 0, [["A person stands in place thinking, with one hand on her chin and the other arm across her waist.", 90], ["A person stands in place and suddenly raises one hand with the index finger pointing up, as if she had an idea.", 45], ["A person stands in place and explains eagerly, gesturing with both open hands.", 105]]),
+  rwParkB: clip("rw-park-b", "2f42ff97708ff685b7b0c0293bf9b5aa9094fed4598384abc75da806607683e4", 0, [["A person stands in place with his hands in his pockets, listening attentively.", 135], ["A person stands in place, nods eagerly and gives a thumbs up with one hand.", 60], ["A person stands in place relaxed, smiling, arms at his sides.", 45]]),
+  rwStreetA: clip("rw-street-a", "fe89ea34ab07aaefe71901827a4375100c5f99a80f8868c17b2807366c0d39db", 0, [["A person stands in place, notices someone and raises both hands to her cheeks in surprise.", 60], ["A person stands in place and waves excitedly with one hand.", 60], ["A person stands in place, laughs and talks, gesturing with her hands.", 120]]),
+  rwStreetB: clip("rw-street-b", "6cbb7e80e83063ec866c32febacad1b0510b004dd7855dfc298c55f55d2da658", 0, [["A person stands in place and opens both arms wide in a warm welcoming gesture.", 60], ["A person stands in place, laughs and points at the person in front of him with one hand.", 60], ["A person stands in place and talks, gesturing calmly with his hands.", 120]]),
 } as const;
 
 type EvalShotSpec = {
@@ -170,10 +181,12 @@ const WAIST_UP = {
 type EvalVariantSpec = {
   base: EvalShotId;
   name: string;
-  /** B's clip in place of the base's. `none` leaves B without a motion span. */
-  motions?: { b: keyof typeof EVAL_MOTIONS | "none" };
+  /** Clips in place of the base's. `none` leaves that actor without a motion span. */
+  motions?: { a?: keyof typeof EVAL_MOTIONS | "none"; b?: keyof typeof EVAL_MOTIONS | "none" };
   box?: Transform;
+  /** Face tracks of actor A and actor B. */
   face?: FaceTrack;
+  faceB?: FaceTrack;
   detail?: ProxyDetail;
   /** Breathing laid on actor A. */
   breath?: Breath;
@@ -181,12 +194,30 @@ type EvalVariantSpec = {
   ambient?: Ambient;
   /** A camera of its own in place of the base's. */
   camera?: { name: string; keys: EvalShotSpec["keys"] };
+  /** Where the actors stand in place of the base's. */
+  placement?: EvalShotSpec["placement"];
   /** Hand shake laid on the take. */
   handheld?: HandheldLayer;
 };
 
 /** J1's shake: one profile at seed 1 and gain 1 on the base camera. */
 const j1Shake = (profile: HandheldProfile): HandheldLayer => ({ kind: "procedural", profile, seed: 1, gain: 1 });
+
+/** ARKit weights of the expressions the RW two-shots key. h3_prompt names smiles, surprise and frowns. */
+const SMILE = { mouthSmileLeft: 0.75, mouthSmileRight: 0.75, cheekSquintLeft: 0.35, cheekSquintRight: 0.35 };
+const LAUGH = { mouthSmileLeft: 1, mouthSmileRight: 1, jawOpen: 0.45, cheekSquintLeft: 0.6, cheekSquintRight: 0.6, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 };
+const SURPRISE = { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, jawOpen: 0.5 };
+const FROWN = { browDownLeft: 0.6, browDownRight: 0.6, mouthFrownLeft: 0.5, mouthFrownRight: 0.5 };
+
+/** The RW two-shot: side by side, 1 m apart, each turned 23 degrees toward the other. */
+const TWO_SHOT: EvalShotSpec["placement"] = { a: { at: [-0.5, 0, 0], yaw: 0.4 }, b: { at: [0.5, 0, 0], yaw: -0.4 } };
+
+/** A camera of the two-shot: push in from 2.2 m to 1.8 m at eye height `y`, pitched to stay inside the world photo. */
+const pushIn = (name: string, y: number, pitchDeg: number) => {
+  const pitch = THREE.MathUtils.degToRad(pitchDeg);
+  const ahead = (z: number): Vec3 => [0, y + 3 * Math.sin(pitch), z - 3 * Math.cos(pitch)];
+  return { name, keys: [{ frame: 0, eye: [0, y, 2.2] as Vec3, target: ahead(2.2) }, { frame: LAST, eye: [0, y, 1.8] as Vec3, target: ahead(1.8) }] };
+};
 
 /**
  * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
@@ -199,6 +230,7 @@ const j1Shake = (profile: HandheldProfile): HandheldLayer => ({ kind: "procedura
  * same shot without it.
  * AMB takes B's clip away, so nothing directs B: `eval-amb-still` is the frozen bystander every bundle had until now,
  * `eval-amb-alive` the same shot with B's ambient performance, and the question is whether the video model keeps it.
+ * RW puts two made-up people in a realistic world and asks whether their expressions and gestures reach the clip.
  */
 export const EVAL_VARIANTS = {
   "eval-e1-wave": { base: "eval-e-move", name: "Eval · E1 · B waves instead of bowing", motions: { b: "wave" } },
@@ -245,6 +277,41 @@ export const EVAL_VARIANTS = {
     base: "eval-e-move", name: "Eval · AMB · B undirected, alive", detail: "high", motions: { b: "none" },
     ambient: { version: 1, seed: 1, energy: 0.5, gaze: "auto" },
   },
+  /*
+   * RW: one two-shot per realistic world. Each world is a photo turned into a mesh (`artifacts/realworld/world_mesh.py`)
+   * whose frame-0 view is that photo; the editor imports it as the shot's 3D background. The camera height and pitch
+   * are the photo's, so the push in stays inside it.
+   */
+  "eval-rw-cafe": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · café, good news", detail: "high",
+    motions: { a: "rwCafeA", b: "rwCafeB" }, camera: pushIn("Café two-shot, push in 2.2 m to 1.8 m.", 1.35, -1.43),
+    face: keyedFace([{ from: 0.5, to: 4.4, weights: SMILE }, { from: 4.5, to: 6.5, weights: LAUGH }, { from: 6.6, to: 7.8, weights: SMILE }]),
+    faceB: keyedFace([{ from: 3, to: 4.4, weights: SURPRISE }, { from: 5, to: 7.8, weights: LAUGH }]),
+  },
+  "eval-rw-office": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · office, bad news then relief", detail: "high",
+    motions: { a: "rwOfficeA", b: "rwOfficeB" }, camera: pushIn("Office two-shot, push in 2.2 m to 1.8 m.", 1.35, -1.74),
+    face: keyedFace([{ from: 0.5, to: 5.4, weights: FROWN }, { from: 5.7, to: 7.8, weights: LAUGH }]),
+    faceB: keyedFace([{ from: 5.2, to: 7.8, weights: SMILE }]),
+  },
+  "eval-rw-park": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · park, an idea", detail: "high",
+    motions: { a: "rwParkA", b: "rwParkB" }, camera: pushIn("Park two-shot, push in 2.2 m to 1.8 m.", 1.615, -3.2),
+    face: keyedFace([{ from: 3, to: 4.3, weights: SURPRISE }, { from: 4.5, to: 7.8, weights: SMILE }]),
+    faceB: keyedFace([{ from: 4.6, to: 7.8, weights: SMILE }]),
+  },
+  "eval-rw-street": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · street, an unexpected meeting", detail: "high",
+    motions: { a: "rwStreetA", b: "rwStreetB" }, camera: pushIn("Street two-shot, push in 2.2 m to 1.8 m.", 1.65, -2.01),
+    face: keyedFace([{ from: 0.4, to: 2.4, weights: SURPRISE }, { from: 2.6, to: 7.8, weights: SMILE }]),
+    faceB: keyedFace([{ from: 0.4, to: 2.4, weights: SMILE }, { from: 2.5, to: 4.5, weights: LAUGH }, { from: 4.6, to: 7.8, weights: SMILE }]),
+  },
+  "eval-rw-bookstore": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · bookstore, a whispered tip", detail: "high",
+    motions: { a: "rwBookstoreA", b: "rwBookstoreB" }, camera: pushIn("Bookstore two-shot, push in 2.2 m to 1.8 m.", 1.35, -1.74),
+    face: keyedFace([{ from: 3.6, to: 7.8, weights: SMILE }]),
+    faceB: keyedFace([{ from: 0.3, to: 3, weights: SMILE }, { from: 5, to: 7.8, weights: SMILE }]),
+  },
 } as const satisfies Record<string, EvalVariantSpec>;
 
 export type EvalVariantId = keyof typeof EVAL_VARIANTS;
@@ -255,18 +322,19 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
   const variant: EvalVariantSpec | undefined = isVariant(id) ? EVAL_VARIANTS[id] : undefined;
   const spec: EvalShotSpec = EVAL_SHOTS[variant?.base ?? (id as EvalShotId)];
   const motions = spec.motions.flatMap((motion) => {
-    const clip = motion.actor === "b" ? variant?.motions?.b : undefined;
+    const clip = variant?.motions?.[motion.actor];
     return clip === "none" ? [] : [clip ? { ...motion, clip } : motion];
   });
   const camera = variant?.camera ? { id, ...variant.camera } : { id: variant?.base ?? id, name: spec.camera, keys: spec.keys };
+  const placement = variant?.placement ?? spec.placement;
   const [first, ...rest] = camera.keys.map((key) => ({ frame: key.frame, position: key.eye, rotation: lookRotation(key.eye, key.target), focalLengthMm: FOCAL_MM }));
   const classroom = createClassroomShot({
     id,
     name: variant?.name ?? spec.name,
     time: { fps: EVAL_FPS, durationFrames: EVAL_DURATION_FRAMES, origin: "clip_local" },
     placement: {
-      a: classroomActorPlacement(spec.placement.a.at, spec.placement.a.yaw, CLASSROOM_CASTS.photoreal.a.scale),
-      b: classroomActorPlacement(spec.placement.b.at, spec.placement.b.yaw, CLASSROOM_CASTS.photoreal.b.scale),
+      a: classroomActorPlacement(placement.a.at, placement.a.yaw, CLASSROOM_CASTS.photoreal.a.scale),
+      b: classroomActorPlacement(placement.b.at, placement.b.yaw, CLASSROOM_CASTS.photoreal.b.scale),
     },
     cast: "photoreal",
     take: { id: `cam_${camera.id.replace(/-/g, "_")}`, name: camera.name, source: "manual", keys: [first, ...rest] },
@@ -277,12 +345,13 @@ export const createEvalShot = (id: EvalShotId | EvalVariantId, timestamp = STAMP
   const shaken = variant?.handheld && applyShotCommand(classroom, { type: "SET_CAMERA_HANDHELD", shotId: classroom.id, handheld: variant.handheld }, timestamp);
   if (shaken && !shaken.ok) throw new Error(shaken.reason);
   const shot = shaken ? shaken.shot : classroom;
-  const { face, detail, box, breath, ambient } = variant ?? {};
-  if (face || detail || breath || ambient) {
+  const { face, faceB, detail, box, breath, ambient } = variant ?? {};
+  if (face || faceB || detail || breath || ambient) {
     return { ...shot, subjects: shot.subjects.map((subject) => subject.kind !== "human" ? subject : {
       ...subject,
       ...(detail ? { proxyDetail: detail } : {}),
       ...(subject.id === PHASE1_ACTORS.a && face ? { face } : {}),
+      ...(subject.id === PHASE1_ACTORS.b && faceB ? { face: faceB } : {}),
       ...(subject.id === PHASE1_ACTORS.a && breath ? { breath } : {}),
       ...(subject.id === PHASE1_ACTORS.b && ambient ? { ambient } : {}),
     }) };
