@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RealGen.der 수정 데모</title>
+<meta name="claude:search" content="AI로 만든 영상에서 고친 곳만 다시 만드는 RealGen.der의 데모 페이지. 전후 비교 영상, 바뀐 픽셀 지도, 배우와 상자를 옮기면 두 카메라의 수정 영역이 함께 계산되는 3D 교실 씬이 있다.">
+<meta name="description" content="승인받은 AI 영상에서 배우의 동작만 바꾸고 나머지 화면은 그대로 둡니다. 실제 생성 결과와 직접 만져 보는 3D 씬.">
+<meta property="og:title" content="RealGen.der: 고친 곳만 다시 만드는 AI 영상">
+<meta property="og:description" content="배우의 동작만 바꾸고 나머지 화면은 그대로 둡니다.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2312343b'/%3E%3Crect x='8' y='4' width='5' height='8' fill='%23ff8a3c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<header class="band top"><b>RealGen.der</b><nav><a href="#proof">측정 결과</a><a href="#scene">3D 씬</a><a href="#status">확인한 범위</a></nav></header>
+
+<main>
+<section class="band hero">
+  <div class="lead">
+    <h1>남자의 동작만 바꿨습니다.<br>나머지 화면은 그대로입니다.</h1>
+    <p>AI 영상은 한 곳만 고치려 해도 화면 전체가 달라지곤 합니다. RealGen.der는 영상 뒤에 있는 3D 씬에서 바뀔 곳을 찾아 그 부분만 다시 만듭니다.</p>
+  </div>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="수정 종류"><button data-edit="motion" aria-pressed="true">동작 바꾸기</button><button data-edit="remove" aria-pressed="false">물체 지우기</button></div>
+    <div class="seg" role="group" aria-label="보기"><button data-mode="split" aria-pressed="true">전후 비교</button><button data-mode="mask" aria-pressed="false">다시 만든 영역</button><button data-mode="diff" aria-pressed="false">바뀐 픽셀</button></div>
+  </div>
+  <figure class="player" id="hero">
+    <canvas width="1120" height="640" role="img" aria-label="수정 전후 영상 비교"></canvas>
+    <span class="tag l">수정 전</span><span class="tag r">수정 후</span>
+    <input id="wipe" type="range" min="0" max="100" value="50" aria-label="전후 경계 위치">
+    <button class="play" id="play" aria-label="일시정지">일시정지</button>
+  </figure>
+  <p class="cap" id="heroCap"></p>
+</section>
+
+<section class="band dark" id="proof">
+  <h2>같은 수정을 화면 전체 재생성으로 하면 절반이 달라집니다</h2>
+  <p>주황색은 승인본과 달라진 픽셀입니다. 두 영상 모두 남자의 동작을 인사에서 손 흔들기로 바꿨고, 같은 생성 모델을 썼습니다.</p>
+  <div class="pair">
+    <figure><div class="player"><canvas id="dOurs" width="1120" height="640" role="img" aria-label="RealGen.der 수정에서 바뀐 픽셀"></canvas></div>
+      <figcaption><strong>0.03%</strong><span>고친 곳만 다시 만들기<br>수정 영역 밖에서 달라진 픽셀</span></figcaption></figure>
+    <figure><div class="player"><canvas id="dFull" width="1120" height="640" role="img" aria-label="전체 재생성에서 바뀐 픽셀"></canvas></div>
+      <figcaption><strong>51.1%</strong><span>화면 전체 다시 만들기<br>수정 영역 밖에서 달라진 픽셀</span></figcaption></figure>
+  </div>
+  <p class="note">원본 1344×768, 192프레임에서 색상값이 8/255 넘게 달라진 픽셀의 비율입니다. 0.03%는 영상을 다시 압축할 때 생기는 차이와 같은 크기입니다. 샷 하나를 한 번씩 생성한 결과입니다.</p>
+</section>
+
+<section class="band" id="scene">
+  <h2>씬을 한 번 고치면 컷마다 고칠 영역이 나옵니다</h2>
+  <p>남자나 상자를 끌어 옮겨 보세요. 두 카메라에서 무엇이 가려지고 어디를 다시 만들어야 하는지 이 브라우저가 바로 계산합니다.</p>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="남자의 동작"><button data-act="bow" aria-pressed="false">인사 (승인본)</button><button data-act="wave" aria-pressed="true">손 흔들기</button></div>
+    <div class="row"><button class="btn" id="behind">여자 뒤로 옮기기</button><button class="btn" id="box" aria-pressed="false">상자 놓기</button><button class="btn" id="reset">승인본으로</button></div>
+  </div>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="교실 3D 씬"></canvas>
+    <div class="view dir"><span class="tag l">3D 씬</span></div>
+    <div class="view c1"><span class="tag l">컷 1</span></div>
+    <div class="view c2"><span class="tag l">컷 2</span></div>
+    <p class="load" id="load" role="status">3D 씬을 불러옵니다</p>
+  </div>
+  <div class="time"><button class="btn" id="scenePlay">일시정지</button><input id="scrub" type="range" min="0" max="127" value="0" aria-label="시간"></div>
+  <div class="cuts" id="cuts"></div>
+  <p class="note">여기 보이는 화면은 3D 씬의 미리보기이고, AI로 생성한 영상이 아닙니다. 두 컷의 수정 영역이 함께 계산되는 것까지 보여 줍니다. 두 컷을 함께 생성하는 실험은 아직 하지 않았습니다.</p>
+</section>
+
+<section class="band tint">
+  <h2>수정은 네 단계로 진행됩니다</h2>
+  <ol class="steps">
+    <li><b>씬에서 고칩니다</b>배우의 동작, 위치, 물체를 3D 씬에서 바꿉니다.</li>
+    <li><b>바뀔 곳을 찾습니다</b>수정 전후의 씬을 비교해 프레임마다 수정 영역을 계산합니다.</li>
+    <li><b>그 부분만 만듭니다</b>AI가 만든 결과에서 수정 영역만 승인본에 합칩니다.</li>
+    <li><b>나머지를 확인합니다</b>수정 영역 밖이 얼마나 달라졌는지 재서 영수증으로 남깁니다.</li>
+  </ol>
+</section>
+
+<section class="band" id="status">
+  <h2>지금까지 확인한 것과 남은 것</h2>
+  <div class="status">
+    <div><h3>실제 생성으로 확인</h3><ul><li>배우의 동작 바꾸기</li><li>바닥에 놓인 물체 지우기</li><li>수정 영역 밖의 변화 측정</li></ul></div>
+    <div><h3>결과를 다듬는 중</h3><ul><li>물체 새로 놓기. 물체는 들어가지만 합친 경계가 보이는 프레임이 있습니다.</li></ul></div>
+    <div><h3>아직 확인하지 않음</h3><ul><li>같은 수정을 여러 컷에 함께 생성하기</li><li>배우 위치를 옮긴 뒤 가려진 부분 생성하기</li><li>다른 샷과 실제 광고 컷에서의 결과</li></ul></div>
+  </div>
+  <p class="note">카메라나 조명을 바꾸면 화면 전체가 달라지므로 이 방식의 대상이 아닙니다.</p>
+</section>
+</main>
+
+<footer class="band dark foot"><div><b>RealGen.der</b><p>SceneForge 팀이 만듭니다.</p></div>
+<p><a href="https://github.com/gistjackdaniel/sceneforge">GitHub 저장소</a><br><a href="https://github.com/gistjackdaniel/sceneforge/blob/feat/shot-record/docs/research/2026-12-08-moat-units.md">실험 기록</a></p>
+<p class="note">교실 모델: Christophe Seux, CC0. 등장인물은 실존하지 않는 합성 인물입니다.</p></footer>
+<script type="module" src="player.js"></script>
+<script type="module" src="scene.js"></script>
+</body></html>
