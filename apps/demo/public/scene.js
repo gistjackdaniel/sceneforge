@@ -5,6 +5,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 
+const korean = document.documentElement.lang === "ko";
+const say = (en, ko) => korean ? ko : en;
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), canvas = $("gl"), loading = $("load");
 const FPS = 16, FRAMES = 128, MASK_W = 224, MASK_H = 128, ASPECT = 1344 / 768;
@@ -12,8 +14,8 @@ const FOV = THREE.MathUtils.radToDeg(2 * Math.atan(18 / 28 / ASPECT)); // 28 mm 
 const HOME = { a: [0.6, -0.6], b: [1.9, -0.2], box: [1.0, 0.6] };
 // Cut 1 is the camera of the generated clip (eval-e-move).
 const CUTS = [
-  { name: "컷 1", from: [[2.8, 1.5, 4.0], [1.2, 1.0, -0.4]], to: [[1.5, 1.35, 2.4], [1.4, 1.0, -0.4]] },
-  { name: "컷 2", from: [[-0.9, 1.5, 2.3], [1.3, 1.0, -0.4]], to: [[-0.5, 1.5, 2.1], [1.3, 1.0, -0.4]] },
+  { name: say("Cut 1", "컷 1"), from: [[2.8, 1.5, 4.0], [1.2, 1.0, -0.4]], to: [[1.5, 1.35, 2.4], [1.4, 1.0, -0.4]] },
+  { name: say("Cut 2", "컷 2"), from: [[-0.9, 1.5, 2.3], [1.3, 1.0, -0.4]], to: [[-0.5, 1.5, 2.1], [1.3, 1.0, -0.4]] },
 ];
 
 const start = async () => {
@@ -31,7 +33,7 @@ const start = async () => {
       const { done, value } = await reader.read();
       if (done) break;
       parts.push(value); bytes += value.length;
-      loading.textContent = `3D 씬을 불러옵니다 (${(bytes / 1e6).toFixed(1)} MB)`;
+      loading.textContent = `${say("Loading the 3D scene", "3D 씬을 불러옵니다")} (${(bytes / 1e6).toFixed(1)} MB)`;
     }
     return new Blob(parts).arrayBuffer();
   };
@@ -158,7 +160,7 @@ const start = async () => {
     renderer.setScissorTest(false);
   };
 
-  $("cuts").innerHTML = CUTS.map((cut) => `<div><h3>${cut.name}</h3><div class="bar"><i></i></div><dl><div><dd></dd><dt>다시 만들 영역</dt></div><div><dd></dd><dt>남자가 가려진 비율</dt></div></dl></div>`).join("");
+  $("cuts").innerHTML = CUTS.map((cut) => `<div><h3>${cut.name}</h3><div class="bar"><i></i></div><dl><div><dd></dd><dt>${say("Area to regenerate", "다시 만들 영역")}</dt></div><div><dd></dd><dt>${say("Of the man is hidden", "남자가 가려진 비율")}</dt></div></dl></div>`).join("");
   const report = () => [...$("cuts").children].forEach((cell, index) => {
     const [area, hidden] = cell.querySelectorAll("dd");
     area.textContent = `${(stats[index].area * 100).toFixed(1)}%`; hidden.textContent = `${Math.round(stats[index].hidden * 100)}%`;
@@ -170,8 +172,8 @@ const start = async () => {
   const scrub = $("scrub"), playButton = $("scenePlay");
   const sync = () => {
     document.querySelectorAll("[data-act]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.act === edit.clip)));
-    $("box").setAttribute("aria-pressed", String(edit.box)); $("box").textContent = edit.box ? "상자 치우기" : "상자 놓기";
-    playButton.textContent = playing ? "일시정지" : "재생";
+    $("box").setAttribute("aria-pressed", String(edit.box)); $("box").textContent = edit.box ? say("Remove the box", "상자 치우기") : say("Add a box", "상자 놓기");
+    playButton.textContent = playing ? say("Pause", "일시정지") : say("Play", "재생");
     dirty = true;
   };
   const apply = (at) => {
@@ -235,6 +237,6 @@ const start = async () => {
 const wait = new IntersectionObserver(([entry]) => {
   if (!entry.isIntersecting) return;
   wait.disconnect();
-  start().catch((error) => { console.error(error); loading.hidden = false; loading.textContent = "이 브라우저에서 3D 씬을 열지 못했습니다. 위의 영상은 그대로 볼 수 있습니다."; });
+  start().catch((error) => { console.error(error); loading.hidden = false; loading.textContent = say("The 3D scene could not open in this browser. You can still watch the videos above.", "이 브라우저에서 3D 씬을 열지 못했습니다. 위의 영상은 그대로 볼 수 있습니다."); });
 }, { rootMargin: "600px" });
 wait.observe(stage);

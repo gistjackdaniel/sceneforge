@@ -1,19 +1,21 @@
 // Draws an atlas video (see scripts/build_media.py). One video element feeds every picture, so they stay in step.
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const korean = document.documentElement.lang === "ko";
+const say = (en, ko) => korean ? ko : en;
 const EDITS = {
   motion: {
     src: "media/motion.mp4", rows: 4,
-    split: "승인본에서는 남자가 허리를 숙여 인사합니다. 수정본에서는 손을 흔듭니다. 가운데 선을 끌어 비교해 보세요.",
-    mask: "주황색이 다시 만든 영역입니다. 화면의 평균 8.0%이고, 3D 씬에서 수정 전후 남자의 위치를 합쳐 프레임마다 계산했습니다.",
-    diff: "주황색이 승인본과 달라진 픽셀입니다. 수정 영역 밖에서는 0.03%입니다.",
-    h1: "남자의 동작만 바꿨습니다.",
+    split: say("In the approved clip the man bows. In the edited clip he waves. Drag the line to compare.", "승인본에서는 남자가 허리를 숙여 인사합니다. 수정본에서는 손을 흔듭니다. 가운데 선을 끌어 비교해 보세요."),
+    mask: say("Orange is the area we regenerated, 8.0% of the frame on average. It covers where the man is before and after the edit, calculated from the 3D scene for every frame.", "주황색이 다시 만든 영역입니다. 화면의 평균 8.0%이고, 3D 씬에서 수정 전후 남자의 위치를 합쳐 프레임마다 계산했습니다."),
+    diff: say("Orange marks pixels that differ from the approved clip. Outside the edit area, 0.03% changed.", "주황색이 승인본과 달라진 픽셀입니다. 수정 영역 밖에서는 0.03%입니다."),
+    h1: say("We changed one motion.", "남자의 동작만 바꿨습니다."),
   },
   remove: {
     src: "media/remove.mp4", rows: 2.5,
-    split: "여자 앞 바닥에 있던 투명한 상자를 지웠습니다. 가운데 선을 끌어 비교해 보세요.",
-    mask: "주황색이 다시 만든 영역입니다. 화면의 평균 1.5%이고, 3D 씬에 있는 상자의 위치에서 계산했습니다.",
-    diff: "주황색이 승인본과 달라진 픽셀입니다. 수정 영역 밖에서는 0.02%입니다.",
-    h1: "바닥의 상자만 지웠습니다.",
+    split: say("We removed the clear box from the floor in front of the woman. Drag the line to compare.", "여자 앞 바닥에 있던 투명한 상자를 지웠습니다. 가운데 선을 끌어 비교해 보세요."),
+    mask: say("Orange is the area we regenerated, 1.5% of the frame on average. It comes from the position of the box in the 3D scene.", "주황색이 다시 만든 영역입니다. 화면의 평균 1.5%이고, 3D 씬에 있는 상자의 위치에서 계산했습니다."),
+    diff: say("Orange marks pixels that differ from the approved clip. Outside the edit area, 0.02% changed.", "주황색이 승인본과 달라진 픽셀입니다. 수정 영역 밖에서는 0.02%입니다."),
+    h1: say("We removed one box.", "바닥의 상자만 지웠습니다."),
   },
 };
 const VERT = "attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}";
@@ -74,7 +76,7 @@ const show = () => {
 const load = () => { video.src = EDITS[edit].src; if (!still) video.play().catch(() => {}); };
 document.querySelectorAll("button[data-edit]").forEach((button) => button.onclick = () => { if (edit !== button.dataset.edit) { edit = button.dataset.edit; load(); } show(); });
 document.querySelectorAll("button[data-mode]").forEach((button) => button.onclick = () => { mode = button.dataset.mode; show(); });
-const label = () => { play.textContent = video.paused ? "재생" : "일시정지"; play.setAttribute("aria-label", play.textContent); };
+const label = () => { play.textContent = video.paused ? say("Play", "재생") : say("Pause", "일시정지"); play.setAttribute("aria-label", play.textContent); };
 video.onplay = video.onpause = label;
 play.onclick = () => video.paused ? video.play() : video.pause();
 // Until someone takes the line, it sweeps over the edited spot so both versions show.

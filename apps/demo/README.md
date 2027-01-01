@@ -2,6 +2,8 @@
 
 GitHub Pages에 올리는 정적 페이지다. 빌드 단계가 없고 `public/`을 그대로 낸다.
 
+`index.html`은 영어, `ko.html`은 한국어다. 문구를 고치면 두 파일을 같이 고친다. 스크립트 안의 문구는 `say(영어, 한국어)`에 있다.
+
 - 실행: `python3 -m http.server -d apps/demo/public 8123`
 - 배포: `main`에 `apps/demo/public`이 바뀌면 `.github/workflows/demo-pages.yml`이 올린다. 저장소 Settings → Pages의 Source가 "GitHub Actions"여야 한다.
 - 확인: `node apps/demo/scripts/check.mjs http://localhost:8123/ /tmp` (Playwright 필요)
