@@ -1,0 +1,13 @@
+{
+ "verdict": "PASS",
+ "summary": "The camera, the room and the layout follow the proxy through frame 191. A stands in front facing the camera, waves her right hand high around 1.1 s and lowers it; at 2.3 s her hand comes down slightly later than the proxy's, a small timing difference within the allowed range. B shows his back to the camera in every frame, walks away from the camera toward the blackboard from about 2 s, is hidden behind A at 4.54 s and 5.67 s as in the proxy, reappears small at the blackboard to the right of A at 6.83 s and ends there at the proxy's size and place. Both match their cast pictures in clothing and build, A also in face and hair. The footage is photographic and neighbouring frames continue each other.",
+ "checks": {
+  "camera": "PASS",
+  "continuity": "PASS",
+  "identity": "PASS",
+  "layout": "PASS",
+  "performance": "PASS",
+  "photoreal": "PASS"
+ },
+ "defects": []
+}

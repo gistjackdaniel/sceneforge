@@ -1,0 +1,14 @@
+{
+ "label": "remove-c-vs-boxed",
+ "anchor": ".local\\camera-baseline\\runs\\h3-n1\\eval-e1-box-h3-R3s1b-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-e1\\composite-e1-remove-c.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-box.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 1.3520010043578994,
+ "mad_in": 11.174232232980557,
+ "leak_out": 0.00022262064125629975,
+ "mask_share": 0.01541623110493655,
+ "lpips_out": 0.011386278085410595,
+ "lpips_in": 0.3291890025138855
+}

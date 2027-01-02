@@ -15,9 +15,11 @@ import {
   reservedInstanceIds,
   revisionIdForAssetVersion,
 } from "./instanceLink";
+import { nextTakeLabel, setTakeApplied } from "../performance/take";
 import { parseShot } from "./schema";
-import { generateHash, readShotTimeFps } from "./queries";
+import { generateHash, readShotTimeFps, stableJson } from "./queries";
 import { mintCameraTakeId, reservedCameraTakeIds } from "./takeId";
+import { handheldSeed, type HandheldLayer, type HandheldProfile } from "./handheld";
 import type {
   AssetId,
   CameraKey,
@@ -129,13 +131,14 @@ const withTake = (shot: Shot, take: CameraTake): ShotEdit => {
   );
 };
 
-const takeNumber = (camera: ShotCamera): number => {
+/** The number the next "Take N" gets: one past the highest one in the shot. The phone slate shows it. */
+export const nextTakeNumber = (camera: ShotCamera): number => {
   const names = camera.status === "ready" ? camera.takes.map((take) => take.name) : [];
   const used = names.map((name) => {
     const match = /^Take (\d+)$/.exec(name);
     return match ? Number(match[1]) : 0;
   });
-  return Math.max(0, ...used, camera.status === "ready" ? camera.takes.length : 0) + 1;
+  return Math.max(0, ...used) + 1;
 };
 
 const copySample = (sample: CameraSample): CameraSample => ({
@@ -156,6 +159,10 @@ const buildTake = (
     calibration?: CameraTake["calibration"];
     trackingEvents?: CameraTake["trackingEvents"];
     mapping?: CameraTake["mapping"];
+    captureId?: string;
+    audio?: CameraTake["audio"];
+    /** A profile lays its procedural shake at gain 1, seeded from the new take's id. */
+    handheld?: HandheldLayer | HandheldProfile;
     now: string;
   },
 ): CameraTake | undefined => {
@@ -174,9 +181,13 @@ const buildTake = (
     trackingEvents: input.trackingEvents,
   }));
   if (!keys) return undefined;
+  const id = brandId<TakeId>(mintCameraTakeId(reservedCameraTakeIds(shot.camera)));
+  const handheld: HandheldLayer | undefined = typeof input.handheld === "string"
+    ? { kind: "procedural", profile: input.handheld, seed: handheldSeed(id), gain: 1 }
+    : input.handheld && { ...input.handheld };
   return {
     schemaVersion: 1,
-    id: brandId<TakeId>(mintCameraTakeId(reservedCameraTakeIds(shot.camera))),
+    id,
     name: input.name,
     source: input.source,
     keys,
@@ -188,6 +199,9 @@ const buildTake = (
     mapping,
     legacyRefs: [],
     rotationStorage: "quaternion_xyzw",
+    ...(input.captureId ? { captureId: input.captureId } : {}),
+    ...(input.audio ? { audio: input.audio } : {}),
+    ...(handheld ? { handheld } : {}),
   };
 };
 
@@ -256,19 +270,22 @@ export const applyShotCommand = (
       );
     }
     case "REMOVE_SUBJECT": {
-      const subject = subjectAt(command.subjectId);
-      if (!subject) return fail("Subject not found.");
+      const index = shot.subjects.findIndex((item) => item.id === command.subjectId);
+      if (index < 0) return fail("Subject not found.");
+      const subject = shot.subjects[index];
       return finish(
         { ...shot, subjects: shot.subjects.filter((item) => item.id !== subject.id) },
-        { type: "REPLACE_SUBJECT", shotId: shot.id, subject },
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject, index },
         true,
       );
     }
     case "REPLACE_SUBJECT": {
       const previous = subjectAt(command.subject.id);
       if (!previous) {
+        const subjects = [...shot.subjects];
+        subjects.splice(command.index ?? subjects.length, 0, command.subject);
         return finish(
-          { ...shot, subjects: [...shot.subjects, command.subject] },
+          { ...shot, subjects },
           { type: "REMOVE_SUBJECT", shotId: shot.id, subjectId: command.subject.id },
           true,
         );
@@ -362,9 +379,21 @@ export const applyShotCommand = (
         : { ...subject, motion: { channel: "unset" } };
       return finish(replaceSubject(shot, next), { type: "REPLACE_SUBJECT", shotId: shot.id, subject }, true);
     }
+    case "SET_PRODUCTION": {
+      const { production: previous, ...rest } = shot;
+      return finish(
+        command.production ? { ...rest, production: command.production } : rest,
+        { type: "SET_PRODUCTION", shotId: shot.id, ...(previous ? { production: previous } : {}) },
+        stableJson(previous ?? null) !== stableJson(command.production ?? null),
+      );
+    }
     case "COMMIT_CAMERA_TAKE":
     case "APPLY_CAMERA_PRESET": {
-      const number = takeNumber(shot.camera);
+      const captureId = command.type === "COMMIT_CAMERA_TAKE" ? command.captureId : undefined;
+      if (captureId && shot.camera.status === "ready" && shot.camera.takes.some((take) => take.captureId === captureId)) {
+        return finish(shot, undefined, false);
+      }
+      const number = nextTakeNumber(shot.camera);
       const take = buildTake(shot, {
         source: command.type === "APPLY_CAMERA_PRESET" ? "preset" : command.source,
         name: command.type === "COMMIT_CAMERA_TAKE" ? command.name ?? `Take ${number}` : `Take ${number}`,
@@ -374,6 +403,9 @@ export const applyShotCommand = (
         calibration: command.type === "COMMIT_CAMERA_TAKE" ? command.calibration : undefined,
         trackingEvents: command.type === "COMMIT_CAMERA_TAKE" ? command.trackingEvents : undefined,
         mapping: command.type === "COMMIT_CAMERA_TAKE" ? command.mapping : undefined,
+        captureId,
+        audio: command.type === "COMMIT_CAMERA_TAKE" ? command.audio : undefined,
+        handheld: command.handheld,
         now,
       });
       if (!take) return fail("A camera take needs a key inside the shot.");
@@ -443,6 +475,22 @@ export const applyShotCommand = (
       return finish(
         { ...shot, camera: { ...camera, takes } },
         { type: "REPLACE_CAMERA", shotId: shot.id, camera: camera },
+        true,
+      );
+    }
+    case "SET_CAMERA_HANDHELD": {
+      if (shot.camera.status !== "ready") return fail("Camera take not found.");
+      const camera = shot.camera;
+      const target = camera.takes.find((take) => take.id === (command.takeId ?? camera.selectedTakeId));
+      if (!target) return fail("Camera take not found.");
+      if (JSON.stringify(target.handheld) === JSON.stringify(command.handheld)) return finish(shot, undefined, false);
+      const { handheld: previous, ...rest } = target;
+      const next: CameraTake = command.handheld ? { ...rest, handheld: command.handheld } : rest;
+      const takes = nonEmpty(camera.takes.map((take) => take.id === target.id ? next : take));
+      if (!takes) return fail("Camera take not found.");
+      return finish(
+        { ...shot, camera: { ...camera, takes } },
+        { type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: target.id, ...(previous ? { handheld: previous } : {}) },
         true,
       );
     }
@@ -539,6 +587,52 @@ export const applyShotCommand = (
         return fail("Shot record is invalid.");
       }
       return { ok: true, shot: edited.shot, inverse: { type: "REPLACE_SHOT", shotId: shot.id, shot }, changed: true };
+    }
+    case "RECORD_PERFORMANCE_TAKE": {
+      const actor = subjectAt(command.subjectId);
+      if (actor?.kind !== "human") return fail("Only an actor can hold a performance take.");
+      if (command.take.span.endFrame > shot.time.durationFrames) return fail("The take runs past the end of the shot.");
+      const takes = actor.performanceTakes ?? [];
+      const label = nextTakeLabel(takes);
+      const performanceTakes = setTakeApplied([...takes, { ...command.take, ...label, applied: false }], label.id, true);
+      return finish(
+        replaceSubject(shot, { ...actor, performanceTakes }),
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject: actor },
+        true,
+      );
+    }
+    case "APPLY_PERFORMANCE_TAKE": {
+      const actor = subjectAt(command.subjectId);
+      const performanceTakes = actor?.kind === "human" && setTakeApplied(actor.performanceTakes ?? [], command.takeId, command.applied);
+      if (!actor || !performanceTakes) return fail("Performance take not found.");
+      if (JSON.stringify(performanceTakes) === JSON.stringify(actor.performanceTakes)) return finish(shot, undefined, false);
+      return finish(
+        replaceSubject(shot, { ...actor, performanceTakes }),
+        { type: "REPLACE_SUBJECT", shotId: shot.id, subject: actor },
+        true,
+      );
+    }
+    case "SET_SUBJECT_AMBIENT": {
+      const actor = subjectAt(command.subjectId);
+      if (actor?.kind !== "human") return fail("Only an actor has an ambient performance.");
+      if (JSON.stringify(actor.ambient) === JSON.stringify(command.ambient)) return finish(shot, undefined, false);
+      const { ambient: previous, ...rest } = actor;
+      return finish(
+        replaceSubject(shot, command.ambient ? { ...rest, ambient: command.ambient } : rest),
+        { type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: actor.id, ...(previous ? { ambient: previous } : {}) },
+        true,
+      );
+    }
+    case "SET_SUBJECT_GAZE": {
+      const actor = subjectAt(command.subjectId);
+      if (actor?.kind !== "human") return fail("Only an actor looks somewhere.");
+      if (JSON.stringify(actor.gazeCues ?? []) === JSON.stringify(command.cues)) return finish(shot, undefined, false);
+      const { gazeCues: previous, ...rest } = actor;
+      return finish(
+        replaceSubject(shot, command.cues.length ? { ...rest, gazeCues: command.cues } : rest),
+        { type: "SET_SUBJECT_GAZE", shotId: shot.id, subjectId: actor.id, cues: previous ?? [] },
+        true,
+      );
     }
     case "SET_SHOT_TIME":
       if (!(command.fps > 0) || command.durationFrames < 1) return fail("Shot time is invalid.");

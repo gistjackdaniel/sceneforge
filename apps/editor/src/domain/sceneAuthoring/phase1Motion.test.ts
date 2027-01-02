@@ -20,7 +20,7 @@ const empty: Project = {
   dependencyMap: { downstreamByNodeId: {}, clipsByNodeId: {}, referencesByNodeId: {}, cacheHashesByClipId: {} },
   worlds: {}, assets: {}, caches: {}, connectors: {}, libraryNodeIds: [],
 };
-const installed = () => applyCommand(empty, { type: "INSTALL_PHASE1_DEMO" }, ctx).project;
+const installed = () => applyCommand(empty, { type: "INSTALL_DEMO_SHOT", shotId: PHASE1_SHOT_ID }, ctx).project;
 const clips = () => new Map(Object.values(PHASE1_MOTIONS).map((source) => [source.sha256, somaMotionSchema.parse(
   JSON.parse(readFileSync(new URL(`../../../public${source.uri}`, import.meta.url), "utf8")),
 )]));

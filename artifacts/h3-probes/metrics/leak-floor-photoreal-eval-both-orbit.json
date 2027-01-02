@@ -1,0 +1,16 @@
+{
+ "hue_share": 0.0,
+ "hue_share_max_frame": 0.0,
+ "hue_degrees": [
+  290.0,
+  340.0
+ ],
+ "right_minus_left": -0.024612942710518837,
+ "background_share": 0.7626539765211641,
+ "frames": 48,
+ "label": "floor-photoreal",
+ "seed": null,
+ "shot": "eval-both-orbit",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-both-orbit-h3-ref2va-conditions.tar",
+ "video": "bundle rgb (floor)"
+}

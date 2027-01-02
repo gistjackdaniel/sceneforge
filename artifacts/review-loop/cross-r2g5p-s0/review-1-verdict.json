@@ -1,0 +1,38 @@
+{
+ "verdict": "REWORK",
+ "summary": "The camera, the room and A follow the proxy: A stands in front, waves her right hand high around 1.1 s and lowers it, and her face and clothing match her cast picture. B does not. In the proxy B shows his back to the camera for the whole shot and walks away from the camera toward the blackboard, so he is hidden behind A around 4.5 to 5.7 s and ends small, far back by the blackboard to the right of A. In the clip B faces the camera from the first frame, walks toward the camera, stays visible to the right of A, and ends in front of the teacher's desk at about twice the proxy's size.",
+ "checks": {
+  "camera": "PASS",
+  "continuity": "PASS",
+  "identity": "PASS",
+  "layout": "REWORK",
+  "performance": "REWORK",
+  "photoreal": "PASS"
+ },
+ "defects": [
+  {
+   "video_frame": 82,
+   "proxy_frame": 82,
+   "subject": "B",
+   "error_type": "facing_flip",
+   "check": "performance",
+   "reason": "B faces the camera with his face and chest visible while walking; the proxy shows his back and the back of his head as he walks away from the camera toward the blackboard."
+  },
+  {
+   "video_frame": 136,
+   "proxy_frame": 136,
+   "subject": "B",
+   "error_type": "position_change",
+   "check": "layout",
+   "reason": "B walks toward the camera to the right of A and is fully visible beside the teacher's desk; in the proxy he is far back by the blackboard, almost entirely hidden behind A."
+  },
+  {
+   "video_frame": 191,
+   "proxy_frame": 191,
+   "subject": "B",
+   "error_type": "position_change",
+   "check": "layout",
+   "reason": "B ends standing in front of the teacher's desk, about twice the proxy's height, facing the camera; the proxy ends with him small and far back at the blackboard to the right of A, his back to the camera."
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "note": "The reference pictures of Generate video, by the scene's pins (apps/editor/server/h3Jobs.ts). actors: an actor asset id (subjects[].assetRef.assetId) to its pictures, each {file, description, view?, expression?} as run_h3_ref2va.py --cast takes them; the job names each picture by the actor's subjects[].name. rooms: a world id (environment.worldId) to the room's picture. An actor or world missing here stops the job before the GPU. Files are relative to the repository root. The photoreal classroom cast is artifacts/h3-a5/cast.json, by pin.",
+ "actors": {
+  "ast_photoreal_a": [
+   {
+    "file": "artifacts/h3-a5/references/actor-a-s2.png",
+    "description": "the woman in the teal t-shirt, dark jeans and white sneakers"
+   }
+  ],
+  "ast_photoreal_b": [
+   {
+    "file": "artifacts/h3-a5/references/actor-b-s2.png",
+    "description": "the man in the orange t-shirt, khaki trousers and brown shoes"
+   }
+  ]
+ },
+ "rooms": {
+  "world-phase1-classroom": {
+   "file": "artifacts/h3-a5/references/room-s1.png",
+   "description": "an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks"
+  }
+ }
+}

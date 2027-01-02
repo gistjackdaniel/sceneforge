@@ -54,6 +54,21 @@ describe("shot record", () => {
     expect(cleared.subjects[0].kind !== "light" && cleared.subjects[0].motion.channel).toBe("unset");
   });
 
+  it("removes a subject and undo puts it back in the same place", () => {
+    const box = withBox();
+    const two = step(box, { type: "ADD_SUBJECT", shotId: box.id, draft: { kind: "human", id: "actor-1", name: "Mina", fileUri: "file:mina.glb" } }).shot;
+    const three = step(two, { type: "ADD_SUBJECT", shotId: two.id, draft: { kind: "light", id: "light-1", name: "Key" } }).shot;
+    const keyed = step(three, { type: "KEY_SUBJECT_POSE", shotId: three.id, subjectId: subjectId("actor-1"), key: poseKey(4) }).shot;
+    const removed = step(keyed, { type: "REMOVE_SUBJECT", shotId: keyed.id, subjectId: subjectId("actor-1") });
+    expect(removed.shot.subjects.map((subject) => subject.id)).toEqual(["box-1", "light-1"]);
+    if (!removed.inverse) throw new Error("Removal needs an undo.");
+    const restored = step(removed.shot, removed.inverse);
+    expect(restored.shot).toEqual(keyed);
+    if (!restored.inverse) throw new Error("Undo needs a redo.");
+    expect(step(restored.shot, restored.inverse).shot).toEqual(removed.shot);
+    expect(applyShotCommand(removed.shot, { type: "REMOVE_SUBJECT", shotId: keyed.id, subjectId: subjectId("actor-1") }, now).ok).toBe(false);
+  });
+
   it("refuses a pose key on a light", () => {
     const lit = step(empty(), { type: "ADD_SUBJECT", shotId: shotId("clip-001"), draft: { kind: "light", id: "light-1", name: "Key" } }).shot;
     const edited = applyShotCommand(lit, { type: "KEY_SUBJECT_POSE", shotId: lit.id, subjectId: subjectId("light-1"), key: poseKey(0) }, now);

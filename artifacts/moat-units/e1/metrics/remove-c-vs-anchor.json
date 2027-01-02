@@ -1,0 +1,14 @@
+{
+ "label": "remove-c-vs-anchor",
+ "anchor": ".local\\camera-baseline\\runs\\h3-n1\\eval-e-move-h3-R3s1-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-e1\\composite-e1-remove-c.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-box.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 7.4393503522531725,
+ "mad_in": 19.39055628182141,
+ "leak_out": 0.32847558513344083,
+ "mask_share": 0.01541623110493655,
+ "lpips_out": 0.11827711015939713,
+ "lpips_in": 0.31740283966064453
+}

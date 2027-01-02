@@ -8,6 +8,7 @@ import {
   useRef,
   type Dispatch,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   attemptConnectNodes,
@@ -60,11 +61,13 @@ import { runGenerativeRefinementStub } from "../core/render/refinementStub";
 import type { WorldAsset, WorldMode } from "../core/world/types";
 import { assetFromWorld } from "../domain/assets";
 import { projectWithShots } from "../domain/project/migrateToShot";
-import { PHASE1_SHOT_ID } from "../domain/sceneAuthoring/phase1Demo";
 import { applyCommand } from "../application/commands/apply";
-import type { ShotCommand } from "../domain/shot";
+import { generateHash, type ShotCommand } from "../domain/shot";
+import { rememberAsked } from "../app/crewMemory";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
+import { EDITOR_STATE_KEY } from "../app/storageKeys";
 import { startShotRender, type ShotRenderJobView } from "../application/services/runShotRender";
+import type { ConditionBundleSource, LabBackend } from "../domain/render/h3LabJob";
 import { sampleViewportWorlds } from "../domain/worlds";
 import { applyDirtyEventToNodes } from "../domain/graph/dependencyService";
 import { collectAllEdges, markDirty } from "../domain/graph/dirty";
@@ -137,7 +140,6 @@ import {
 } from "../domain/performance";
 import type { DirectionChannelInvalidation } from "../domain/direction";
 
-const STORAGE_KEY = "sceneforge-editor-state-v3";
 
 /** User-facing left panel tabs. Graph/Library/Inspector are backend-only structures. */
 export type PanelTab = "viewport" | "world-generation" | "direction";
@@ -251,7 +253,7 @@ type EditorAction =
   | { type: "key-object"; clipId: string; elementId: string; pose: ObjectPose; frame: number }
   | { type: "delete-object-key"; clipId: string; elementId: string; frame: number }
   | { type: "add-empty-clip" }
-  | { type: "open-phase1-demo" }
+  | { type: "open-demo-shot"; shotId: string }
   | { type: "select-stage-shot"; clipId: string }
   | { type: "delete-clip"; clipId: string }
   | { type: "delete-node"; nodeId: string }
@@ -342,7 +344,8 @@ type EditorAction =
   | { type: "set-light-transform"; clipId: string; lightId: string; position: [number, number, number]; rotation: [number, number, number] }
   | { type: "submit-video-render"; clipId: string }
   | { type: "shot"; command: ShotCommand; logMessage?: string }
-  | { type: "request-shot-render"; shotId: string; outputAspect: string }
+  /** With `anchorJobId`, regenerates only what changed since that succeeded clip of the shot. */
+  | { type: "request-shot-render"; shotId: string; outputAspect: string; anchorJobId?: string; backend?: LabBackend; review?: boolean }
   | { type: "set-shot-render-job"; job?: ShotRenderJobView }
   | { type: "set-video-render-job"; job?: LyraVideoRenderJobState }
   | { type: "complete-video-render"; clipId: string; job: LyraVideoRenderJobState }
@@ -366,6 +369,8 @@ type EditorAction =
 interface EditorContextValue {
   state: EditorState;
   dispatch: Dispatch<EditorAction>;
+  /** The open viewport's condition renderer. Generate video sends what it renders, the frames the world view shows. */
+  conditionSource: RefObject<ConditionBundleSource | null>;
 }
 
 const EditorContext = createContext<EditorContextValue | null>(null);
@@ -927,12 +932,12 @@ const reducer = (state: EditorState, action: EditorAction): EditorState => {
         parameters: updated, timestamp: now(), downstreamNodeIds: [`node-${clip.id}-render`] });
       return runDomainCommand(state, { type: "CREATE_NODE", node, clipGraphId: clip.clipGraphId }, `Object track created at ${action.frame}f.`);
     }
-    case "open-phase1-demo":
+    case "open-demo-shot":
     case "add-empty-clip": {
-      const demo = action.type === "open-phase1-demo";
-      const clipId = demo ? PHASE1_SHOT_ID : makeId("clip");
+      const demo = action.type === "open-demo-shot";
+      const clipId = demo ? action.shotId : makeId("clip");
       if (demo && project.clips[clipId]) return reducer(state, { type: "select-stage-shot", clipId });
-      const installed = demo ? applyCommand(project, { type: "INSTALL_PHASE1_DEMO" }, { timestamp: now() }) : undefined;
+      const installed = demo ? applyCommand(project, { type: "INSTALL_DEMO_SHOT", shotId: clipId }, { timestamp: now() }) : undefined;
       if (installed && !installed.result.ok) return { ...state, ui: appendWorkflowLog(state.ui, "검증 샷을 열 수 없습니다.") };
       const base = installed?.project ?? project;
       const demoShot = demo ? base.shots?.[clipId] : undefined;
@@ -2714,7 +2719,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
     if (typeof window === "undefined") {
       return createInitialState();
     }
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(EDITOR_STATE_KEY);
     if (!raw) {
       return createInitialState();
     }
@@ -2729,6 +2734,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const renderAbortRef = useRef<AbortController | null>(null);
+  const conditionSource = useRef<ConditionBundleSource | null>(null);
   const dispatch = useCallback((action: EditorAction) => {
     if (action.type === "submit-video-render") {
       void runVideoRenderJob(stateRef.current, action.clipId, baseDispatch);
@@ -2741,11 +2747,15 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       const current = stateRef.current;
       const shot = current.project.shots?.[action.shotId];
       const world = shot?.environment?.worldId ? current.project.worlds[shot.environment.worldId] : undefined;
+      if (shot) rememberAsked(generateHash(shot));
       void startShotRender({
         shot,
         environment: environmentFromWorld(world, shot?.environment?.revisionId),
         outputAspect: action.outputAspect,
-        lyraCloudUrl: import.meta.env.VITE_LYRA_CLOUD_URL,
+        conditions: conditionSource.current ?? undefined,
+        anchorJobId: action.anchorJobId,
+        backend: action.backend,
+        review: action.review,
         signal: controller.signal,
         listener: {
           onJob: (job) => baseDispatch({ type: "set-shot-render-job", job }),
@@ -2763,7 +2773,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     const composed = composePersistedEditor(state);
-    writeAtomicLocalStorage(STORAGE_KEY, composed);
+    writeAtomicLocalStorage(EDITOR_STATE_KEY, composed);
     const channel = new BroadcastChannel("sceneforge-editor-sync");
     channel.postMessage({ origin: syncOriginRef.current, body: composed });
     channel.close();
@@ -2779,7 +2789,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       baseDispatch({ type: "load", state: next });
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY || !event.newValue) {
+      if (event.key !== EDITOR_STATE_KEY || !event.newValue) {
         return;
       }
       applyRemote(event.newValue);
@@ -2800,7 +2810,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
-  const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
+  const value = useMemo(() => ({ state, dispatch, conditionSource }), [state, dispatch]);
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
 };
 

@@ -1,0 +1,23 @@
+{
+ "note": "artifacts/h3-lab/cast-registry.json with the two actors' faces repainted without a smile (photos.json). Used by H3_CAST_REGISTRY.",
+ "actors": {
+  "ast_photoreal_a": [
+   {
+    "file": "artifacts/crew-room/cast/actor-a-neutral.png",
+    "description": "the woman in the teal t-shirt, dark jeans and white sneakers"
+   }
+  ],
+  "ast_photoreal_b": [
+   {
+    "file": "artifacts/crew-room/cast/actor-b-neutral.png",
+    "description": "the man in the orange t-shirt, khaki trousers and brown shoes"
+   }
+  ]
+ },
+ "rooms": {
+  "world-phase1-classroom": {
+   "file": "artifacts/h3-a5/references/room-s1.png",
+   "description": "an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks"
+  }
+ }
+}

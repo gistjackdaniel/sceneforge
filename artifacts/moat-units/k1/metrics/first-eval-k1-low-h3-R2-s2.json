@@ -1,0 +1,11 @@
+{
+ "label": "R2",
+ "shot": "eval-k1-low",
+ "seed": 2,
+ "video": ".local/k1/runs/eval-k1-low-h3-R2-s2.mp4",
+ "room": "artifacts/h3-a5/references/room-s1.png",
+ "cut": 1.1899778617796046,
+ "room0": 65.77560424804688,
+ "room1": 65.43402862548828,
+ "room_copy": false
+}

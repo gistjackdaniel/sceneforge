@@ -1,16 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorStore, type ViewportTool } from "../../state/editorStore";
-import { StageViewport, type StageCameraPose, type ViewportSelection } from "./StageViewport";
+import { StageViewport, type StageCameraPose, type ViewportSelection, type WorldProbe } from "./StageViewport";
+import { CREW_KEY } from "../../app/storageKeys";
+import { CrewRoom } from "../crew/CrewRoom";
+import type { StagedTake } from "../crew/useProposalViews";
+import { useWorldLook } from "../crew/useWorldLook";
 import { SceneIcon, type SceneIconName } from "./SceneIcon";
 import { SceneTimeline } from "./SceneTimeline";
 import { SceneAssets } from "./SceneAssets";
-import { PhoneCameraControls } from "./PhoneCameraControls";
+import { PhoneCameraControls, PhoneSessionChip } from "./PhoneCameraControls";
+import { PHONE_SILENT_MS, usePhoneSession, type TakeResult } from "./usePhoneSession";
+import { liveCameraPose, markAnchor, markCalibration, mobileCameraTakeCommand } from "../../application/services/mobileCameraTake";
+import type { HeldTake, Slate } from "../../domain/shot/mobileCaptureProtocol";
 import { RenderPassExport } from "./RenderPassExport";
+import { TakeAudioPlayer } from "./TakeAudioPlayer";
+import { useConditionExport } from "./ConditionExport";
+import { CONDITION_SPECS, type ConditionSpecId } from "../../domain/render/conditionPasses";
+import type { ConditionBundleSource } from "../../domain/render/h3LabJob";
+import type { OpenConditionCapture } from "./StageViewport";
 import { type CameraKeyframe } from "../../domain/graph/cameraPath";
 import { verticalFovFromLens } from "../../domain/graph/lens";
 import { buildRigPreset, CAMERA_RIG_PRESETS, type CameraRigPreset } from "../../domain/graph/cameraRig";
 import { frameContainingSeconds, isPositiveIntegerFps, shotLocalFrame } from "../../domain/timeline/timecode";
 import { clipStartFrame } from "../../domain/timeline/timing";
+import { tr } from "../../domain/language";
 import { firstViewportImageUri, resolveViewportRepresentation, type ViewportLoadState } from "../../domain/worlds/viewportRepresentation";
 import { commitFieldsFromCapture, viewportCaptureFromPoses } from "../../application/services/cameraCapture";
 import { eulerToQuaternionApprox, quaternionToEulerApprox } from "../../application/services/viewportCommit";
@@ -19,7 +32,9 @@ import { type ObjectPose } from "../../domain/worlds/sceneObjects";
 import { OUTPUT_ASPECT_PRESETS, outputAspectRatio, type OutputAspectPreset } from "../../domain/rendering";
 import { shotPassSpec } from "../../domain/render/types";
 import {
+  applyShotCommand,
   detectTrackingLoss,
+  nextTakeNumber,
   prepareModelInput,
   readShotTimeFps,
   resolveCameraTakeFrames,
@@ -34,18 +49,25 @@ import {
   TRACKING_PATH_COLOR,
   type Lens,
   type ShotCommand,
+  type TakeAudio,
 } from "../../domain/shot";
+import { HANDHELD_PROFILES, handRecorded, handheldChoice, handheldForChoice, intentCutoffHz, takeHandheld } from "../../domain/shot/handheld";
 import type { SceneObject } from "../../domain/worlds/sceneObjects";
 import { subjectDraftFromObject } from "./subjectDraft";
-import { SceneShotControls, useShotMotion } from "../../presentation/scene/SceneShotControls";
+import { SceneShotControls, useIdleLibrary, useShotMotion } from "../../presentation/scene/SceneShotControls";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { PHASE1_ACTORS, PHASE1_SHOT_ID } from "../../domain/sceneAuthoring/phase1Demo";
+import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
 import { sampleTimelineMotion } from "../../domain/sceneAuthoring/sampleTimelineMotion";
-import { addWaypoint, draftWindow, placementAt } from "../../domain/sceneAuthoring/kimodoDraft";
+import { defaultAmbient } from "../../domain/performance/ambient";
+import { actorStage, composeActorPose } from "../../domain/performance/compose";
+import { actorPerformanceAt } from "../../domain/performance/take";
+import type { ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
+import { addWaypoint, capturePose, constraintPoint, draftWindow, placementAt, setConstraintTarget } from "../../domain/sceneAuthoring/kimodoDraft";
 import type { Vec3 } from "../../domain/sceneAuthoring/math";
 import { KimodoTimeline, type KimodoEditor } from "./KimodoTimeline";
 import { useArdyLive, type LiveMotion } from "./useArdyLive";
-import { KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
+import { CONSTRAINT_TRACKS, KIMODO_FPS } from "../../domain/sceneAuthoring/somaMotion";
 import { resolveShotWorldRevision } from "../../domain/worlds/importedShotWorld";
 import { gltfRiggedActorCommand, rigImportAlreadyApplied } from "../../application/commands/gltfRiggedActor";
 import { rigWarningsForActors } from "../../presentation/viewport/skinnedMeshBones";
@@ -62,6 +84,8 @@ import { validateOutputAspect } from "./recordingPreflight";
 
 type LivePose = { position: [number, number, number]; quaternion: [number, number, number, number] };
 
+/** Whether the production room was open, for the next visit. */
+
 type Drawer = "assets" | "layers" | "light" | "camera" | "settings" | null;
 const tools: Array<{ id: ViewportTool; icon: SceneIconName; label: string }> = [
   { id: "navigate", icon: "orbit", label: "Orbit · Q" },
@@ -73,7 +97,7 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement &&
   (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName) || target.isContentEditable);
 
 export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; alwaysActive?: boolean }) => {
-  const { state: { project, ui }, dispatch } = useEditorStore();
+  const { state: { project, ui }, dispatch, conditionSource } = useEditorStore();
   const clip = ui.selectedClipId ? project.clips[ui.selectedClipId] : undefined;
   const shot = clip ? project.shots?.[clip.id] : undefined;
   const sequence = project.sequences[project.activeSequenceId];
@@ -86,6 +110,9 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   const [freeView, setFreeView] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [crewOpen, setCrewOpen] = useState(() => globalThis.localStorage?.getItem(CREW_KEY) === "open");
+  /** A camera the crew proposed, shown in the viewport without being the shot's. */
+  const [staged, setStaged] = useState<StagedTake>();
   const demo = shot?.id === PHASE1_SHOT_ID;
   const [showShotControls, setShowShotControls] = useState(demo);
   const [kimodo, setKimodo] = useState<KimodoEditor>();
@@ -120,31 +147,76 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   shotRef.current = shot;
   const duration = shot?.time.durationFrames ?? 1;
   const start = clip ? clipStartFrame(clip) : 0;
-  const frame = shot
+  // A condition export renders between shot frames; the playhead stays on whole frames.
+  const [conditionTime, setConditionTime] = useState<number>();
+  const frame = conditionTime ?? (shot
     ? shotLocalFrame({
         playhead: sequence?.playhead ?? start,
         clipStartFrame: start,
         durationFrames: shot.time.durationFrames,
       })
-    : 0;
+    : 0);
   const fps = shot ? readShotTimeFps(shot) : undefined;
   playbackRef.current = { duration, start, fps: fps ?? 0, clipId: clip?.id ?? "", firstFrame: recording ? 0 : frame };
   const take = shot ? selectedTake(shot) : undefined;
+  // A phone take with no layer moves as its own hand, so the Handheld controls show and scale that hand.
+  const handheld = take && takeHandheld(take);
   const aspect = outputAspectRatio(ui.outputAspect);
-  const sceneShotCamera = Boolean(!recording && !previewOnly && sceneCameraView && take);
-  const evaluatePoseKeys = recording || sceneShotCamera || playing;
-  const subjects = shot && !previewOnly ? shot.subjects : [];
+  const sceneShotCamera = Boolean(!recording && !previewOnly && (sceneCameraView && take || staged));
   const motion = useShotMotion(shot);
+  const wantsIdle = Boolean(shot?.subjects.some((subject) => subject.kind === "human" && subject.ambient));
+  const idle = useIdleLibrary(wantsIdle);
+  const stage = useMemo(() => shot && actorStage(shot, motion.graph, motion.clips, idle.library), [shot, motion.graph, motion.clips, idle.library]);
+  const conditionCapture = useRef<OpenConditionCapture | null>(null);
+  const conditions = useConditionExport({ stage, aspect, capture: conditionCapture, seek: setConditionTime });
+  // Generate video renders through this capture, under the rules of the Export video conditions button: the bundle is
+  // the frames the world view shows, so it is not rendered while those frames would not be the shot's.
+  const generateBlock = useRef<string | undefined>(undefined);
+  generateBlock.current = previewOnly ? tr("다른 월드를 미리 보는 중에는 조건을 렌더할 수 없습니다. 샷의 월드로 돌아온 뒤 생성하세요.", "Conditions cannot be rendered while another world is previewed. Go back to the shot's world, then generate.")
+    : playing || takeRecording ? tr("재생이나 녹화를 멈춘 뒤 생성하세요.", "Stop playing or recording, then generate.")
+    : staged ? tr("제안된 샷을 미리 보는 중입니다. 정하거나 내 샷으로 돌아온 뒤 생성하세요.", "A proposed shot is being previewed. Choose it or go back to your shot, then generate.")
+    : wantsIdle && !idle.library ? tr("대기 연기 클립을 아직 받지 못했습니다. 잠시 뒤 다시 생성하세요.", "The idle acting clips have not arrived yet. Try again in a moment.")
+    : undefined;
+  const renderConditions = conditions.render;
+  useEffect(() => {
+    const source: ConditionBundleSource = (spec, progress) => {
+      const blocked = generateBlock.current;
+      return blocked ? Promise.reject(new Error(blocked)) : renderConditions(spec, progress);
+    };
+    conditionSource.current = source;
+    return () => {
+      if (conditionSource.current === source) conditionSource.current = null;
+    };
+  }, [conditionSource, renderConditions]);
+  const worldProbe = useRef<WorldProbe | null>(null);
+  const lookBlock = useRef<string | undefined>(undefined);
+  lookBlock.current = previewOnly ? tr("다른 월드를 미리 보는 중에는 이 샷을 찍을 수 없습니다.", "This shot cannot be photographed while another world is previewed.")
+    : conditions.busy ? tr("영상 조건을 렌더하는 중입니다. 끝난 뒤 다시 하세요.", "The video conditions are being rendered. Try again when they are done.")
+    : takeRecording ? tr("녹화를 멈춘 뒤 다시 하세요.", "Stop recording, then try again.")
+    : undefined;
+  const worldLook = useWorldLook({ probe: worldProbe, seek: setConditionTime, blocked: lookBlock });
+  const evaluatePoseKeys = recording || sceneShotCamera || playing || conditions.busy || worldLook.busy;
+  const subjects = shot && !previewOnly ? shot.subjects : [];
+  // The condition capture reads the same poses.
   const actorMotion = useMemo(() => {
-    const poses = new Map<string, ReturnType<typeof sampleTimelineMotion>>();
-    if (!shot || previewOnly || !motion.graph) return poses;
-    for (const subject of shot.subjects) {
+    const poses = new Map<string, ViewportActorMotion>();
+    if (!stage || previewOnly) return poses;
+    for (const subject of stage.shot.subjects) {
       if (subject.kind !== "human" || draft?.id === subject.id) continue;
-      const pose = sampleTimelineMotion(shot, subject, frame, motion.graph, motion.clips);
+      const pose = composeActorPose(stage, subject, frame);
       if (pose.source) poses.set(subject.id, pose);
     }
     return poses;
-  }, [shot, previewOnly, frame, motion.graph, motion.clips, draft?.id]);
+  }, [stage, previewOnly, frame, draft?.id]);
+  const actorFaces = useMemo(() => {
+    const faces = new Map<string, LiveFaceFrame>();
+    if (!shot || previewOnly) return faces;
+    for (const subject of shot.subjects) {
+      const weights = subject.kind === "human" ? actorPerformanceAt(subject, frame, shot.time.fps).face : undefined;
+      if (weights) faces.set(subject.id, { subjectId: subject.id, weights });
+    }
+    return faces;
+  }, [shot, previewOnly, frame]);
   const reportActorSupport = useCallback((id: string, support: { body: boolean; face: boolean } | null) => {
     setActorSupport((previous) => {
       if (!support && !previous.has(id)) return previous;
@@ -181,11 +253,58 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
   };
   const lens = shot?.camera.lens ?? { focalLengthMm: 35, focusDistanceM: 3, aperture: 2.8 };
   lensRef.current = lens;
+  const slate: Slate | undefined = shot && clip && !previewOnly
+    ? { shotId: shot.id, shotName: clip.name || shot.name, takeNumber: nextTakeNumber(shot.camera), focalLengthMm: lens.focalLengthMm }
+    : undefined;
+  const commitPhoneTake = (held: HeldTake, audio: TakeAudio | undefined): TakeResult => {
+    const target = (held.slate && project.shots?.[held.slate.shotId]) || (slate ? shot : undefined);
+    if (!target) return { ok: false, takeId: held.takeId, message: "Open a shot in Scene to receive it." };
+    try {
+      const mark = phoneSession.state.kind === "live" ? phoneSession.state.mark : undefined;
+      const command = mobileCameraTakeCommand({ take: held, shot: target, capturedAt: new Date().toISOString(), audio, mark });
+      const edit = applyShotCommand(target, command);
+      if (!edit.ok) throw new Error(edit.reason);
+      dispatch({ type: "shot", command });
+      if (target.id === shot?.id) {
+        setPlaying(false);
+        setSceneCameraView(true);
+        setFreeView(false);
+        setSelectedId("camera");
+        dispatch({ type: "scrub-playhead", playhead: start });
+      }
+      const saved = edit.shot.camera.status === "ready" ? edit.shot.camera.takes.find((item) => item.captureId === held.takeId) : undefined;
+      return { ok: true, takeId: held.takeId, name: saved?.name ?? command.name ?? "Phone take", shotName: project.clips[target.id]?.name ?? target.name };
+    } catch (error) {
+      return { ok: false, takeId: held.takeId, message: error instanceof Error ? error.message : "The take didn't fit the shot." };
+    }
+  };
+  const anchor = useMemo(() => shot && !previewOnly ? markAnchor(shot) : undefined, [shot, previewOnly]);
+  const phoneSession = usePhoneSession({
+    plan: slate && shot ? { settings: { fps: shot.time.fps, durationFrames: shot.time.durationFrames }, slate } : undefined,
+    anchor,
+    commit: commitPhoneTake,
+  });
+  // Live view: the shot camera follows the phone through the session mark, the same map its takes get.
+  const [liveView, setLiveView] = useState(false);
+  const phoneMark = phoneSession.state.kind === "live" ? phoneSession.state.mark : undefined;
+  const phoneStatus = phoneSession.state.kind === "live" ? phoneSession.state.view?.phone : undefined;
+  const markMap = useMemo(() => phoneMark && markCalibration(phoneMark, "other", "live"), [phoneMark]);
+  const livePose = useMemo((): StageCameraPose | undefined => {
+    if (!liveView || !markMap || !phoneStatus?.pose || phoneStatus.ageMs > PHONE_SILENT_MS) return undefined;
+    const pose = liveCameraPose(markMap, { position: phoneStatus.pose.position, rotation: phoneStatus.pose.quaternion });
+    const rotation = tuple4(pose.rotation);
+    return { position: tuple3(pose.position), quaternion: rotation, rotation: quaternionToEulerApprox(rotation), focalLength: lens.focalLengthMm };
+  }, [liveView, markMap, phoneStatus, lens.focalLengthMm]);
   takeRecordingRef.current = takeRecording;
+  // Camera keys are posed on the intent path, so a key stamped from the view does not keep this frame's shake.
+  const authoringKeys = recording && !playing && !conditions.busy;
   const cameraPose = useMemo((): StageCameraPose | undefined => {
-    if (!shot || !take || shot.camera.status !== "ready") return undefined;
+    const proposed = shot && staged ? applyShotCommand(shot, staged.command) : undefined;
+    const seen = proposed?.ok ? proposed.shot : shot;
+    const seenTake = seen && selectedTake(seen);
+    if (!seen || !seenTake || seen.camera.status !== "ready") return undefined;
     const { width, height } = shotPassSpec(aspect);
-    const resolved = resolveCameraTakeFrames(take, shot, { frames: [frame], imageSize: [width, height] })[0];
+    const resolved = resolveCameraTakeFrames(seenTake, seen, { frames: [frame], imageSize: [width, height], layers: authoringKeys ? "intent" : "all" })[0];
     if (!resolved) return undefined;
     const rotation = tuple4(resolved.rotation);
     return {
@@ -195,14 +314,18 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       focalLength: resolved.focalLengthMm || lens.focalLengthMm,
       projection: { width, height, ...resolved.intrinsics },
     };
-  }, [shot, take, frame, lens.focalLengthMm, aspect]);
+  }, [shot, staged, frame, lens.focalLengthMm, aspect, authoringKeys]);
   const sceneObjects = useMemo(() => objects.map((object) => ({
     ...object,
     ...(draft?.id === object.id ? draft.pose : undefined),
   })), [objects, draft]);
   const selected = sceneObjects.find((object) => object.id === selectedId);
+  const selectedSubject = subjects.find((subject) => subject.id === selected?.id);
+  const selectedActor = selectedSubject?.kind === "human" ? selectedSubject : undefined;
+  const selectedAmbient = selectedActor?.ambient;
   const canEdit = Boolean(shot && clip && !previewOnly);
-  const directing = !recording && showShotControls && canEdit;
+  const crewing = crewOpen && !recording && canEdit;
+  const directing = !recording && showShotControls && canEdit && !crewing;
   const kimodoActor = shot?.subjects.find((subject) => subject.id === kimodo?.subjectId && subject.kind === "human");
   // Steering belongs to the actor the timeline directs; leaving it, or directing another actor, ends steering.
   useEffect(() => { void ardy.stop(false); }, [directing, kimodo?.subjectId]);
@@ -219,10 +342,29 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     }
     return path;
   }, [directing, shot, motion.graph, motion.clips, kimodoActor, frame]);
-  const kimodoOverlay = useMemo(() => directing && kimodo ? {
-    waypoints: kimodo.draft.waypoints.map((point) => ({ frame: point.frame, position: [point.x, 0, point.z] as Vec3 })),
-    path: kimodoPath,
-  } : undefined, [directing, kimodo, kimodoPath]);
+  const kimodoOverlay = useMemo(() => {
+    if (!directing || !kimodo) return undefined;
+    // Every SOMA clip shares the skeleton that places a hand or foot from its captured pose.
+    const skeleton = motion.clips.values().next().value;
+    const { startFrame, endFrame } = draftWindow(kimodo.draft);
+    return {
+      waypoints: kimodo.draft.waypoints.map((point) => ({ frame: point.frame, position: [point.x, 0, point.z] as Vec3 })),
+      constraints: skeleton ? kimodo.draft.constraints.flatMap((constraint, index) => constraint.frame < startFrame || constraint.frame >= endFrame ? [] : [{
+        label: `${CONSTRAINT_TRACKS[constraint.track].label} @ ${constraint.frame}`,
+        position: constraintPoint(skeleton, constraint),
+        effector: Boolean(CONSTRAINT_TRACKS[constraint.track].joint),
+        selected: index === kimodo.constraint,
+      }]) : [],
+      path: kimodoPath,
+    };
+  }, [directing, kimodo, kimodoPath, motion.clips]);
+  const captureKimodo = (at: number) => {
+    if (!shot || kimodoActor?.kind !== "human") return undefined;
+    const pose = sampleTimelineMotion(shot, kimodoActor, at, motion.graph, motion.clips);
+    return pose.source ? capturePose(pose) : undefined;
+  };
+  const moveKimodoTarget = useCallback((position: Vec3) => setKimodo((editor) =>
+    editor?.constraint === undefined ? editor : { ...editor, draft: setConstraintTarget(editor.draft, editor.constraint, position) }), []);
   const placeWaypoint = useCallback((point: Vec3) => {
     if (kimodoActor?.kind !== "human") return;
     setKimodo((editor) => editor && {
@@ -231,6 +373,8 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     });
   }, [kimodoActor, duration]);
   const cameraView = sceneShotCamera || recording && !freeView && selectedId === "camera";
+  // Playback and condition export show the take, so the live view steps aside while a take plays, records, or exports.
+  const following = takeRecording || playing || conditions.busy || staged ? undefined : livePose;
   const sceneControlsReady = (!world || load.state === "ready") && (!demo || [PHASE1_ACTORS.a, PHASE1_ACTORS.b].every((id) => actorSupport.get(id)?.body));
   const pinnedWorld = !previewOnly && shot?.environment?.revisionId ? resolveShotWorldRevision(world, shot.environment.revisionId) : undefined;
   const worldName = pinnedWorld?.name ?? world?.name;
@@ -291,7 +435,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     if (!shot || !canEdit) return;
     const text = directionText.trim();
     if (!text) {
-      setNotice("동작 지시를 입력하세요.");
+      setNotice(tr("동작 지시를 입력하세요.", "Type a direction first."));
       return;
     }
     const planned = planSpeech2Motion({
@@ -304,7 +448,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       sceneStates: project.sceneStates,
     });
     if (planned.graph.status !== "ready") {
-      setNotice(planned.graph.clarifications[0]?.question ?? "명령을 해석하지 못했습니다.");
+      setNotice(planned.graph.clarifications[0]?.question ?? tr("명령을 해석하지 못했습니다.", "The direction was not understood."));
       return;
     }
     dispatch({
@@ -314,7 +458,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     });
     const poses = poseCommandsForGraph(project, shot, planned.graph);
     poses.forEach((command) => send(command));
-    setNotice(`그래프를 저장하고 전신·표정 키 ${poses.length}개를 샷에 썼습니다.`);
+    setNotice(tr(`그래프를 저장하고 전신·표정 키 ${poses.length}개를 샷에 썼습니다.`, `Saved the graph and wrote ${poses.length} body and face keys to the shot.`));
   };
   const toggleMic = () => {
     if (listening) {
@@ -326,7 +470,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     }
     const speech = speechInput.current ?? createWebSpeechInput();
     if (!speech) {
-      setNotice("이 브라우저는 마이크 인식을 지원하지 않습니다. 텍스트를 고치세요.");
+      setNotice(tr("이 브라우저는 마이크 인식을 지원하지 않습니다. 텍스트를 고치세요.", "This browser has no speech recognition. Type the direction instead."));
       return;
     }
     speechInput.current = speech;
@@ -336,7 +480,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     });
     speech.start();
     setListening(true);
-    setNotice("말하면 텍스트가 채워집니다. 고친 뒤 적용하세요.");
+    setNotice(tr("말하면 텍스트가 채워집니다. 고친 뒤 적용하세요.", "Speak to fill in the text. Correct it, then apply."));
   };
   const select = (id: string) => {
     setSelectedId(id);
@@ -368,6 +512,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         color: typeof patch.color === "string" ? patch.color : undefined,
       });
     }
+  };
+  const deleteSubject = (object: SceneObject) => {
+    if (!shot || !canEdit || object.locked || playing || takeRecording) return;
+    send({ type: "REMOVE_SUBJECT", shotId: shot.id, subjectId: subjectId(object.id) });
+    if (selectedId === object.id) select("camera");
+    setNotice(`${object.name} deleted · Undo restores it`);
   };
   const commitPose = (object: SceneObject, pose: ObjectPose) => {
     if (!shot || !canEdit || object.locked) return;
@@ -465,10 +615,25 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     if (mode === "record") { setFreeView(false); setSelectedId("camera"); }
     dispatch({ type: "set-viewport-workspace", workspace: mode });
   };
+  const openCrew = (open: boolean) => {
+    if (open) switchMode("build");
+    setCrewOpen(open);
+    setStaged(undefined);
+    setDrawer(null);
+    globalThis.localStorage?.setItem(CREW_KEY, open ? "open" : "closed");
+    if (open && take) setSceneCameraView(true);
+  };
+  const stageTake = (proposed?: StagedTake) => {
+    setStaged(proposed);
+    setPlaying(Boolean(proposed));
+    if (proposed) setSceneCameraView(true);
+    scrub(0);
+  };
   useEffect(() => {
     setShowShotControls(demo);
-    setSceneCameraView(demo);
-  }, [shot?.id, demo]);
+    // The production room looks at the shot as its camera sees it.
+    setSceneCameraView(demo || crewOpen);
+  }, [shot?.id, demo, crewOpen]);
   useEffect(() => {
     setSelectedId("camera");
     setDraft(undefined);
@@ -479,6 +644,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     livePoseRef.current = null;
     setNotice("");
     setSelectedFrames([]);
+    setStaged(undefined);
   }, [clip?.id, world?.id]);
   useEffect(() => {
     if (!recording) {
@@ -562,6 +728,11 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         deletePose();
         return;
       }
+      if (deleting && !recording && selected) {
+        event.preventDefault();
+        deleteSubject(selected);
+        return;
+      }
       if (key === "escape") {
         if (takeRecording) {
           event.preventDefault();
@@ -599,31 +770,36 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
     : load.state === "loading" ? "Loading world…"
     : ["missing_artifact", "malformed", "unsupported"].includes(load.state) ? load.message ?? "World preview unavailable." : undefined;
   const showEmpty = emptyMessage && (objects.length === 0 || Boolean(world));
-  return <section className="scene-workspace" aria-label="Scene workspace">
+  // A picture of the proxy needs the world and every person's rig in it.
+  const crewReady = (!world || load.state === "ready") && (!wantsIdle || Boolean(idle.library)) && motion.allClips
+    && subjects.every((subject) => subject.kind !== "human" || !subject.visible || actorSupport.has(subject.id));
+  return <section className={`scene-workspace ${crewing ? "is-crew" : ""}`} aria-label="Scene workspace">
     <header className="scene-header">
       <div className="scene-title">
         <span className="scene-status-dot" />
-        <select aria-label="샷 선택" value={clip?.id ?? ""} onChange={(event) => {
+        <select aria-label={tr("샷 선택", "Choose a shot")} value={clip?.id ?? ""} onChange={(event) => {
           const clipId = event.target.value;
           if (takeRecording) finishTakeRecording("stop");
-          dispatch(clipId === PHASE1_SHOT_ID ? { type: "open-phase1-demo" } : { type: "select-stage-shot", clipId });
+          dispatch(isDemoShotId(clipId) ? { type: "open-demo-shot", shotId: clipId } : { type: "select-stage-shot", clipId });
         }}>
           {!clip && <option value="" disabled>No shot selected</option>}
-          {sequence?.clipIds.filter((id) => id !== PHASE1_SHOT_ID && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
-          <option value={PHASE1_SHOT_ID}>Phase 1 검증 샷</option>
+          {sequence?.clipIds.filter((id) => !isDemoShotId(id) && project.clips[id]).map((id) => <option key={id} value={id}>{project.clips[id].name}</option>)}
+          {Object.entries(DEMO_SHOTS).map(([id, demoShot]) => <option key={id} value={id}>{demoShot.label}</option>)}
         </select>
+        <PhoneSessionChip session={phoneSession.state} takeNumber={slate?.takeNumber} onOpen={() => setDrawer("camera")} />
         {previewOnly && <span>Preview only</span>}
       </div>
       <div className="scene-mode-switch" role="group" aria-label="Workspace mode">
-        <button aria-pressed={!recording} onClick={() => switchMode("build")}>Scene</button>
-        <button aria-pressed={recording} onClick={() => switchMode("record")}>Motion</button>
+        <button aria-pressed={!recording && !crewing} onClick={() => { switchMode("build"); if (crewOpen) openCrew(false); }}>Scene</button>
+        <button aria-pressed={recording} onClick={() => { if (crewOpen) openCrew(false); switchMode("record"); }}>Motion</button>
+        <button aria-pressed={crewing} disabled={!canEdit} onClick={() => openCrew(!crewing)}>{tr("제작실", "Crew room")}</button>
       </div>
       <form className="scene-direction" onSubmit={(event) => { event.preventDefault(); applyDirection(); }}>
-        <label>동작 지시
-          <input aria-label="동작 지시" placeholder="배우와 동작을 말하거나 입력" value={directionText} onChange={(event) => setDirectionText(event.target.value)} />
+        <label>{tr("동작 지시", "Direct a movement")}
+          <input aria-label={tr("동작 지시", "Direct a movement")} placeholder={tr("배우와 동작을 말하거나 입력", "Say or type who does what")} value={directionText} onChange={(event) => setDirectionText(event.target.value)} />
         </label>
-        <button type="button" aria-pressed={listening} onClick={toggleMic}>{listening ? "듣는 중" : "마이크"}</button>
-        <button type="submit" disabled={!canEdit || !directionText.trim()}>적용</button>
+        <button type="button" aria-pressed={listening} onClick={toggleMic}>{listening ? tr("듣는 중", "Listening") : tr("마이크", "Microphone")}</button>
+        <button type="submit" disabled={!canEdit || !directionText.trim()}>{tr("적용", "Apply")}</button>
       </form>
     </header>
     <div className="scene-stage-layout">
@@ -631,11 +807,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       <div className={`scene-stage-canvas ${cameraView ? "is-camera-view" : ""}`} style={{ "--scene-aspect": outputAspectRatio(ui.outputAspect) } as React.CSSProperties}>
         <StageViewport world={world} worldName={worldName} previewPlan={previewPlan} fallbackImageUri={fallbackImageUri}
           kimodoOverlay={kimodoOverlay} onGroundPick={directing && waypointMode && kimodoActor ? placeWaypoint : undefined}
-          overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView ? "record" : "build"}
-          actorMotion={actorMotion} liveMotion={liveMotion} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={sceneShotCamera || cameraView && playing && !takeRecording}
+          onKimodoTarget={directing && kimodoActor && !kimodoActor.locked && !playing ? moveKimodoTarget : undefined}
+          overlays={ui.viewportOverlays} tool={ui.viewportTool} workspace={cameraView || following ? "record" : "build"}
+          actorMotion={actorMotion} actorFaces={actorFaces} liveMotion={liveMotion} conditionCapture={conditionCapture} worldProbe={worldProbe} withoutCamera={crewing && !cameraPose} liveFace={liveFace} onActorSupport={reportActorSupport} cameraLocked={Boolean(following) || sceneShotCamera || cameraView && playing && !takeRecording}
           outputAspect={outputAspectRatio(ui.outputAspect)} outputAspectLabel={ui.outputAspect}
           cameraViz={recording ? ui.cameraViz : { frustum: false, path: false, lookAtLine: false, keyframeMarkers: false }}
-          cameraPose={takeRecording ? undefined : cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
+          cameraPose={takeRecording ? undefined : following ?? cameraPose} sceneObjects={sceneObjects} selectedId={selectedId === "camera" ? undefined : selectedId}
           showCameraPreview={showPreview && !cameraView} readOnly={!canEdit || playing || takeRecording} lighting={lighting}
           keyframes={cameraParams.keyframes} pathSamples={pathSamples} pathColors={pathColors} fovDegrees={verticalFovFromLens({ focalLengthMm: cameraPose?.focalLength ?? lens.focalLengthMm, sensorPreset: lens.sensorPreset === "super35" || lens.sensorPreset === "micro-four-thirds" ? lens.sensorPreset : "full-frame" })}
           playheadFrame={frame} lookAtTargetId={cameraParams.lookAtTargetElementId}
@@ -686,10 +863,12 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       </nav>
       <div className="scene-view-controls">
         {recording && <button onClick={() => { setFreeView((value) => !value); setSelectedId("camera"); }} aria-pressed={freeView}><SceneIcon name={cameraView ? "camera" : "orbit"} />{cameraView ? "Camera view" : "Free view"}</button>}
-        {!recording && <button onClick={() => setSceneCameraView(!sceneCameraView)} disabled={!take || previewOnly} aria-pressed={sceneShotCamera}><SceneIcon name="camera" />샷 카메라</button>}
-        {!recording && <button onClick={() => setShowShotControls(!showShotControls)} disabled={!canEdit} aria-expanded={showShotControls && canEdit}><SceneIcon name="settings" />샷 편집</button>}
+        {!recording && <button onClick={() => setSceneCameraView(!sceneCameraView)} disabled={!take || previewOnly} aria-pressed={sceneShotCamera}><SceneIcon name="camera" />{tr("샷 카메라", "Shot camera")}</button>}
+        {!recording && !crewing && <button onClick={() => setShowShotControls(!showShotControls)} disabled={!canEdit} aria-expanded={showShotControls && canEdit}><SceneIcon name="settings" />{tr("샷 편집", "Edit the shot")}</button>}
+        {phoneSession.state.kind === "live" && <button aria-pressed={liveView} disabled={!phoneMark} title={phoneMark ? "Follow the phone" : "Waiting for the phone to track"} onClick={() => setLiveView((value) => !value)}><SceneIcon name="camera" />Live view</button>}
         {!sceneShotCamera && <button aria-label="Toggle camera preview" title="Camera preview" aria-pressed={showPreview} onClick={() => { setShowPreview((value) => !value); if (cameraView) setFreeView(true); }}><SceneIcon name="eye" /></button>}
       </div>
+      {staged && <p className="crew-staged" role="status">{tr("제안 미리보기", "Previewing a proposal")} · {staged.command.name}</p>}
       {showEmpty && <div className="scene-empty"><SceneIcon name="layers" /><h3>{!world ? "A scene, not a screenshot." : "World preview"}</h3><p>{emptyMessage}</p>
         {!world && <button onClick={() => dispatch({ type: "set-panel-tab", tab: "world-generation" })}>Choose a world</button>}</div>}
       {!cameraView && <div className="scene-transform-tools" role="group" aria-label="Transform tools">
@@ -713,10 +892,20 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
             <button onClick={() => select(object.id)}><SceneIcon name={object.kind === "light" ? "light" : "layers"} /><span>{object.name}</span></button>
             <button aria-label={`${object.visible ? "Hide" : "Show"} ${object.name}`} disabled={!canEdit || object.locked} aria-pressed={object.visible} onClick={() => patchObject(object, { visible: !object.visible })}><SceneIcon name="eye" /></button>
             <button aria-label={`${object.locked ? "Unlock" : "Lock"} ${object.name}`} disabled={!canEdit} aria-pressed={object.locked} onClick={() => patchObject(object, { locked: !object.locked })}><SceneIcon name="lock" /></button>
+            <button aria-label={`Delete ${object.name}`} title={object.locked ? "Unlock to delete" : "Delete · Del"} disabled={!canEdit || object.locked || playing || takeRecording} onClick={() => deleteSubject(object)}><SceneIcon name="trash" /></button>
           </div>)}
           {selected && <><div className="scene-section-label">{selected.name} · {selected.representation === "marker" ? "placement marker" : "3D object"}</div>
             <button onClick={() => setFocusSignal((value) => value + 1)}>Focus selection <kbd>F</kbd></button>
             {selected.kind !== "light" && <label>Pose prompt<textarea aria-label={`${selected.name} pose prompt`} rows={3} placeholder="How this subject moves. Leave empty and record an explicit pose in Motion with K." value={selected.posePrompt ?? ""} disabled={!canEdit || selected.locked} onChange={(event) => patchObject(selected, { posePrompt: event.target.value })} /></label>}
+            {shot && selectedActor && <>
+              <label><input type="checkbox" checked={Boolean(selectedAmbient)} disabled={!canEdit || selected.locked}
+                onChange={(event) => send({ type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: selectedActor.id, ...(event.target.checked ? { ambient: defaultAmbient(selectedActor.instanceId ?? selectedActor.id) } : {}) })} />Alive when undirected</label>
+              {selectedAmbient && <>
+                <label>Ambient energy<input type="range" min="0" max="1" step="0.05" value={selectedAmbient.energy} disabled={!canEdit || selected.locked}
+                  onChange={(event) => send({ type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: selectedActor.id, ambient: { ...selectedAmbient, energy: event.target.valueAsNumber } })} /></label>
+                <p className="scene-note" role={idle.error ? "alert" : undefined}>{idle.error || "Idles, breathes, and looks around wherever no motion or take directs this actor."}</p>
+              </>}
+            </>}
             {(["position", "rotation", "scale"] as const).map((property) => <fieldset key={property} disabled={!canEdit || selected.locked || playing}><legend>{property}</legend><div className="scene-vector">
               {selected[property].map((value, axis) => <label key={axis}>{["X", "Y", "Z"][axis]}<input aria-label={`${property} ${["X", "Y", "Z"][axis]}`} type="number" step={property === "rotation" ? 5 : 0.1} value={Number((property === "rotation" ? value * 180 / Math.PI : value).toFixed(3))}
                 onChange={(event) => { const numeric = event.target.valueAsNumber; if (!Number.isFinite(numeric) || property === "scale" && numeric <= 0) return;
@@ -735,25 +924,40 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
           <button disabled={!canEdit} onClick={() => setDrawer("assets")}>+ Add light</button>
         </>}
         {drawer === "camera" && <>
-          {shot && canEdit && !takeRecording && <PhoneCameraControls key={shot.id} shot={shot} disabled={playing} onTake={(command) => {
-            send(command);
-            setPlaying(false);
-            setSceneCameraView(true);
-            setFreeView(false);
-            setSelectedId("camera");
-            scrub(0);
-          }} />}
+          <PhoneCameraControls session={phoneSession.state} slate={slate} disabled={!slate || playing || takeRecording}
+            onConnect={(transport) => { if (shot) void phoneSession.connect(transport, { fps: shot.time.fps, durationFrames: shot.time.durationFrames }); }}
+            onCancel={phoneSession.cancel} onEnd={phoneSession.end} onCue={phoneSession.cue} onSetMark={phoneSession.setMark} />
           <label>Lens · mm<input type="number" min="8" max="300" value={lens.focalLengthMm} disabled={!canEdit} onChange={(event) => updateLens("focalLengthMm", event.target.valueAsNumber)} /></label>
           <label>Focus · m<input type="number" min="0.1" step="0.1" value={lens.focusDistanceM ?? 3} disabled={!canEdit} onChange={(event) => updateLens("focusDistanceM", event.target.valueAsNumber)} /></label>
           <label>Aperture<input type="number" min="0.7" max="32" step="0.1" value={lens.aperture ?? 2.8} disabled={!canEdit} onChange={(event) => updateLens("aperture", event.target.valueAsNumber)} /></label>
           <p className="scene-note">Lens & focus are saved with poses. Depth of field requires a render backend.</p>
+          {take && <>
+            <label>Handheld<select value={handheldChoice(take)} disabled={!canEdit} onChange={(event) => {
+              const choice = (["off", "recorded", ...HANDHELD_PROFILES] as const).find((item) => item === event.target.value);
+              if (!shot || !choice) return;
+              const layer = handheldForChoice(take, choice);
+              send({ type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: take.id, ...(layer ? { handheld: layer } : {}) });
+            }}>
+              <option value="off">Off</option>
+              {HANDHELD_PROFILES.map((profile) => <option key={profile} value={profile}>{profile[0].toUpperCase() + profile.slice(1)}</option>)}
+              {handRecorded(take) && <option value="recorded">My hand shake</option>}
+              {handheld?.kind === "borrowed" && <option value="borrowed" disabled>Borrowed hand shake</option>}
+            </select></label>
+            {handheld && <label>Shake gain<input type="range" min="0" max={Math.max(2, handheld.gain)} step="0.05" value={handheld.gain} disabled={!canEdit}
+              onChange={(event) => shot && send({ type: "SET_CAMERA_HANDHELD", shotId: shot.id, takeId: take.id, handheld: { ...handheld, gain: event.target.valueAsNumber } })} /></label>}
+            {handRecorded(take) && handheld && <p className="scene-note">{handheld.kind === "recorded"
+              ? `Gain scales your hand's shake above ${handheld.cutoffHz} Hz: 0 steadies the take, 1 keeps it as recorded.`
+              : `The ${handheld.kind === "procedural" ? "profile" : "borrowed hand"} replaces your hand's shake above ${intentCutoffHz({ ...take, handheld })} Hz.`} The slow sway of your hands stays with the path.</p>}
+          </>}
           <details><summary>Motion presets & interpolation</summary>
             <label>Camera movement<select defaultValue="" disabled={!canEdit} onChange={(event) => {
               if (!shot || !event.target.value) return;
-              const built = buildRigPreset({ preset: event.target.value as CameraRigPreset, durationFrames: duration, start: { position: cameraPose?.position ?? [0, 1.6, 4], rotation: cameraPose?.rotation ?? [0, 0, 0] }, focalLengthMm: lens.focalLengthMm });
+              const intent = take && resolveCameraTakeFrames(take, shot, { frames: [frame], layers: "intent" })[0];
+              const start = intent ? { position: tuple3(intent.position), rotation: quaternionToEulerApprox(tuple4(intent.rotation)) } : { position: [0, 1.6, 4] as [number, number, number], rotation: [0, 0, 0] as [number, number, number] };
+              const built = buildRigPreset({ preset: event.target.value as CameraRigPreset, durationFrames: duration, start, focalLengthMm: lens.focalLengthMm });
               const first = built.keyframes[0];
               if (!first) return;
-              send({ type: "APPLY_CAMERA_PRESET", shotId: shot.id, keys: [first, ...built.keyframes.slice(1)] });
+              send({ type: "APPLY_CAMERA_PRESET", shotId: shot.id, keys: [first, ...built.keyframes.slice(1)], ...(built.handheld ? { handheld: built.handheld } : {}) });
             }}><option value="" disabled>Choose a movement</option>{CAMERA_RIG_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
             <label>Interpolation<select value={cameraParams.interpolation} disabled={!canEdit} onChange={(event) => { if (shot && (event.target.value === "linear" || event.target.value === "catmull_rom")) send({ type: "SET_CAMERA_INTERPOLATION", shotId: shot.id, interpolation: event.target.value }); }}><option value="linear">Linear</option><option value="catmull_rom">Smooth path</option></select></label>
             <button disabled={!canEdit} onClick={() => shot && send({ type: "TRIM_KEYS", shotId: shot.id })}>Trim poses outside shot</button>
@@ -763,45 +967,54 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
         {drawer === "settings" && <>
           <label>Output ratio<select value={ui.outputAspect} onChange={(event) => dispatch({ type: "set-output-aspect", aspect: event.target.value as OutputAspectPreset })}>{OUTPUT_ASPECT_PRESETS.map((aspect) => <option key={aspect.id} value={aspect.id}>{aspect.label}</option>)}</select></label>
           {shot && <RenderPassExport key={shot.id} shot={shot} aspect={aspect} disabled={!canEdit || takeRecording} />}
+          <label>Video model<select aria-label="Condition video model" value={conditions.specId} disabled={conditions.busy} onChange={(event) => conditions.setSpecId(event.target.value as ConditionSpecId)}>
+            {Object.entries(CONDITION_SPECS).map(([id, spec]) => <option key={id} value={id}>{spec.label}</option>)}
+          </select></label>
+          <button disabled={!take || conditions.busy || playing || takeRecording || wantsIdle && !idle.library} onClick={() => void conditions.run()}>Export video conditions</button>
+          <p className="scene-note">Stage meshes from the shot camera at {CONDITION_SPECS[conditions.specId].fps} fps · RGB, depth, normals, world position, instance, and surface tracking at the model's size.</p>
+          {conditions.notice && <p role="status" className="scene-note">{conditions.notice}</p>}
           <div className="scene-pipeline"><span>Editable world</span><span>Camera + object tracks</span><span>3D encoder → video model</span></div>
-          <p className="scene-note">키프레임은 이미지가 아닌 3D 포즈입니다. 프리뷰 픽셀은 생성 입력에 포함되지 않습니다.</p>
+          <p className="scene-note">{tr("키프레임은 이미지가 아닌 3D 포즈입니다. 프리뷰 픽셀은 생성 입력에 포함되지 않습니다.", "Keyframes are 3D poses, not images. Preview pixels are not part of the generation input.")}</p>
           <button disabled={!canEdit} onClick={exportScene}><SceneIcon name="export" />Export scene recipe</button>
-          <p className="scene-note">JSON은 latent 자체가 아닙니다. 호환되는 3D encoder / video backend 연결이 필요합니다.</p>
+          <p className="scene-note">{tr("JSON은 latent 자체가 아닙니다. 호환되는 3D encoder / video backend 연결이 필요합니다.", "The JSON is not a latent. It needs a compatible 3D encoder / video backend.")}</p>
         </>}
       </aside>}
       <button className="scene-help-toggle" aria-label="Navigation help" aria-expanded={showHelp} onClick={() => setShowHelp((value) => !value)}><SceneIcon name="help" /></button>
       {showHelp && (
         <div className="scene-help">
-          <strong>{sceneShotCamera ? "샷 카메라 미리보기" : cameraView ? "Move the camera" : "Explore the scene"}</strong>
+          <strong>{sceneShotCamera ? tr("샷 카메라 미리보기", "Shot camera preview") : cameraView ? "Move the camera" : "Explore the scene"}</strong>
           {sceneShotCamera ? (
-            <p>현재 프레임을 선택한 테이크로 봅니다. 카메라를 움직이려면 Motion을 여세요.</p>
+            <p>{tr("현재 프레임을 선택한 테이크로 봅니다. 카메라를 움직이려면 Motion을 여세요.", "Shows this frame through the selected take. Open Motion to move the camera.")}</p>
           ) : cameraView ? (
-            <p>WASD 이동 · Q/E 높이 · ←→ yaw · ↑↓ pitch · Z/X roll · Shift 빠르게 · 우클릭 드래그도 시선</p>
+            <p>{tr("WASD 이동 · Q/E 높이 · ←→ yaw · ↑↓ pitch · Z/X roll · Shift 빠르게 · 우클릭 드래그도 시선", "WASD move · Q/E height · ←→ yaw · ↑↓ pitch · Z/X roll · Shift faster · right-drag to look")}</p>
           ) : (
-            <p>Orbit: 드래그 회전 · 휠 줌 · 우클릭 이동 · F 선택 보기</p>
+            <p>{tr("Orbit: 드래그 회전 · 휠 줌 · 우클릭 이동 · F 선택 보기", "Orbit: drag to turn · wheel to zoom · right-drag to pan · F to frame the selection")}</p>
           )}
           <p>
-            <strong>Rotate / Scale 툴</strong>은 카메라용이 아닙니다. 하단 W/E/R(이동·회전·크기)은
-            배우·소품을 골랐을 때 기즈모로 바꾸는 도구입니다. 카메라 시선은 Camera view의 화살표·Z/X를 쓰세요.
+            <strong>{tr("Rotate / Scale 툴", "The Rotate / Scale tools")}</strong>{tr("은 카메라용이 아닙니다. 하단 W/E/R(이동·회전·크기)은 배우·소품을 골랐을 때 기즈모로 바꾸는 도구입니다. 카메라 시선은 Camera view의 화살표·Z/X를 쓰세요.",
+              " are not for the camera. W/E/R below (move, rotate, scale) change a selected actor or prop with the gizmo. To turn the camera, use the arrows and Z/X in Camera view.")}
           </p>
-          <p>Motion: Record로 Take 저장 · Play는 선택 Take 미리보기 · K는 희소 포즈 · Generate는 선택 Take 사용</p>
+          <p>{tr("Motion: Record로 Take 저장 · Play는 선택 Take 미리보기 · K는 희소 포즈 · Generate는 선택 Take 사용", "Motion: Record saves a take · Play previews the selected take · K keys a pose · Generate uses the selected take")}</p>
         </div>
       )}
     </div>
-    {shot && canEdit && <SceneShotControls key={shot.id} shot={shot} world={world} aspect={ui.outputAspect} frame={frame}
-      active={!recording && showShotControls} ready={sceneControlsReady} motion={motion} support={actorSupport} liveFace={liveFace} selectedId={selectedId}
+    {shot && canEdit && <SceneShotControls key={shot.id} shot={shot} world={world} aspect={ui.outputAspect} frame={frame} playing={playing}
+      active={!recording && showShotControls && !crewing} ready={sceneControlsReady} motion={motion} support={actorSupport} liveFace={liveFace} selectedId={selectedId}
       kimodo={kimodo} onKimodo={setKimodo}
       onCommand={(command) => dispatch({ type: "agent-execute-commands", commands: [command] })}
+      onSeek={(value) => { setPlaying(false); scrub(value); }} onPlay={() => setPlaying(true)}
       onPause={() => setPlaying(false)} onClose={() => setShowShotControls(false)} />}
+    {crewing && stage && <CrewRoom key={`crew-${stage.shot.id}`} stage={stage} ready={crewReady} world={worldLook} stagedId={staged?.id} onStage={stageTake}
+      onSeek={(value) => { setPlaying(false); scrub(value); }} />}
     </div>
     {!recording && canEdit && fps !== undefined && <div className="scene-shot-transport">
-      <button onClick={() => setPlaying(!playing)} disabled={duration <= 1}>{playing ? "일시정지" : "재생"}</button>
-      <input type="range" min={0} max={duration - 1} value={frame} aria-label="샷 프레임" onChange={(event) => { setPlaying(false); scrub(Number(event.target.value)); }} />
+      <button onClick={() => setPlaying(!playing)} disabled={duration <= 1}>{playing ? tr("일시정지", "Pause") : tr("재생", "Play")}</button>
+      <input type="range" min={0} max={duration - 1} value={frame} aria-label={tr("샷 프레임", "Shot frame")} onChange={(event) => { setPlaying(false); scrub(Number(event.target.value)); }} />
       <output>{frame} / {duration - 1}f</output>
     </div>}
     {directing && shot && kimodo && kimodoActor?.kind === "human" && fps !== undefined && <KimodoTimeline editor={kimodo} duration={duration} fps={fps} frame={frame}
       disabled={kimodoActor.locked || playing || ardy.status.kind !== "off" && ardy.status.kind !== "error"} waypointMode={waypointMode}
-      onWaypointMode={setWaypointMode} onChange={setKimodo}
+      onWaypointMode={setWaypointMode} onChange={setKimodo} capture={captureKimodo}
       onScrub={(value) => { setPlaying(false); scrub(value); }} onPlay={() => setPlaying((value) => !value)}
       live={{
         status: ardy.status,
@@ -896,6 +1109,7 @@ export const StagePanel = ({ alwaysActive = false }: { compact?: boolean; always
       onDelete={deletePose}
       disabled={!canEdit || Boolean(selected?.locked)}
     />}
+    <TakeAudioPlayer audio={take?.audio} playing={playing && !takeRecording} frame={frame} fps={fps} />
     <footer className="scene-status"><span>{previewOnly ? "Preview only · editing disabled" : notice || (draft ? "Unsaved object pose · K to save" : worldName ? `${worldName} · shared world / local shot` : "Persistent world · editable shot")}</span><span>{cameraParams.activeTakeId ? `${cameraParams.takes.find((take) => take.id === cameraParams.activeTakeId)?.name ?? "Take"} · ${cameraParams.keyframes.length} keys` : "No take"}{fps !== undefined ? ` · ${fps} fps` : ""} · {ui.outputAspect}</span></footer>
   </section>;
 };

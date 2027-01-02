@@ -1,0 +1,51 @@
+{
+ "note": "End-to-end baseline: reference pictures and text only, no reference video and no control video. The text carries the actions and their timing. Blind reviewers score these clips against R3s1 of the same shot on instruction following, time stability, naturalness and realism. Moat coverage 2026-12-07, unit A7.",
+ "recipes": {
+  "Rref": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "Rref",
+   "shot": "eval-h-cross",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "Rref",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "Rref",
+   "shot": "eval-both-orbit",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "Rref",
+   "shot": "eval-e-move",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "Rref",
+   "shot": "eval-e-cross",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

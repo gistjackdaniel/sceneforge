@@ -1,0 +1,12 @@
+{
+ "label": "R2ge",
+ "shot": "eval-k1-high",
+ "seed": 0,
+ "video": ".local/k1/runs/eval-k1-high-h3-R2ge-s0.mp4",
+ "room": "artifacts/h3-a5/references/room-s1.png",
+ "cut": 36.77057221353689,
+ "room0": 41.20703125,
+ "room1": 70.27517700195312,
+ "room_copy": true,
+ "patched": ".local/k1/runs/patched/eval-k1-high-h3-R2gef1-s0.mp4"
+}

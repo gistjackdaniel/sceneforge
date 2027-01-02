@@ -1,0 +1,14 @@
+{
+ "label": "E1null-A-composite",
+ "anchor": ".local\\camera-baseline\\runs\\h3-a5\\eval-h-cross-h3-R3s1-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-e1\\composite-E1null-A.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-h-cross-A.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 1.3893216893221558,
+ "mad_in": 18.17945788591091,
+ "leak_out": 0.0002936565251982254,
+ "mask_share": 0.07737676933328941,
+ "lpips_out": 0.0155886085703969,
+ "lpips_in": 0.1741943061351776
+}

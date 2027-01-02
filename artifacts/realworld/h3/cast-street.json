@@ -1,0 +1,17 @@
+[
+ {
+  "subject": "A",
+  "file": "artifacts/realworld/people/sheet-a.png",
+  "description": "the woman with wavy shoulder-length dark brown hair and freckles, in a rust-red t-shirt, dark gray trousers and white canvas sneakers, seen in a three-view reference sheet (face close-up, front, back)"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/realworld/people/sheet-b.png",
+  "description": "the man with short graying black hair and a salt-and-pepper beard, in a navy henley shirt, beige chinos and brown shoes, seen in a three-view reference sheet (face close-up, front, back)"
+ },
+ {
+  "subject": "room",
+  "file": "artifacts/realworld/worlds/street.png",
+  "description": "a city sidewalk outside a red-brick corner bakery with a dark green awning"
+ }
+]

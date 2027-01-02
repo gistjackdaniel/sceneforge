@@ -13,6 +13,7 @@ const paths = {
   play: "m8 4 12 8-12 8V4Z",
   pause: "M8 4v16M16 4v16",
   lock: "M5 10h14v11H5V10Zm3 0V6a4 4 0 0 1 8 0v4",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6",
   settings: "M4 7h16M4 17h16M8 4v6M16 14v6",
   help: "M9 8a3 3 0 0 1 6 0c0 3-3 2-3 5M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
   export: "M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5",

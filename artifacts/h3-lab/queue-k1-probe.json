@@ -1,0 +1,83 @@
+{
+ "note": "K1 probe. eval-e-move exported three times, both actors at one detail of the condition body: eval-k1-low, eval-k1-mid, eval-k1-high. A low bundle has no skeleton, so low runs R2 (depth alone). Mid and high run R3s1. R2 on eval-k1-high is the control with low's recipe: the two differ only in the body. eval-k1-high is the scene of eval-e-move, so its R3s1 clip repeats the 2026-12-08 control on this machine. Seed 0 of every arm comes first. In this shot both actors stand in place: A waves and B bows. H3 adapter plan, unit K1.",
+ "recipes": {
+  "R2": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  },
+  "R3s1": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-low",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-mid",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-high",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R2",
+   "shot": "eval-k1-low",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-mid",
+   "seeds": [
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-k1-high",
+   "seeds": [
+    1,
+    2
+   ]
+  }
+ ]
+}

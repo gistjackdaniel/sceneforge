@@ -31,6 +31,23 @@ Use a straight-on full-body photo with the head, hands, and feet visible and the
 
 Pixal3D code and checkpoints are MIT. Make-It-Animatable code is MIT and the checkpoint repository is Apache-2.0. The three.ws library is Apache-2.0 and ICT-FaceKit Light is MIT. The models and source assets that these projects depend on retain their own terms, including Mixamo's gated files. [Pixal3D notice](https://github.com/TencentARC/Pixal3D/blob/master/NOTICE) · [Make-It-Animatable weights](https://huggingface.co/jasongzy/Make-It-Animatable) · [three.ws license](https://github.com/nirholas/three.ws/blob/main/LICENSE)
 
+## Convert a photo actor to the SMPL-X zero pose
+
+The **SMPL-X 표준 포즈로 변환** button in the **샷 편집** panel reposes the selected photo actor into the SMPL-X zero pose and rigs it with the 22 SMPL-X body joints. The joints have the SMPL-X names and parents and rest with identity rotations, so SMPL-X and AMASS body pose parameters drive the actor directly. AMASS stores the root orientation and translation with Z up, so rotate those two into the GLB's Y-up frame. Kimodo clips still play on the converted actor. The button needs an actor that the rig stage rigged with the SOMA skeleton.
+
+The editor sends the actor's GLB to `POST /api/photo-avatar/smplx`. The server runs `photo_avatar_smplx.py` with the rig environment's Python and keeps the result in `.local/photo-avatar-smplx`, keyed by the GLB and the converter files. The shot points the actor at the result as the next revision of its asset, so **Undo** returns the photo pose. **GLB 내려받기** saves the converted file.
+
+The conversion keeps the mesh, texture, UVs, and expressions, and each joint stays at the subject's own position. The arms and legs move onto the zero-pose bones in [assets/smplx22_joints.json](assets/README.md). The torso, collars, and head take the posture of SOMA's rest pose. SOMA and SMPL-X place the spine, hip, and collar joints at different points of the body, so the directions between those joints are skeleton conventions, not posture. Where the photo pressed an arm against the body, the zero pose stretches the triangles that joined them.
+
+To convert or check a GLB outside the editor, run these commands with the rig environment's Python:
+
+```sh
+python apps/editor/scripts/photo_avatar_smplx.py --input avatar.glb --output avatar-smplx.glb
+python apps/editor/scripts/photo_avatar_smplx_check.py avatar.glb
+```
+
+The check writes `avatar-smplx.glb` next to its input. It reports the angle between each converted bone and the SMPL-X zero pose, the gap between each hand and the torso, and the edge stretch in SMPL-X test poses next to the SOMA rig's probe poses. It exits with 1 when a limb bone is 2° or more off, a hand lies within 5 cm of the torso, or raising the arms or striding stretches the mesh more than on the SOMA rig.
+
 ## Run the models on another machine
 
 Keep the editor on this machine and run Kimodo and the photo avatar stages on a GPU machine. Clone this repository on the GPU machine, and put the Kimodo settings and the six `PHOTO_AVATAR_*` paths in its own `.env.local`. Don't set `MODEL_SERVER_URL` there. Start its editor in `apps/editor` with `npm run dev -- --host 127.0.0.1`. The flag binds the IPv4 address that the tunnel connects to, because `localhost` can resolve to `::1` on Linux.

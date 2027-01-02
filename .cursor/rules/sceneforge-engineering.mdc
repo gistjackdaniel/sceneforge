@@ -7,7 +7,7 @@ alwaysApply: true
 
 유지보수, 확장, 보안을 우선한다. 제품 아키텍처는 [docs/SceneForge_3D_Native_Production_Roadmap.md](../../docs/SceneForge_3D_Native_Production_Roadmap.md) §2, §4, §7을 따른다.
 
-`docs/archive/sceneforge_PRD_full.md` §20은 아카이브다. 그 절의 Node, Clip Graph, Hard Link 질문을 새 기능의 기준으로 쓰지 않는다. `docs/sceneforge_PRD.md`도 현재 아키텍처가 아니다.
+이전 통합 계획의 Node, Clip Graph, Hard Link 질문을 새 기능의 기준으로 쓰지 않는다. 그 계획에서 보류한 범위는 `docs/sceneforge_PRD_full.md`의 "보류한 범위"에 있다. `docs/sceneforge_PRD.md`도 현재 아키텍처가 아니다.
 
 ## DRY와 KISS
 
@@ -77,6 +77,6 @@ const parsed = projectEnvelopeSchema.parse(JSON.parse(raw));
 
 connector, Electron IPC, viewport 렌더는 mock 또는 stub으로 둔다.
 
-새 기능의 완료 조건은 로드맵 §7의 exit criterion이다. 아카이브 §21을 그 조건으로 쓰지 않는다.
+새 기능의 완료 조건은 로드맵 §7의 exit criterion이다. 이전 통합 계획의 Acceptance Tests를 그 조건으로 쓰지 않는다.
 
 `core/dependency/`와 `core/cache/`의 기존 테스트는 그 코드가 남아 있는 동안 깨뜨리지 않는다. 그 테스트를 새 기능의 완료 조건으로 쓰지 않는다.

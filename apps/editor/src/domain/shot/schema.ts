@@ -1,11 +1,21 @@
 import { z } from "zod";
 import { SCENE_COORDINATE_CONTRACT, mat4Schema, quatSchema, sceneCoordinateContractSchema } from "../worlds/coordinates";
+import { faceTrackSchema } from "../performance/faceTrack";
+import { editReceiptSchema } from "./editReceipt";
+import { productionSchema } from "../crew/production";
+import { proxyReviewSchema } from "./proxyReview";
+import { breathSchema } from "../performance/breath";
+import { ambientSchema } from "../performance/ambient";
+import { gazeCuesSchema } from "../performance/gazeCue";
+import { performanceTakesSchema } from "../performance/take";
 import { legacyRefSchema } from "../worlds/sceneState";
 import { identityCalibration, identityMapping, samplesFromKeyframes } from "./cameraTrack";
 import { migrateZyxEncodedQuaternion, normalizeQuat } from "./cameraRotation";
 import { shotApprovalSchema, shotContactSchema, shotOverrideEventSchema, shotRevisionSchema } from "./editorial";
+import { handRecorded, handheldLayerSchema } from "./handheld";
 import { motionConditionGraphSchema, motionSourceSchema } from "./motionConditions";
 import { migrateCameraTakeIds } from "./takeId";
+import { PROXY_DETAILS } from "./types";
 import type {
   AssetId,
   CameraIntrinsics,
@@ -107,6 +117,12 @@ const subjectSchema = z.discriminatedUnion("kind", [
     kind: z.enum(["human", "object"]),
     representation: z.enum(["box", "sphere", "mesh", "marker"]),
     motion: motionSchema,
+    face: faceTrackSchema.optional(),
+    performanceTakes: performanceTakesSchema.optional(),
+    breath: breathSchema.optional(),
+    ambient: ambientSchema.optional(),
+    gazeCues: gazeCuesSchema.optional(),
+    proxyDetail: z.enum(PROXY_DETAILS).optional(),
     instanceId: z.string().min(1).optional(),
     assetRef: assetPinSchema.optional(),
     legacyRefs: z.array(legacyRefSchema).optional(),
@@ -216,6 +232,14 @@ const cameraTakeSchema = z.object({
   mapping: mappingSchema.optional(),
   legacyRefs: z.array(cameraTakeLegacyRefSchema).optional(),
   rotationStorage: z.literal("quaternion_xyzw").optional(),
+  captureId: z.string().min(1).optional(),
+  audio: z.object({
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    mime: z.string().min(1),
+    preRollMs: z.number().finite().nonnegative(),
+    durationMs: z.number().finite().positive(),
+  }).optional(),
+  handheld: handheldLayerSchema.optional(),
 });
 
 const cameraSchema = z.discriminatedUnion("status", [
@@ -238,6 +262,14 @@ const cameraSchema = z.discriminatedUnion("status", [
   if (!camera.takes.some((take) => take.id === camera.selectedTakeId)) {
     ctx.addIssue({ code: "custom", message: "Selected take is not in the shot." });
   }
+  for (const take of camera.takes) {
+    const layer = take.handheld;
+    if (layer?.kind !== "borrowed") continue;
+    const source = camera.takes.find((item) => item.id === layer.sourceTakeId);
+    if (!source || !handRecorded(source) || source.id === take.id) {
+      ctx.addIssue({ code: "custom", message: "A borrowed hand shake must name another phone take of the shot." });
+    }
+  }
 });
 
 const renderSchema = z.object({
@@ -250,6 +282,8 @@ const renderSchema = z.object({
   artifactUri: z.string().min(1).optional(),
   recordedAt: z.string().min(1),
   message: z.string(),
+  edit: editReceiptSchema.optional(),
+  review: proxyReviewSchema.optional(),
 }).superRefine((render, ctx) => {
   if (render.status === "succeeded" && !render.artifactUri) {
     ctx.addIssue({ code: "custom", message: "A finished render needs an artifact." });
@@ -276,6 +310,7 @@ export const shotSchema = z.object({
   headRevisionId: z.string().min(1).optional(),
   motionSources: z.record(motionSourceSchema.shape.sha256, motionSourceSchema).optional(),
   approvals: z.array(shotApprovalSchema).optional(),
+  production: productionSchema.optional(),
 }).superRefine((shot, ctx) => {
   const ids = new Set<string>();
   for (const subject of shot.subjects) {
@@ -460,6 +495,9 @@ const normalizeTake = (take: ParsedTake, fps: number): CameraTake => {
     mapping: { ...identityMapping(), ...(take.mapping ?? {}) },
     legacyRefs,
     rotationStorage: "quaternion_xyzw",
+    ...(take.captureId ? { captureId: take.captureId } : {}),
+    ...(take.audio ? { audio: { ...take.audio } } : {}),
+    ...(take.handheld ? { handheld: { ...take.handheld } } : {}),
   };
 };
 
@@ -474,7 +512,10 @@ const normalizeCamera = (
   }
   const takes = camera.takes.map((take) => normalizeTake(take, fps));
   const migrated = migrateCameraTakeIds(shotId, takes, camera.selectedTakeId);
-  const packed = migrated.takes as [CameraTake, ...CameraTake[]];
+  const renamed = new Map<string, TakeId>(takes.map((take, index) => [take.id, migrated.takes[index].id]));
+  const packed = migrated.takes.map((take): CameraTake => take.handheld?.kind === "borrowed"
+    ? { ...take, handheld: { ...take.handheld, sourceTakeId: renamed.get(take.handheld.sourceTakeId) ?? take.handheld.sourceTakeId } }
+    : take) as [CameraTake, ...CameraTake[]];
   return {
     status: "ready",
     lens: camera.lens,

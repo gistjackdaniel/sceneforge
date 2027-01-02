@@ -1,0 +1,15 @@
+{
+ "command": "gem-infer motion-video --task body --camera-mode static --device cuda --postprocess",
+ "exit": 0,
+ "seconds": 168.6,
+ "peak_child_rss_gb": 5.03,
+ "gpu_baseline_mib": 510,
+ "gpu_peak_mib": 4645,
+ "gpu_added_mib": 4135,
+ "video": {
+  "id": "pexels-10474610",
+  "seconds": 17.133,
+  "frames": 514,
+  "size": "1080x1920"
+ }
+}

@@ -15,9 +15,14 @@ const messages = {
 };
 
 const cameraError = (error: unknown): string => {
-  if (error instanceof DOMException && error.name === "NotAllowedError") return "카메라 권한을 확인해 주세요.";
-  if (error instanceof DOMException && error.name === "NotFoundError") return "연결된 카메라를 찾을 수 없습니다.";
-  return "카메라를 열지 못했습니다.";
+  if (!(error instanceof DOMException)) return "카메라를 열지 못했습니다.";
+  if (error.name === "NotAllowedError") return "카메라 권한을 확인해 주세요.";
+  if (error.name === "NotFoundError") return "연결된 카메라를 찾을 수 없습니다.";
+  if (error.name === "AbortError") {
+    const flags = navigator.userAgent.includes("Edg/") ? "edge://flags" : "chrome://flags";
+    return `카메라가 시작되지 않았습니다. 주소창에 ${flags}/#zero-copy-video-capture 를 입력해 Disabled로 바꾸고 브라우저를 다시 시작해 주세요.`;
+  }
+  return `카메라를 열지 못했습니다. (${error.name})`;
 };
 
 interface WebcamFaceControlProps {
@@ -26,12 +31,15 @@ interface WebcamFaceControlProps {
   /** The actor has SOMA body bones, so the webcam can also drive its arms and torso. */
   bodyAvailable: boolean;
   liveFace: RefObject<LiveFaceFrame | null>;
+  /** The open camera stream, then null when it closes, so a take can record the video. Must keep its identity. */
+  onStream: (stream: MediaStream | null) => void;
 }
 
 /** Capture one on-device webcam stream and publish the latest expression, and optionally upper-body pose, for the selected actor. */
-export const WebcamFaceControl = ({ subjectId, available, bodyAvailable, liveFace }: WebcamFaceControlProps) => {
+export const WebcamFaceControl = ({ subjectId, available, bodyAvailable, liveFace, onStream }: WebcamFaceControlProps) => {
   const [status, setStatus] = useState<CaptureStatus>({ kind: "off" });
-  const [upperBody, setUpperBody] = useState(false);
+  // A performance take records the body, so the webcam drives it unless the user turns it off.
+  const [upperBody, setUpperBody] = useState(true);
   const selectedSubject = useRef(subjectId);
   const videoRef = useRef<HTMLVideoElement>(null);
   const enabled = status.kind === "starting" || status.kind === "tracking" || status.kind === "no_face";
@@ -63,6 +71,7 @@ export const WebcamFaceControl = ({ subjectId, available, bodyAvailable, liveFac
       controller.abort();
       if (frameCallback) video.cancelVideoFrameCallback(frameCallback);
       video.srcObject = null;
+      onStream(null);
       stream?.getTracks().forEach((track) => track.stop());
       detector?.close();
       detector = undefined;
@@ -114,6 +123,7 @@ export const WebcamFaceControl = ({ subjectId, available, bodyAvailable, liveFac
         });
         video.srcObject = stream;
         await video.play();
+        onStream(stream);
       } catch (cause) {
         fail(cameraError(cause), cause);
         return;
@@ -138,7 +148,7 @@ export const WebcamFaceControl = ({ subjectId, available, bodyAvailable, liveFac
     };
     void start();
     return stop;
-  }, [available, enabled, liveFace, usable, withBody]);
+  }, [available, enabled, liveFace, onStream, usable, withBody]);
 
   const toggle = () => setStatus({ kind: enabled ? "off" : "starting" });
   const running = enabled && usable;

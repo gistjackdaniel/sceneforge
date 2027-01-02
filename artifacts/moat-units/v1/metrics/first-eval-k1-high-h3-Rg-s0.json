@@ -1,0 +1,11 @@
+{
+ "label": "Rg",
+ "shot": "eval-k1-high",
+ "seed": 0,
+ "video": ".local/k1/runs/eval-k1-high-h3-Rg-s0.mp4",
+ "room": "artifacts/h3-a5/references/room-s1.png",
+ "cut": 1.2948231018348408,
+ "room0": 66.21310424804688,
+ "room1": 65.86805725097656,
+ "room_copy": false
+}

@@ -25,7 +25,8 @@ import {
 } from "../../domain/sceneAuthoring";
 import { ActionGraphSchema } from "../../domain/speech2motion/actionGraph";
 import { applyImportRiggedActor, applyRestoreSceneState } from "./importRiggedActor";
-import { createPhase1DemoShot, PHASE1_SHOT_ID, PHASE1_WORLD_ID } from "../../domain/sceneAuthoring/phase1Demo";
+import { DEMO_SHOTS, isDemoShotId } from "../../domain/sceneAuthoring/demoShots";
+import { PHASE1_WORLD_ID } from "../../domain/sceneAuthoring/phase1Demo";
 import { PHASE1_CLASSROOM_WORLD, importedShotWorldSchema, registerShotWorld, resolveShotWorldRevision, shotWorldRevisionId } from "../../domain/worlds/importedShotWorld";
 import { createPersistentIdFactory, ID_PREFIX, persistentIdSchema } from "../../domain/worlds/ids";
 import type { WorldAsset } from "../../domain/worlds/types";
@@ -1181,12 +1182,13 @@ export const applyCommand = (
         },
       };
     }
-    case "INSTALL_PHASE1_DEMO":
+    case "INSTALL_DEMO_SHOT":
     case "REGISTER_SHOT_WORLD":
     case "PIN_SHOT_WORLD":
     case "RESTORE_SHOT_WORLD": {
-      const installing = command.type === "INSTALL_PHASE1_DEMO";
-      const shotId = installing ? PHASE1_SHOT_ID : command.shotId;
+      const installing = command.type === "INSTALL_DEMO_SHOT";
+      if (installing && !isDemoShotId(command.shotId)) return fail("Unknown demo shot.");
+      const shotId = command.shotId;
       const previousShot = project.shots?.[shotId] ?? null;
       let worldId = installing ? PHASE1_WORLD_ID : command.worldId;
       if (!persistentIdSchema.safeParse(worldId).success) return fail("Invalid world id.");
@@ -1203,7 +1205,7 @@ export const applyCommand = (
       let scene: SceneState | null = previousScene;
       if (installing) {
         if (previousShot) return { project, result: { ok: true, command, events: [] } };
-        shot = createPhase1DemoShot(timestamp);
+        shot = DEMO_SHOTS[shotId].create(timestamp);
         world = registerShotWorld(worldId, PHASE1_CLASSROOM_WORLD, timestamp, previousWorld ?? undefined);
       } else if (command.type === "RESTORE_SHOT_WORLD") {
         shot = command.shot;

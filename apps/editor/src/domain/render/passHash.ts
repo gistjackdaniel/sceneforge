@@ -1,6 +1,6 @@
 import { computePassHash } from "../../core/dependency";
 import type { CameraTake, Lens, Quat, Shot, Subject, Vec3 } from "../shot/types";
-import { recordedCameraProjection, selectedTake } from "../shot/queries";
+import { borrowedShakeSource, recordedCameraProjection, selectedTake } from "../shot/queries";
 import type { InstanceIdEntry, RenderPassKind, RenderPassSpec } from "./types";
 import { RENDER_PASS_KINDS, RENDERER_VERSION } from "./types";
 
@@ -62,7 +62,7 @@ const subjectContent = (subject: Subject): Record<string, unknown> => {
   const motion = subject.motion.channel === "explicit"
     ? { ...subject.motion, keys: byFrame(subject.motion.keys) }
     : subject.motion;
-  return { ...shared, kind: subject.kind, representation: subject.representation, motion };
+  return { ...shared, kind: subject.kind, representation: subject.representation, motion, ...(subject.ambient ? { ambient: subject.ambient } : {}) };
 };
 
 /**
@@ -73,7 +73,9 @@ const subjectContent = (subject: Subject): Record<string, unknown> => {
  * top-level pass-hash field (`Shot.time.fps`), not part of this payload.
  * Resolution and clip planes live here because every AOV shares them.
  * Calibration, drift, and mapping values are included only when they are not
- * the identity layer parse injects for a take that stored none.
+ * the identity layer parse injects for a take that stored none, the hand
+ * shake only when the take has one, and an actor's ambient performance only
+ * when it has one.
  */
 const zeroVec = (value: Vec3): boolean => value[0] === 0 && value[1] === 0 && value[2] === 0;
 const oneVec = (value: Vec3): boolean => value[0] === 1 && value[1] === 1 && value[2] === 1;
@@ -129,28 +131,41 @@ export const cameraLayerRecord = (take: CameraTake): Record<string, unknown> | u
   };
 };
 
+const keyRecords = (take: CameraTake): Record<string, unknown>[] =>
+  byFrame(take.keys).map((key) => ({
+    frame: key.frame,
+    position: key.position,
+    rotation: key.rotation,
+    focalLengthMm: key.focalLengthMm,
+    ...(key.focusDistanceM !== undefined ? { focusDistanceM: key.focusDistanceM } : {}),
+    ...(key.aperture !== undefined ? { aperture: key.aperture } : {}),
+  }));
+
+/** The take's hand shake. A borrowed one carries its source take's keys and layers in place of the source's id. */
+const handheldRecord = (shot: Shot, take: CameraTake): Record<string, unknown> | undefined => {
+  const layer = take.handheld;
+  if (layer?.kind !== "borrowed") return layer && { ...layer };
+  const { sourceTakeId: _sourceTakeId, ...values } = layer;
+  const source = borrowedShakeSource(shot, take);
+  const sourceLayers = source && cameraLayerRecord(source);
+  return { ...values, ...(source ? { source: { keys: keyRecords(source), ...(sourceLayers ? { layers: sourceLayers } : {}) } } : {}) };
+};
+
 export const upstreamPassRecord = (shot: Shot, spec: RenderPassSpec): Record<string, unknown> => {
   const take = selectedTake(shot);
   const layers = take ? cameraLayerRecord(take) : undefined;
   const recordedProjection = take ? recordedCameraProjection(take) : undefined;
+  const handheld = take ? handheldRecord(shot, take) : undefined;
   return {
     durationFrames: shot.time.durationFrames,
     subjects: shot.subjects.map(subjectContent),
     camera: {
       interpolation: shot.camera.interpolation,
       lens: lensRecord(shot.camera.lens),
-      keys: take
-        ? byFrame(take.keys).map((key) => ({
-            frame: key.frame,
-            position: key.position,
-            rotation: key.rotation,
-            focalLengthMm: key.focalLengthMm,
-            ...(key.focusDistanceM !== undefined ? { focusDistanceM: key.focusDistanceM } : {}),
-            ...(key.aperture !== undefined ? { aperture: key.aperture } : {}),
-          }))
-        : [],
+      keys: take ? keyRecords(take) : [],
       ...(layers ? { layers } : {}),
       ...(recordedProjection ? { recordedProjection } : {}),
+      ...(handheld ? { handheld } : {}),
     },
     spec: { width: spec.width, height: spec.height, near: spec.near, far: spec.far },
   };

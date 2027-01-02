@@ -1,0 +1,16 @@
+{
+ "hue_share": 0.0,
+ "hue_share_max_frame": 0.0,
+ "hue_degrees": [
+  290.0,
+  340.0
+ ],
+ "right_minus_left": -0.12229897857954104,
+ "background_share": 0.854430183531746,
+ "frames": 48,
+ "label": "R3s1face",
+ "seed": 0,
+ "shot": "eval-p-occlude",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-p-occlude-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-probes/eval-p-occlude-h3-R3s1face-s0.mp4"
+}

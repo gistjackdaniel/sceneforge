@@ -1,0 +1,17 @@
+{
+ "note": "The recipe of Generate video in the editor (apps/editor/server/h3Jobs.ts): R2g5pf, the generation default since 2026-12-16 (docs/research/2026-12-14-proxy-reference.md). Depth 1.0 and the gray previz 0.5 on the control branch, the bundle's clean plate at frame 0 as the room's picture, and the facing sentence read from the manifest. The same args as the R2g5pf recipe of the lab queues, so an editor clip and a queue clip of one bundle and seed are the same run. The cast comes from cast-registry.json by the scene's asset pins.",
+ "name": "R2g5pf",
+ "args": [
+  "--video",
+  "none",
+  "--control",
+  "depth:1.0",
+  "--control",
+  "gray:0.5",
+  "--room-plate",
+  "0",
+  "--pdd",
+  "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+  "--facing"
+ ]
+}

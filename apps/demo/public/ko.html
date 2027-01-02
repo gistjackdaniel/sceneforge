@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RealGen.der 수정 데모</title>
-<meta name="claude:search" content="AI로 만든 영상에서 고친 곳만 다시 만드는 RealGen.der의 데모 페이지. 전후 비교 영상, 바뀐 픽셀 지도, 배우와 상자를 옮기면 두 카메라의 수정 영역이 함께 계산되는 3D 교실 씬이 있다.">
+<title>RealGen.der 데모: 영상 수정과 샷 연출</title>
+<meta name="claude:search" content="AI로 만든 영상에서 고친 곳만 다시 만드는 RealGen.der의 데모 페이지. 전후 비교 영상, 바뀐 픽셀 지도, 배우와 상자를 옮기면 두 카메라의 수정 영역이 함께 계산되는 3D 교실 씬, AI 두 팀과 회의하며 새 샷을 연출하는 제작실이 있다.">
 <meta name="description" content="승인받은 AI 영상에서 배우의 동작만 바꾸고 나머지 화면은 그대로 둡니다. 실제 생성 결과와 직접 만져 보는 3D 씬.">
 <meta property="og:title" content="RealGen.der: 고친 곳만 다시 만드는 AI 영상">
 <meta property="og:description" content="배우의 동작만 바꾸고 나머지 화면은 그대로 둡니다.">
@@ -19,7 +19,11 @@
 <header class="band top"><b>RealGen.der</b><nav><a href="#proof">측정 결과</a><a href="#scene">3D 씬</a><a href="#status">확인한 범위</a><a href="#contact">문의</a><a href="./" lang="en" hreflang="en">English</a></nav></header>
 
 <main>
-<section class="band hero">
+<section class="band hero" id="edit">
+  <nav class="demos" aria-label="데모 두 가지">
+    <a href="#edit"><b>완성된 영상 고치기</b>동작 하나만 바꾸고 나머지 화면은 그대로 둡니다</a>
+    <a href="#crew"><b>새 샷 연출하기</b>AI 두 팀과 회의해서 샷을 정하고 만듭니다</a>
+  </nav>
   <div class="lead">
     <h1>남자의 동작만 바꿨습니다.<br>나머지 화면은 그대로입니다.</h1>
     <p>AI 영상은 한 곳만 고치려 해도 화면 전체가 달라지곤 합니다. RealGen.der는 영상 뒤에 있는 3D 씬에서 바뀔 곳을 찾아 그 부분만 다시 만듭니다.</p>
@@ -78,11 +82,19 @@
   </ol>
 </section>
 
+<section class="band dark" id="crew">
+  <h2>AI 두 팀과 회의하며 새 샷을 연출합니다</h2>
+  <p>감독은 관객이 느껴야 할 것을 글로 씁니다. 한 팀은 3D 씬과 연기를 준비하고, 다른 팀은 룩을 제안합니다. 두 팀이 안을 하나씩 씬에 맞춰 따져 본 뒤 감독에게 올리고, 감독이 채택한 안은 영상 모델이 읽는 글이 됩니다.</p>
+  <video class="film" controls preload="none" playsinline width="1920" height="1080" poster="media/crew-room-ko.jpg" src="media/crew-room-ko.mp4" aria-label="제작실에서 샷 하나를 연출하는 과정"></video>
+  <div class="row"><a class="btn go" href="crew-room/?lang=ko&amp;from=start">제작실 직접 해 보기</a><a class="btn" href="crew-room/?lang=ko">완성된 샷 열기</a></div>
+  <p class="note">2026년 12월 25일에 실제로 한 회의와 그때 만든 컷을 다시 재생하므로 AI를 부르지 않습니다. 컴퓨터 화면이 필요하고, 약 35MB를 내려받습니다.</p>
+</section>
+
 <section class="band" id="status">
   <h2>지금까지 확인한 것과 남은 것</h2>
   <div class="status">
-    <div><h3>실제 생성으로 확인</h3><ul><li>배우의 동작 바꾸기</li><li>바닥에 놓인 물체 지우기</li><li>수정 영역 밖의 변화 측정</li></ul></div>
-    <div><h3>결과를 다듬는 중</h3><ul><li>물체 새로 놓기. 물체는 들어가지만 합친 경계가 보이는 프레임이 있습니다.</li></ul></div>
+    <div><h3>실제 생성으로 확인</h3><ul><li>배우의 동작 바꾸기</li><li>바닥에 놓인 물체 지우기</li><li>수정 영역 밖의 변화 측정</li><li>AI 두 팀과 샷 하나를 빈 씬부터 완성된 컷까지 연출하기</li></ul></div>
+    <div><h3>결과를 다듬는 중</h3><ul><li>물체 새로 놓기. 물체는 들어가지만 합친 경계가 보이는 프레임이 있습니다.</li><li>AI 두 팀이 청하는 그림자, 숨, 소리. 지금까지 만든 샷 하나에서는 그림자와 숨, 손 떨어지는 소리가 빠졌습니다.</li></ul></div>
     <div><h3>아직 확인하지 않음</h3><ul><li>같은 수정을 여러 컷에 함께 생성하기</li><li>배우 위치를 옮긴 뒤 가려진 부분 생성하기</li><li>다른 샷과 실제 광고 컷에서의 결과</li></ul></div>
   </div>
   <p class="note">카메라나 조명을 바꾸면 화면 전체가 달라지므로 이 방식의 대상이 아닙니다.</p>
@@ -95,7 +107,7 @@
 </main>
 
 <footer class="band foot"><div><b>RealGen.der</b><p>SceneForge 팀이 만듭니다.</p></div>
-<p><a href="https://github.com/gistjackdaniel/sceneforge">GitHub 저장소</a><br><a href="https://github.com/gistjackdaniel/sceneforge/blob/feat/shot-record/docs/research/2026-12-08-moat-units.md">실험 기록</a></p>
+<p><a href="https://github.com/gistjackdaniel/sceneforge">GitHub 저장소</a><br><a href="https://github.com/gistjackdaniel/sceneforge/blob/main/docs/research/2026-12-08-moat-units.md">실험 기록</a></p>
 <p class="note">교실 모델: Christophe Seux, CC0. 등장인물은 실존하지 않는 합성 인물입니다.</p></footer>
 <script type="module" src="player.js"></script>
 <script type="module" src="scene.js"></script>

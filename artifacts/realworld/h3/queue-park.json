@@ -1,0 +1,30 @@
+{
+ "note": "Realistic world park: R2g5pf with one three-view sheet per actor; the room picture is the plate of the photo world.",
+ "recipes": {
+  "R2g5pfs": {
+   "cast": "artifacts/realworld/h3/cast-park.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5pfs",
+   "shot": "eval-rw-park",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

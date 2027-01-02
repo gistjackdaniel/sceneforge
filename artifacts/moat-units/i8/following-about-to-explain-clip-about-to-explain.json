@@ -1,0 +1,20 @@
+{
+ "label": "about-to-explain-vs-about-to-explain",
+ "video": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/about-to-explain/runs/eval-k1-high-h3-R2g5p-s0.mp4",
+ "take": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/about-to-explain/eval-k1-high-h3-ref2va-conditions.tar",
+ "without": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/composed/eval-k1-high-h3-ref2va-conditions.tar",
+ "actor": "inst_fixture_actor_a",
+ "span": [
+  60,
+  192
+ ],
+ "take_followed": 0.9795918367346939,
+ "take_samples": 49,
+ "move_threshold_px": 38.698837191833036,
+ "wrist_lag_frames": -5,
+ "wrist_lag_r": 0.7391747579056286,
+ "detected_frames": 132,
+ "frames": 132,
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 27.615224665
+}

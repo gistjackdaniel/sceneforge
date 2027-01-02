@@ -1,0 +1,39 @@
+{
+ "pck_body": 0.7736296296296297,
+ "pck_hands": 0.7143062959227777,
+ "lag_frames_median_abs": 1.0,
+ "pck_threshold_px": 77.39767438366607,
+ "actors": {
+  "inst_fixture_actor_a": {
+   "pck_body": 0.9956578376031263,
+   "visible_body": 2303,
+   "pck_hands": 0.9931972789115646,
+   "visible_hands": 4410,
+   "detection_rate": 1.0,
+   "lag_frames": 1,
+   "lag_r": 0.9582625228754473,
+   "facing_agreement": 1.0,
+   "facing_pairs": 384,
+   "truth_facing_camera": 1.0
+  },
+  "inst_fixture_actor_b": {
+   "pck_body": 0.2966417910447761,
+   "visible_body": 1072,
+   "pck_hands": 0.22836823389964442,
+   "visible_hands": 2531,
+   "detection_rate": 0.8020833333333334,
+   "lag_frames": 1,
+   "lag_r": -0.07803553928606116,
+   "facing_agreement": 1.0,
+   "facing_pairs": 204,
+   "truth_facing_camera": 0.0
+  }
+ },
+ "label": "R3s1face",
+ "seed": 0,
+ "shot": "eval-h-cross",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-h-cross-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-probes/eval-h-cross-h3-R3s1face-s0.mp4",
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 45.303183268
+}

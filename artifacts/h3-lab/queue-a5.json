@@ -1,0 +1,68 @@
+{
+ "note": "A5 clips not made on the RTX 5080. If the machine gap of queue-facing.json is over the seed gap, add the shots the 5080 already made and judge the lab clips alone. H3 adapter plan, lab handover.",
+ "recipes": {
+  "R3s1": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  },
+  "R4": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7:0.6",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R4",
+   "shot": "eval-both-orbit",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R4",
+   "shot": "eval-e-move",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R4",
+   "shot": "eval-e-cross",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-e-move",
+   "seeds": [
+    0
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-e-cross",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

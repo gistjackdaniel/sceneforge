@@ -1,0 +1,70 @@
+{
+ "note": "Facing sentence on the two shots with a back-facing actor, both arms on one machine. Seed 0 of both arms also ran on the RTX 5080 (NVFP4 text encoder), so those clips measure the machine gap. 2026-12-06 probes, next step 1.",
+ "recipes": {
+  "R3s1": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  },
+  "R3s1face": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "pose_visible:0.7",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+    "--facing"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R3s1",
+   "shot": "eval-h-cross",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1face",
+   "shot": "eval-h-cross",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "recipe": "R3s1face",
+   "shot": "eval-p-occlude",
+   "seeds": [
+    0,
+    1,
+    2
+   ]
+  }
+ ]
+}

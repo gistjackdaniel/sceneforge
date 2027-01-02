@@ -1,0 +1,52 @@
+{
+ "pck_body": 0.1946082561078349,
+ "pck_hands": 0.10298964218455745,
+ "lag_frames_median_abs": 12.0,
+ "pck_threshold_px": 77.39767438366607,
+ "actors": {
+  "inst_fixture_actor_a": {
+   "pck_body": 0.2647610121836926,
+   "visible_body": 2134,
+   "pck_hands": 0.08123000355492357,
+   "visible_hands": 5626,
+   "detection_rate": 0.9739583333333334,
+   "lag_frames": -12,
+   "lag_r": 0.2041799116767253,
+   "facing_agreement": 0.0,
+   "facing_pairs": 374,
+   "truth_facing_camera": 0.0,
+   "center_error_px": 84.74665766333416,
+   "center_within": 0.03208556149732621,
+   "center_frames": 187,
+   "action_followed": 0.0,
+   "action_keypoints": 33,
+   "action_frames": 24,
+   "visibility": "manifest"
+  },
+  "inst_fixture_actor_b": {
+   "pck_body": 0.08969866853538892,
+   "visible_body": 1427,
+   "pck_hands": 0.1456445993031359,
+   "visible_hands": 2870,
+   "detection_rate": 1.0,
+   "lag_frames": 12,
+   "lag_r": 0.861683805968441,
+   "facing_agreement": 0.9427083333333334,
+   "facing_pairs": 384,
+   "truth_facing_camera": 1.0,
+   "center_error_px": 108.04069428732676,
+   "center_within": 0.4010416666666667,
+   "center_frames": 192,
+   "action_followed": 1.0,
+   "action_keypoints": 55,
+   "action_frames": 31,
+   "visibility": "manifest"
+  }
+ },
+ "label": "R3b",
+ "seed": 0,
+ "shot": "eval-p-occlude",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-p-occlude-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-a5/eval-p-occlude-h3-R3b-s0.mp4",
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)"
+}

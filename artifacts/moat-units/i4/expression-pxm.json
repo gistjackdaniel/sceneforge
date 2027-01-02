@@ -1,0 +1,23 @@
+{
+ "label": "pxm",
+ "bundle": ".local\\i4\\bundles\\eval-x2-close-h3-ref2va-conditions.tar",
+ "video": ".local/i4/runs/eval-x2-close-h3-R2g5pxm-s0.mp4",
+ "actors": {
+  "inst_fixture_actor_a": {
+   "frames": 192,
+   "detected_share": 1.0,
+   "expressions": {
+    "looks surprised, brows raised and mouth open": {
+     "corr": 0.5442450305307163,
+     "lag_s": -0.4166666666666667,
+     "span_contrast": 0.14746419735074406
+    },
+    "smiles": {
+     "corr": 0.23551574255185803,
+     "lag_s": 0.125,
+     "span_contrast": 0.2254677792589468
+    }
+   }
+  }
+ }
+}

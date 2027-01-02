@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { readImportedShotWorld } from "../../application/services/importShotWorld";
+import { tr } from "../../domain/language";
 import { importedActorHash } from "../../domain/worlds/photoActor";
 import { readGeometry } from "../../infrastructure/persistence/geometryStore";
 import { disposeMeshResources } from "../../infrastructure/renderers/disposeMeshResources";
@@ -31,7 +32,34 @@ import { smplxJointForRigPart } from "../../domain/performance/rigJoints";
 import { JointPickPriority } from "../../presentation/pose/pickPriority";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { bindViewportActorMotion, type ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
+import { ConditionBodyMesh } from "../../presentation/viewport/conditionBodyMesh";
+import { StillRenderer } from "../../infrastructure/renderers/stillRenderer";
 import { readGlbRig, type GlbRigRead } from "./readSkinnedMesh";
+import { bodyLength, mannequin, standing, type Joints } from "../../domain/render/conditionBody";
+import { ConditionPassRenderer, instanceColor, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
+import { poseFrame } from "../../domain/render/poseKeypoints";
+import type { ProxyDetail } from "../../domain/shot/types";
+
+export type ConditionCaptureSession = {
+  /** `detail` is what an actor was rendered at: `high` when its rig cannot carry the stand-in body it was asked for. */
+  instances: ReadonlyArray<Pick<ConditionInstance, "persistentId" | "role"> & { detail?: ProxyDetail }>;
+  bounds: ConditionBounds;
+  /**
+   * Renders the shot camera's view through `intrinsics`, pixels at the session size.
+   * Undefined until the viewport shows shot-local `time`.
+   */
+  frame(time: number, intrinsics: { fx: number; fy: number; cx: number; cy: number }): ConditionFrame | undefined;
+  dispose(): void;
+};
+export type OpenConditionCapture = (input: { width: number; height: number; detail: (persistentId: string) => ProxyDetail }) => ConditionCaptureSession;
+
+/** Looks at the open world without moving the view or the shot. */
+export type WorldProbe = {
+  /** The shot at shot-local `time` through another camera, as a JPEG data URL. Undefined until the viewport shows that time. */
+  still(time: number, camera: Pick<StageCameraPose, "position" | "quaternion" | "projection">, size: readonly [number, number]): string | undefined;
+  /** Metres from a point to the world's nearest surface along a direction, at most `upTo`. */
+  clear(from: Vec3, direction: Vec3, upTo: number): number;
+};
 
 export interface StageObjectTransform {
   id: string;
@@ -84,6 +112,8 @@ interface StageSceneApi {
   camera: THREE.PerspectiveCamera;
   orbit: OrbitControls;
   transform: TransformControls;
+  /** Moves the target of the hand or foot constraint selected on the Kimodo timeline. */
+  kimodoTransform: TransformControls;
   renderer: THREE.WebGLRenderer;
   objects: Map<string, THREE.Object3D>;
   objectKinds: Map<string, "actor" | "prop" | "light" | "camera">;
@@ -110,6 +140,8 @@ interface StageSceneApi {
 interface StageViewportProps {
   sceneObjects?: SceneObject[];
   actorMotion?: ReadonlyMap<string, ViewportActorMotion>;
+  /** Expressions from the shot's face tracks at the current frame, by subject. The webcam overrides its subject's. */
+  actorFaces?: ReadonlyMap<string, LiveFaceFrame>;
   liveFace?: RefObject<LiveFaceFrame | null>;
   onActorSupport?: (id: string, support: { body: boolean; face: boolean } | null) => void;
   selectedId?: string;
@@ -160,12 +192,27 @@ interface StageViewportProps {
   captureSignal?: number;
   focusSignal?: number;
   resetSignal?: number;
-  /** Kimodo waypoints and the generated root path of the actor being directed, in shot metres. */
-  kimodoOverlay?: { waypoints: ReadonlyArray<{ frame: number; position: Vec3 }>; path: readonly Vec3[] };
+  /**
+   * Kimodo waypoints, pose constraints and the generated root path of the actor being directed, in shot metres.
+   * A full-body constraint marks its hips; a hand or foot constraint marks its effector's target.
+   */
+  kimodoOverlay?: {
+    waypoints: ReadonlyArray<{ frame: number; position: Vec3 }>;
+    constraints: ReadonlyArray<{ label: string; position: Vec3; effector: boolean; selected: boolean }>;
+    path: readonly Vec3[];
+  };
+  /** Set while a hand or foot constraint is selected: a translate gizmo on its sphere reports where it is dropped. */
+  onKimodoTarget?: (position: Vec3) => void;
   /** Set while placing waypoints: a click on the ground reports its point instead of selecting. */
   onGroundPick?: (point: Vec3) => void;
   /** The pose of an actor steered live, read every animation frame without re-rendering the panel. */
   liveMotion?: RefObject<{ subjectId: string; pose: ViewportActorMotion } | null>;
+  /** Filled while the viewport is mounted. Opens a condition render of the shot camera's view. */
+  conditionCapture?: { current: OpenConditionCapture | null };
+  /** Filled while the viewport is mounted. */
+  worldProbe?: { current: WorldProbe | null };
+  /** The shot has no camera and nobody places one by hand here, so the camera to drag is not drawn. */
+  withoutCamera?: boolean;
 }
 
 const disposeObject = (object: THREE.Object3D) => object.traverse((child) => {
@@ -299,6 +346,7 @@ const applyRecordLook = (camera: THREE.PerspectiveCamera, dx: number, dy: number
 export const StageViewport = ({
   sceneObjects = [], selectedId, showCameraPreview = false, readOnly = false,
   actorMotion,
+  actorFaces,
   liveFace,
   onActorSupport,
   lighting = { intensity: 1.2, color: "#ffffff" },
@@ -338,8 +386,12 @@ export const StageViewport = ({
   focusSignal = 0,
   resetSignal = 0,
   kimodoOverlay,
+  onKimodoTarget,
   onGroundPick,
   liveMotion,
+  conditionCapture,
+  worldProbe,
+  withoutCamera,
 }: StageViewportProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef(showCameraPreview);
@@ -355,11 +407,14 @@ export const StageViewport = ({
   const onJointRotateCommitRef = useRef(onJointRotateCommit);
   const onLiveCameraPoseRef = useRef(onLiveCameraPose);
   const actorMotionRef = useRef(actorMotion);
+  const actorFacesRef = useRef(actorFaces);
   const liveFaceRef = useRef(liveFace);
   const onActorSupportRef = useRef(onActorSupport);
   const cameraLockedRef = useRef(cameraLocked);
   const groundPickRef = useRef(onGroundPick);
   groundPickRef.current = onGroundPick;
+  const kimodoTargetRef = useRef(onKimodoTarget);
+  kimodoTargetRef.current = onKimodoTarget;
   const liveMotionRef = useRef(liveMotion);
   liveMotionRef.current = liveMotion;
   onTransformCommitRef.current = onTransformCommit;
@@ -370,6 +425,7 @@ export const StageViewport = ({
   onJointRotateCommitRef.current = onJointRotateCommit;
   onLiveCameraPoseRef.current = onLiveCameraPose;
   actorMotionRef.current = actorMotion;
+  actorFacesRef.current = actorFaces;
   liveFaceRef.current = liveFace;
   onActorSupportRef.current = onActorSupport;
   cameraLockedRef.current = cameraLocked;
@@ -411,7 +467,7 @@ export const StageViewport = ({
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(width, height);
     renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.domElement.setAttribute("aria-label", "편집 가능한 3D 샷");
+    renderer.domElement.setAttribute("aria-label", tr("편집 가능한 3D 샷", "Editable 3D shot"));
     container.appendChild(renderer.domElement);
 
     const orbit = new OrbitControls(camera, renderer.domElement);
@@ -421,6 +477,9 @@ export const StageViewport = ({
     const transform = new TransformControls(camera, renderer.domElement);
     transform.setMode("translate");
     scene.add(transform.getHelper());
+    const kimodoTransform = new TransformControls(camera, renderer.domElement);
+    kimodoTransform.setMode("translate");
+    scene.add(kimodoTransform.getHelper());
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.45));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -525,6 +584,7 @@ export const StageViewport = ({
       camera,
       orbit,
       transform,
+      kimodoTransform,
       renderer,
       objects,
       objectKinds,
@@ -697,6 +757,12 @@ export const StageViewport = ({
       }
     });
     renderer.domElement.addEventListener("pointerdown", pickObject);
+    kimodoTransform.addEventListener("dragging-changed", (event) => {
+      api.dragging = Boolean(event.value);
+      api.orbit.enabled = !api.dragging && workspaceRef.current === "build" && toolRef.current === "navigate";
+      const target = kimodoTransform.object;
+      if (!api.dragging && target) kimodoTargetRef.current?.([target.position.x, target.position.y, target.position.z]);
+    });
     const onPointerMoveGizmo = (event: PointerEvent) => {
       if (!api.cameraDrag || workspaceRef.current !== "build") return;
       const dx = event.clientX - api.cameraDrag.startX;
@@ -805,6 +871,124 @@ export const StageViewport = ({
     renderer.domElement.addEventListener("pointerup", onPointerUpLook);
     renderer.domElement.addEventListener("pointermove", onPointerMoveLook);
 
+    const shotHelpers = () => [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(),
+      kimodoTransform.getHelper(), grid,
+      ...Array.from(objects.values()).filter((object) => object.userData.marker)];
+    const openConditionCapture: OpenConditionCapture = ({ width, height, detail }) => {
+      const subjects = [...objects.entries()]
+        .filter(([id, object]) => object.visible && !object.userData.marker && objectKinds.get(id) !== "camera")
+        .sort(([left], [right]) => (left < right ? -1 : 1))
+        .map(([id, root]): ConditionInstance => ({ persistentId: id, role: objectKinds.get(id) === "actor" ? "actor" : "object", root }));
+      const placed: ConditionInstance[] = [{ persistentId: "room", role: "room", root: api.worldRoot ?? floor }, ...subjects];
+      const passes = new ConditionPassRenderer(renderer, width, height);
+      const bounds = ConditionPassRenderer.bounds(placed);
+      const point = new THREE.Vector3();
+      const frameMatrix = new THREE.Matrix4();
+      /** The stand-in body of an actor below detail `high`, or undefined when the rig lacks the joints it is built on. */
+      const standIn = (wanted: ProxyDetail, persistentId: string, placement: THREE.Object3D, joint: Joints) => {
+        const binding = api.actorBindings.get(persistentId);
+        if (wanted === "high" || !binding) return undefined;
+        const rest: Joints = (name) => binding.restJoints.get(name)?.toArray();
+        const size = bodyLength(rest);
+        if (size === undefined) return undefined;
+        const stood = standing(rest);
+        const mesh = new ConditionBodyMesh();
+        mesh.group.visible = false;
+        scene.add(mesh.group);
+        return {
+          mesh,
+          pose: () => {
+            binding.root.updateWorldMatrix(true, false);
+            frameMatrix.copy(binding.root.matrixWorld);
+            const length = size * point.setFromMatrixScale(frameMatrix).y;
+            if (wanted === "mid") {
+              mesh.set(mannequin(joint, length));
+              return;
+            }
+            // The low body stands on the actor's floor: the root's rise and fall belongs to the joints it does not carry.
+            frameMatrix.elements[13] = placement.getWorldPosition(point).y;
+            mesh.set(mannequin((name) => {
+              const local = stood(name);
+              return local && point.fromArray(local).applyMatrix4(frameMatrix).toArray();
+            }, length));
+          },
+        };
+      };
+      const actors = placed.flatMap((instance, index) => {
+        if (instance.role !== "actor") return [];
+        // Joints come from the rig's own bones by SOMA name, so fingertips and eyes are there too.
+        const bones = new Map<string, THREE.Bone>();
+        instance.root.traverse((node) => {
+          if (node instanceof THREE.Bone) bones.set(node.name.replace(/^mixamorig\d*:?/, ""), node);
+        });
+        const joint: Joints = (name) => bones.get(name)?.getWorldPosition(point).toArray();
+        const wanted = detail(instance.persistentId);
+        const body = standIn(wanted, instance.persistentId, instance.root, joint);
+        return [{ persistentId: instance.persistentId, color: instanceColor(index + 1), joint, detail: body ? wanted : "high", placement: instance.root, body }];
+      });
+      const bodies = actors.flatMap(({ placement, body }) => (body ? [{ ...body, placement }] : []));
+      const instances = placed.map((instance) => ({ ...instance, root: bodies.find((body) => body.placement === instance.root)?.mesh.group ?? instance.root }));
+      return {
+        instances: placed.map(({ persistentId, role }) => ({ persistentId, role, detail: actors.find((actor) => actor.persistentId === persistentId)?.detail })),
+        bounds,
+        frame: (time, intrinsics) => {
+          if (lastPlayheadRef.current !== time) return undefined;
+          // The bundle carries neutral faces at every detail. Expressions travel in the performance stream.
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), null);
+          const hidden = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : []), ...bodies.map((body) => body.placement)];
+          updateCameraProjection(helperCam, { width, height, ...intrinsics });
+          for (const body of bodies) {
+            body.pose();
+            body.mesh.group.visible = true;
+          }
+          try {
+            const rendered = passes.render({ scene, camera: helperCam, instances, hidden, bounds });
+            const { people, pose, poseVisible } = poseFrame({
+              width, height, camera: rendered.camera, depth: rendered.channels.depth, instance: rendered.channels.instance,
+              actors,
+            });
+            return { channels: { ...rendered.channels, pose, pose_visible: poseVisible }, camera: rendered.camera, people };
+          } finally {
+            for (const body of bodies) body.mesh.group.visible = false;
+            updateCameraProjection(helperCam, shotProjectionRef.current);
+          }
+        },
+        dispose: () => {
+          passes.dispose();
+          for (const body of bodies) body.mesh.dispose();
+        },
+      };
+    };
+    if (conditionCapture) conditionCapture.current = openConditionCapture;
+
+    const stills = new StillRenderer(renderer);
+    const probeCamera = new THREE.PerspectiveCamera(50, 16 / 9, 0.05, camera.far);
+    const probeRay = new THREE.Raycaster();
+    if (worldProbe) {
+      worldProbe.current = {
+        still: (time, pose, size) => {
+          if (lastPlayheadRef.current !== time) return undefined;
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), actorFacesRef.current?.get(id) ?? null);
+          probeCamera.position.fromArray(pose.position);
+          probeCamera.quaternion.fromArray(pose.quaternion ?? [0, 0, 0, 1]);
+          updateCameraProjection(probeCamera, pose.projection);
+          const shown = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])].filter((helper) => helper.visible);
+          for (const helper of shown) helper.visible = false;
+          try {
+            return stills.render(scene, probeCamera, size);
+          } finally {
+            for (const helper of shown) helper.visible = true;
+          }
+        },
+        clear: (from, direction, upTo) => {
+          if (!api.worldRoot) return upTo;
+          probeRay.set(new THREE.Vector3().fromArray(from), new THREE.Vector3().fromArray(direction).normalize());
+          probeRay.far = upTo;
+          return probeRay.intersectObject(api.worldRoot, true)[0]?.distance ?? upTo;
+        },
+      };
+    }
+
     let lastFrame = performance.now();
     let frameId = 0;
     const animate = () => {
@@ -834,9 +1018,10 @@ export const StageViewport = ({
         orbit.update();
       }
       if (!api.dragging) {
-        const expression = liveFaceRef.current?.current ?? null;
+        const live = liveFaceRef.current?.current ?? null;
         const steered = liveMotionRef.current?.current;
         for (const [id, binding] of api.actorBindings) {
+          const expression = live?.subjectId === id ? live : actorFacesRef.current?.get(id) ?? live;
           binding.update(id, steered?.subjectId === id ? steered.pose : actorMotionRef.current?.get(id), expression);
         }
       }
@@ -847,8 +1032,7 @@ export const StageViewport = ({
       if (previewRef.current && workspaceRef.current === "build") {
         const previewWidth = Math.min(280, size.x * 0.32);
         const previewHeight = previewWidth / outputAspectRef.current;
-        const helpers = [shotBody, frustumHelper, pathLine, lookAtLine, playheadMarker, keyframeGroup, kimodoGroup, transform.getHelper(), grid,
-          ...Array.from(objects.values()).filter((object) => object.userData.marker)];
+        const helpers = shotHelpers();
         const visibility = helpers.map((helper) => helper.visible);
         helpers.forEach((helper) => { helper.visible = false; });
         renderer.setViewport(size.x - previewWidth - 16, 16, previewWidth, previewHeight);
@@ -878,6 +1062,9 @@ export const StageViewport = ({
     resizeObserver.observe(container);
 
     return () => {
+      if (conditionCapture) conditionCapture.current = null;
+      if (worldProbe) worldProbe.current = null;
+      stills.dispose();
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("keydown", onKeyDown);
@@ -894,6 +1081,7 @@ export const StageViewport = ({
       renderer.domElement.removeEventListener("pointermove", onPointerMoveGizmo);
       renderer.domElement.removeEventListener("pointerup", onPointerUpGizmo);
       transform.dispose();
+      kimodoTransform.dispose();
       orbit.dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);
@@ -1044,7 +1232,12 @@ export const StageViewport = ({
 
   useEffect(() => {
     const api = sceneApiRef.current;
-    if (!api || !cameraPose || api.dragging) {
+    if (!api || api.dragging) {
+      return;
+    }
+    if (!cameraPose) {
+      // The actors still follow the playhead, and the crew's stills wait for it.
+      lastPlayheadRef.current = playheadFrame;
       return;
     }
     if (workspace === "record" && (cameraLocked || playheadFrame !== lastPlayheadRef.current)) {
@@ -1093,13 +1286,13 @@ export const StageViewport = ({
     if (!api) {
       return;
     }
-    api.shotBody.visible = workspace === "build";
+    api.shotBody.visible = workspace === "build" && !withoutCamera;
     api.frustumHelper.visible = cameraViz.frustum && workspace === "build";
     api.keyframeGroup.visible = cameraViz.keyframeMarkers && workspace === "build";
     api.pathLine.visible = cameraViz.path && pathSamples.length > 1 && workspace === "build";
     api.lookAtLine.visible = Boolean(cameraViz.lookAtLine && lookAtTargetId) && workspace === "build";
     api.playheadMarker.visible = (cameraViz.path || cameraViz.keyframeMarkers) && workspace === "build";
-    api.cameraGizmo.visible = workspace === "build" && !readOnly;
+    api.cameraGizmo.visible = workspace === "build" && !readOnly && !withoutCamera;
 
     api.keyframeGroup.children.forEach((child) => {
       if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
@@ -1152,7 +1345,7 @@ export const StageViewport = ({
         lookTarget.position.clone(),
       ]);
     }
-  }, [keyframes, playheadFrame, cameraViz, pathSamples, pathColors, lookAtTargetId, workspace, cameraPose]);
+  }, [keyframes, playheadFrame, cameraViz, pathSamples, pathColors, lookAtTargetId, workspace, cameraPose, withoutCamera]);
 
   useEffect(() => {
     const api = sceneApiRef.current;
@@ -1166,15 +1359,7 @@ export const StageViewport = ({
       material.dispose();
     });
     group.clear();
-    for (const point of kimodoOverlay?.waypoints ?? []) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.12, 0.2, 32),
-        new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(point.position[0], 0.02, point.position[2]);
-      ring.renderOrder = 10;
-      group.add(ring);
+    const label = (text: string, position: Vec3) => {
       const canvas = document.createElement("canvas");
       canvas.width = 256;
       canvas.height = 64;
@@ -1185,14 +1370,39 @@ export const StageViewport = ({
         context.fillStyle = "#1f1b2e";
         context.font = "600 30px sans-serif";
         context.textBaseline = "middle";
-        context.fillText(`2D Root @ ${point.frame}`, 12, 33);
+        context.fillText(text, 12, 33);
       }
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
-      label.scale.set(0.64, 0.16, 1);
-      label.position.set(point.position[0], 0.32, point.position[2]);
-      label.renderOrder = 11;
-      group.add(label);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
+      sprite.scale.set(0.64, 0.16, 1);
+      sprite.position.set(...position);
+      sprite.renderOrder = 11;
+      group.add(sprite);
+    };
+    for (const point of kimodoOverlay?.waypoints ?? []) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.12, 0.2, 32),
+        new THREE.MeshBasicMaterial({ color: 0x8b5cf6, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(point.position[0], 0.02, point.position[2]);
+      ring.renderOrder = 10;
+      group.add(ring);
+      label(`2D Root @ ${point.frame}`, [point.position[0], 0.32, point.position[2]]);
     }
+    let target: THREE.Object3D | undefined;
+    for (const constraint of kimodoOverlay?.constraints ?? []) {
+      const marker = new THREE.Mesh(
+        constraint.effector ? new THREE.SphereGeometry(0.06, 16, 12) : new THREE.OctahedronGeometry(0.09),
+        new THREE.MeshBasicMaterial({ color: constraint.selected ? 0x22d3ee : constraint.effector ? 0xf59e0b : 0x10b981, depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      marker.position.set(...constraint.position);
+      marker.renderOrder = 10;
+      group.add(marker);
+      label(constraint.label, [constraint.position[0], constraint.position[1] + 0.16, constraint.position[2]]);
+      if (constraint.selected && constraint.effector) target = marker;
+    }
+    if (target && kimodoTargetRef.current) api.kimodoTransform.attach(target);
+    else api.kimodoTransform.detach();
     const path = kimodoOverlay?.path ?? [];
     if (path.length > 1) {
       const line = new THREE.Line(
@@ -1202,7 +1412,7 @@ export const StageViewport = ({
       line.renderOrder = 9;
       group.add(line);
     }
-  }, [kimodoOverlay]);
+  }, [kimodoOverlay, Boolean(onKimodoTarget)]);
 
   useEffect(() => {
     const api = sceneApiRef.current;

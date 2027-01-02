@@ -1,0 +1,75 @@
+{
+ "backbone": "MiniMax H3 Ref2VA",
+ "models": {
+  "unet": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+  "clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+  "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+  "audio_vae": "minimax_h3_audio_vae_fp32.safetensors"
+ },
+ "comfyui_commit": "2d06125c9fa2706ce468ec85c30485fec8b9a691",
+ "graph": "video_minimax_h3_r2v template, PDD recipe",
+ "pdd": "MiniMax-H3-Ref2VA-Acc-8Step.safetensors",
+ "attention": "set by the running server",
+ "reference_video": null,
+ "video_channel": "none",
+ "seed": 0,
+ "steps": 8,
+ "pictures": [
+  {
+   "subject": "A",
+   "file": "artifacts/h3-a5/references/actor-a-s2.png",
+   "sha256": "447e8b887e871dd7137898b1369d03977fd60f9f34e4d6f782d8c136427d0e99"
+  },
+  {
+   "subject": "B",
+   "file": "artifacts/h3-a5/references/actor-b-s2.png",
+   "sha256": "f47c7f449c1e5283cbfa344d0b7aaf76c3306bd1e8bc9ca04f94947c378e2fb6"
+  },
+  {
+   "subject": "room",
+   "file": "artifacts/h3-a5/references/room-s1.png",
+   "sha256": "64e3cfae0837138bb7256ed629ca68f6b83492b5cbb9fca958a2b0f8a824af1c"
+  }
+ ],
+ "controls": [
+  {
+   "channel": "depth",
+   "strength": 1.0,
+   "end_percent": 1.0,
+   "video": "cb-eval-e1-box-depth-0d787511.mp4"
+  },
+  {
+   "channel": "pose_visible",
+   "strength": 0.7,
+   "end_percent": 1.0,
+   "video": "cb-eval-e1-box-pose_visible-0d787511.mp4"
+  }
+ ],
+ "sampler": "euler",
+ "scheduler": "pdd",
+ "prompt": "subject_definitions: <Subject 1> is the woman in the teal t-shirt, dark jeans and white sneakers, whose appearance comes from <Picture 1>. <Subject 2> is the man in the orange t-shirt, khaki trousers and brown shoes, whose appearance comes from <Picture 2>. <Subject 3> is an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks, whose look comes from <Picture 3>.\nsummary: [reference generation] One continuous 8-second shot in <Subject 3>: <Subject 1> and <Subject 2> move with natural, weighted body motion while the camera moves along a set path.\nretention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing. <Subject 2> (appears in [Shot 1]): fully_preserved - face, hairstyle, body shape and clothing. <Subject 3> (appears in [Shot 1]): partially_preserved - materials, colors and lighting; the furniture layout follows the shot.\ndetailed_description: [Shot 1] <Subject 1> is the woman in the teal t-shirt, dark jeans and white sneakers. <Subject 2> is the man in the orange t-shirt, khaki trousers and brown shoes. A box stands in <Subject 3> and does not move. From 0.0 s to 4.0 s, <Subject 1> stands in place and warmly waves their right hand high toward someone in front of them, then relaxes their arm. From 4.0 s to 8.0 s, <Subject 1> stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around. From 0.0 s to 1.0 s, <Subject 2> stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around. From 1.0 s to 5.0 s, <Subject 2> stands with hands at their sides, makes a deep polite forward bow, then slowly stands straight again. From 5.0 s to 8.0 s, <Subject 2> stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around. Arms, hands and fingers move naturally and the people shift their weight as real people do. The scene stays inside <Subject 3>.\noverall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, with no speech, continuing throughout the video.\nnon_diegetic_music: N/A",
+ "facing_text": false,
+ "prompt_delegates": [],
+ "edit": {
+  "anchor": {
+   "file": ".local\\camera-baseline\\runs\\h3-n1\\eval-e-move-h3-R3s1-s0.mp4",
+   "sha256": "e0667eb7dcaf4f22dadd7432a4e85e0e7a53cce01beb5df8af9dba007dc2f942"
+  },
+  "mask": {
+   "file": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-box-g32.mp4",
+   "sha256": "3cb91c5e37ac031b00d40e84d7821a4ded03b7d909c3d57532e1c79fd1e2bf0d"
+  }
+ },
+ "bundle": ".local\\camera-baseline\\bundles-n1\\eval-e1-box-h3-ref2va-conditions.tar",
+ "spec": "h3-ref2va",
+ "shot": "eval-e1-box",
+ "frames": 192,
+ "size": [
+  1344,
+  768
+ ],
+ "fps": 24,
+ "seconds": 948.059911600023,
+ "peak_gpu_memory_gb_all_processes": 15.4833984375,
+ "video": "eval-e1-box-h3-E1g32-s0.mp4"
+}

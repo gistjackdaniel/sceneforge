@@ -2,9 +2,11 @@ import { BackboneCameraBuilder } from "../rendering/backboneV01";
 import type { SensorPreset } from "../graph/lens";
 import { DEFAULT_CLIP_FPS } from "../timeline/timing";
 import { resolveVirtualKeyframes } from "./cameraTrack";
+import { applyShake, intentCutoffHz, lowpassPoses, proceduralShake, residualOffsets, sampleOffsets, scaleOffset, type CameraPose, type ShakeOffset } from "./handheld";
 import { detectTrackingLoss } from "./trackingContinuity";
 import { motionConditionGraph } from "./motionConditions";
-import type { CameraInterpolation, CameraTake, Quat, Shot, ShotCamera, TrackingState, Transform, Vec3 } from "./types";
+import { promptRecord } from "../crew/production";
+import type { CameraInterpolation, CameraKey, CameraTake, PosedSubject, Quat, Shot, ShotCamera, TrackingState, Transform, Vec3 } from "./types";
 
 /** The only frame rate recording and export may read. */
 export const readShotTimeFps = (shot: Pick<Shot, "time">): number => {
@@ -92,12 +94,15 @@ const catmullVec = (p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, amount: number): Vec
   catmull(p0[2], p1[2], p2[2], p3[2], amount),
 ];
 
-export const sampleCameraPose = (
-  take: CameraTake,
-  frame: number,
-  interpolation: CameraInterpolation,
-): { position: Vec3; rotation: Quat; focalLengthMm: number; focusDistanceM?: number; aperture?: number } => {
-  const keys = [...take.keys].sort((left, right) => left.frame - right.frame);
+type SampledCameraPose = { position: Vec3; rotation: Quat; focalLengthMm: number; focusDistanceM?: number; aperture?: number };
+
+const byFrame = (keys: readonly CameraKey[]): CameraKey[] => [...keys].sort((left, right) => left.frame - right.frame);
+
+export const sampleCameraPose = (take: CameraTake, frame: number, interpolation: CameraInterpolation): SampledCameraPose =>
+  poseOnKeys(byFrame(take.keys), frame, interpolation);
+
+/** {@link sampleCameraPose} on keys already sorted by frame, so a caller that samples many frames sorts once. */
+const poseOnKeys = (keys: readonly CameraKey[], frame: number, interpolation: CameraInterpolation): SampledCameraPose => {
   const first = keys[0];
   if (keys.length === 1 || frame <= first.frame) return first;
   const last = keys[keys.length - 1];
@@ -182,6 +187,11 @@ export type ResolveCameraTakeOptions = {
   frames?: readonly number[];
   /** Pixel size for K. Defaults to the take's stored image size. */
   imageSize?: readonly [number, number];
+  /**
+   * `all`, the default, lays the take's hand shake on its intent path. `intent` leaves the shake off: the keyed path,
+   * or where the layer splits the path ({@link intentCutoffHz}) the low-passed path.
+   */
+  layers?: "intent" | "all";
 };
 
 const asMat3 = (
@@ -237,16 +247,77 @@ const intrinsicsFor = (
   return { fx: K[0][0], fy: K[1][1], cx: K[0][2], cy: K[1][2], K };
 };
 
-const layeredKeys = (take: CameraTake): CameraTake["keys"] | undefined => {
+/** The take with its keys re-derived from its samples and layers, or undefined when that leaves no key. */
+const virtualTake = (take: CameraTake): CameraTake | undefined => {
   const keys = resolveVirtualKeyframes(take);
   if (keys.length === 0) return undefined;
-  return [keys[0], ...keys.slice(1)];
+  return { ...take, keys: [keys[0], ...keys.slice(1)] };
+};
+
+/** The recorded take a `borrowed` hand shake of `take` comes from. */
+export const borrowedShakeSource = (shot: Pick<Shot, "camera">, take: CameraTake): CameraTake | undefined => {
+  const layer = take.handheld;
+  if (layer?.kind !== "borrowed" || shot.camera.status !== "ready") return undefined;
+  return shot.camera.takes.find((item) => item.id === layer.sourceTakeId);
+};
+
+type PathSplit = { intent: readonly CameraPose[]; shake: readonly ShakeOffset[] };
+
+/** Splits by take object, then by shot clock and cutoff. A take is never changed in place, so its splits stay right. */
+const splits = new WeakMap<CameraTake, Map<string, PathSplit>>();
+
+/**
+ * A take's virtual path at every integer frame of the shot, split at `cutoffHz` into its low-passed intent and the
+ * shake left over. Computed once per take, shot clock, and cutoff.
+ */
+const splitPath = (take: CameraTake, shot: Pick<Shot, "time" | "camera">, cutoffHz: number): PathSplit => {
+  const key = `${shot.time.fps} ${shot.time.durationFrames} ${shot.camera.interpolation} ${cutoffHz}`;
+  const known = splits.get(take)?.get(key);
+  if (known) return known;
+  const virtual = virtualTake(take);
+  const keys = virtual && byFrame(virtual.keys);
+  const count = Math.max(0, Math.floor(shot.time.durationFrames));
+  const raw: CameraPose[] = keys
+    ? Array.from({ length: count }, (_, frame) => poseOnKeys(keys, frame, shot.camera.interpolation))
+    : [];
+  const intent = lowpassPoses(raw, shot.time.fps, cutoffHz);
+  const split = { intent, shake: residualOffsets(raw, intent) };
+  const byClock = splits.get(take) ?? new Map<string, PathSplit>();
+  byClock.set(key, split);
+  splits.set(take, byClock);
+  return split;
+};
+
+/** A per-frame path at a fractional frame: position lerped, rotation slerped, held past either end. */
+const pathAt = (path: readonly CameraPose[], frame: number): CameraPose => {
+  const index = Math.max(0, Math.min(path.length - 1, Math.floor(frame)));
+  const amount = Math.min(1, Math.max(0, frame - index));
+  const next = path[Math.min(path.length - 1, index + 1)];
+  if (amount === 0) return path[index];
+  return { position: mixVec(path[index].position, next.position, amount), rotation: slerp(path[index].rotation, next.rotation, amount) };
+};
+
+/** A take's hand shake at a time in seconds, or undefined when it has no layer. */
+const shakeOf = (take: CameraTake, shot: Pick<Shot, "time" | "camera">): ((seconds: number) => ShakeOffset) | undefined => {
+  const layer = take.handheld;
+  const fps = shot.time.fps;
+  if (!layer) return undefined;
+  if (layer.kind === "procedural") return (seconds) => proceduralShake(layer.profile, layer.seed, layer.gain, seconds);
+  if (layer.kind === "recorded") {
+    const { shake } = splitPath(take, shot, layer.cutoffHz);
+    return (seconds) => scaleOffset(sampleOffsets(shake, fps, seconds), layer.gain);
+  }
+  const source = borrowedShakeSource(shot, take);
+  if (!source) throw new Error(`Take ${take.id} borrows the hand shake of take ${layer.sourceTakeId}, which is not in the shot.`);
+  const { shake } = splitPath(source, shot, layer.cutoffHz);
+  return (seconds) => scaleOffset(sampleOffsets(shake, fps, seconds + layer.offsetSeconds), layer.gain);
 };
 
 /**
  * Original samples, then calibration, tracking-loss fill, drift correction, and
- * motion mapping, in that order. Each requested frame is the OpenCV c2w and
- * the intrinsics of that pose. The returned objects contain no id strings.
+ * motion mapping, in that order, then the take's hand shake at second `frame / fps`
+ * unless `layers` is `intent`. Frames may be fractional. Each requested frame is
+ * the OpenCV c2w and the intrinsics of that pose. The returned objects contain no id strings.
  * Viewport playback and recorded-take playback both call this.
  * A missing `Shot.time.fps` throws. This path does not use the display fallback.
  */
@@ -255,15 +326,20 @@ export const resolveCameraTakeFrames = (
   shot: Pick<Shot, "time" | "camera">,
   options?: ResolveCameraTakeOptions,
 ): ResolvedCameraFrame[] => {
-  readShotTimeFps(shot);
-  const keys = layeredKeys(take);
-  if (!keys) return [];
-  const virtual: CameraTake = { ...take, keys };
+  const fps = readShotTimeFps(shot);
+  const virtual = virtualTake(take);
+  if (!virtual) return [];
+  const keys = byFrame(virtual.keys);
+  const cutoffHz = intentCutoffHz(take);
+  const intentPath = cutoffHz === undefined ? undefined : splitPath(take, shot, cutoffHz).intent;
+  const shake = (options?.layers ?? "all") === "all" ? shakeOf(take, shot) : undefined;
   const frames = options?.frames ?? Array.from({ length: Math.max(0, Math.floor(shot.time.durationFrames)) }, (_, frame) => frame);
   return frames.map((frame) => {
-    const pose = sampleCameraPose(virtual, frame, shot.camera.interpolation);
-    const rotation: [number, number, number, number] = [pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]];
-    const position: [number, number, number] = [pose.position[0], pose.position[1], pose.position[2]];
+    const pose = poseOnKeys(keys, frame, shot.camera.interpolation);
+    const intent = intentPath ? pathAt(intentPath, frame) : pose;
+    const placed = shake ? applyShake(intent, shake(frame / fps)) : intent;
+    const rotation: [number, number, number, number] = [placed.rotation[0], placed.rotation[1], placed.rotation[2], placed.rotation[3]];
+    const position: [number, number, number] = [placed.position[0], placed.position[1], placed.position[2]];
     const c2w = BackboneCameraBuilder.composeC2W(
       position,
       BackboneCameraBuilder.glToOpenCvRotation(BackboneCameraBuilder.quatToMat3(rotation)),
@@ -307,12 +383,13 @@ export const recordedTakePlaybackPoses = (shot: Shot, frameCount: number, take: 
   return posesFromFrames(resolveCameraTakeFrames(take, shot, { frames: Array.from({ length: count }, (_, frame) => frame) }));
 };
 
+/** The path the viewport draws: the selected take's intent, without its hand shake. */
 export const sampleCameraPathPositions = (shot: Shot, count = 64): Vec3[] => {
   const take = selectedTake(shot);
   if (!take || shot.camera.status !== "ready") return [];
   const end = Math.max(take.keys[take.keys.length - 1]?.frame ?? 0, 1);
   const frames = Array.from({ length: count }, (_, index) => (end * index) / Math.max(1, count - 1));
-  return resolveCameraTakeFrames(take, shot, { frames }).map((frame) => frame.position);
+  return resolveCameraTakeFrames(take, shot, { frames, layers: "intent" }).map((frame) => frame.position);
 };
 
 /** Tracking state of the original samples along the same path samples the viewport draws. */
@@ -348,40 +425,95 @@ const fnv = (text: string) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
-/** Ignores display names, take names, and render receipts. */
-export const generateHash = (shot: Shot): string => {
+/** Spans and body tracks of the actor's applied takes, which the condition render shows. Faces render neutral. */
+const appliedBodies = (subject: PosedSubject) => {
+  const bodies = (subject.performanceTakes ?? []).flatMap((take) => (take.applied && take.body ? [{ span: take.span, body: take.body }] : []));
+  return bodies.length > 0 ? bodies : undefined;
+};
+
+/** What resolving a take's path reads. */
+const takePathRecord = (take: CameraTake) => ({
+  keys: take.keys,
+  samples: take.samples,
+  calibration: take.calibration,
+  mapping: take.mapping,
+  intrinsics: take.intrinsics ?? null,
+  trackingEvents: take.trackingEvents,
+});
+
+/**
+ * The faces the prompt reads: the actor's face track and its applied takes' faces. The bundle renders faces neutral,
+ * but `h3_prompt.py` writes them as timed sentences. Undefined when there is none, so such shots keep their old hash.
+ */
+const promptFaces = (subject: PosedSubject) => {
+  const takes = (subject.performanceTakes ?? []).flatMap((take) => (take.applied && take.face ? [{ span: take.span, face: take.face }] : []));
+  if (!subject.face && takes.length === 0) return undefined;
+  return { track: subject.face ?? null, takes };
+};
+
+/**
+ * What the condition render and the prompt read of one subject. Ignores its id, display name and receipts. A hidden
+ * subject is not in the bundle; `hidden` is set only then, so a shot whose subjects all show keeps its old hash.
+ */
+export const subjectRecord = (subject: Shot["subjects"][number]) => {
+  const hidden = subject.visible === false ? { hidden: true } : {};
+  if (subject.kind === "light") {
+    return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color, ...hidden };
+  }
+  const faces = promptFaces(subject);
+  return {
+    ...hidden,
+    ...(faces ? { faces } : {}),
+    assetId: subject.assetId,
+    assetVersion: subject.assetVersion,
+    uri: subject.uri,
+    kind: subject.kind,
+    representation: subject.representation,
+    placement: subject.placement,
+    motion: subject.motion,
+    proxyDetail: subject.proxyDetail,
+    performance: appliedBodies(subject),
+    breath: subject.breath,
+    ambient: subject.ambient,
+    gazeCues: subject.gazeCues,
+  };
+};
+
+/** What the condition render reads of the shot's camera: the selected take's path, lens and hand. */
+export const cameraRecord = (shot: Shot) => {
   const take = selectedTake(shot);
+  const lender = take && borrowedShakeSource(shot, take);
+  return take
+    ? {
+        interpolation: shot.camera.interpolation,
+        lens: shot.camera.lens,
+        takeId: take.id,
+        ...takePathRecord(take),
+        ...(take.handheld ? { handheld: take.handheld } : {}),
+        ...(lender ? { handheldSource: takePathRecord(lender) } : {}),
+      }
+    : { interpolation: shot.camera.interpolation, lens: shot.camera.lens, takeId: null };
+};
+
+/** Stable text of a record, the same order for the same content. */
+export const stableJson = (value: unknown): string => JSON.stringify(stable(value));
+
+/**
+ * Ignores display names, take names, and render receipts. A borrowed hand shake adds its source take's path. A production
+ * counts only when it puts something in the prompt.
+ */
+export const generateHash = (shot: Shot): string => {
+  const production = promptRecord(shot.production);
   const body = {
     time: shot.time,
     environment: shot.environment?.revisionId ? shot.environment : shot.environment?.worldId ?? null,
     motionConditions: motionConditionGraph(shot),
-    subjects: shot.subjects.map((subject) => {
-      if (subject.kind === "light") {
-        return { assetId: subject.assetId, assetVersion: subject.assetVersion, uri: subject.uri, kind: subject.kind, placement: subject.placement, intensity: subject.intensity, color: subject.color };
-      }
-      return {
-        assetId: subject.assetId,
-        assetVersion: subject.assetVersion,
-        uri: subject.uri,
-        kind: subject.kind,
-        representation: subject.representation,
-        placement: subject.placement,
-        motion: subject.motion,
-      };
-    }),
-    camera: take
-      ? {
-          interpolation: shot.camera.interpolation,
-          lens: shot.camera.lens,
-          takeId: take.id,
-          keys: take.keys,
-          samples: take.samples,
-          calibration: take.calibration,
-          mapping: take.mapping,
-          intrinsics: take.intrinsics ?? null,
-          trackingEvents: take.trackingEvents,
-        }
-      : { interpolation: shot.camera.interpolation, lens: shot.camera.lens, takeId: null },
+    subjects: shot.subjects.map(subjectRecord),
+    camera: cameraRecord(shot),
+    ...(production ? { production } : {}),
   };
-  return fnv(JSON.stringify(stable(body)));
+  return fnv(stableJson(body));
 };
+
+/** The hash of the scene alone, whatever was decided on it. */
+export const sceneHash = (shot: Shot): string => generateHash({ ...shot, production: undefined });

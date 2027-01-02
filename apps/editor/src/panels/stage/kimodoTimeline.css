@@ -16,3 +16,8 @@
 .kimodo-prompt input { flex: 1; min-width: 0; padding: 2px 4px; font-size: 11px; }
 .kimodo-prompt-edge { position: absolute; top: 0; right: 0; bottom: 0; width: 7px; cursor: ew-resize; background: rgba(255, 255, 255, 0.18); }
 .kimodo-timeline .kimodo-waypoint { position: absolute; top: 50%; display: block; width: 12px; height: 12px; min-height: 0; margin: -6px 0 0 -6px; padding: 0; border: 2px solid #f2eafe; border-radius: 50%; background: #8b5cf6; cursor: ew-resize; }
+.kimodo-track.is-pose { height: 20px; }
+.kimodo-timeline .kimodo-constraint { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 2px; transform: rotate(45deg); background: #10b981; }
+.kimodo-timeline .kimodo-constraint.is-effector { background: #f59e0b; }
+.kimodo-timeline .kimodo-constraint.is-selected { background: #22d3ee; box-shadow: 0 0 0 2px #0e7490; }
+.kimodo-timeline .kimodo-constraint.is-outside { opacity: 0.4; }

@@ -1,0 +1,13 @@
+{
+ "verdict": "PASS",
+ "summary": "The camera pushes in along the proxy's path and framing through frame 191. A and B stand where the proxy puts them by the teacher's desk, at the proxy's sizes. A waves her right hand high around 1.12 s and lowers it by 2.3 s; B bows deeply from about 2.3 s to 3.4 s and rises, as the proxy does. At 3.71 s B is already half upright while the proxy still holds the bow, a small timing difference within the allowed range. Faces, hair and clothing match both cast pictures throughout. The footage is photographic. The wall cards and alphabet strip are legible in the proxy and garbled in the clip; no check covers lettering, so it is noted, not failed.",
+ "checks": {
+  "camera": "PASS",
+  "continuity": "PASS",
+  "identity": "PASS",
+  "layout": "PASS",
+  "performance": "PASS",
+  "photoreal": "PASS"
+ },
+ "defects": []
+}

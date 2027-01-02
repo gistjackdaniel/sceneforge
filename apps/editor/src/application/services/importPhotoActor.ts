@@ -11,7 +11,7 @@ import { inspectShotWorldGlb } from "./importShotWorld";
 const bodyJoints = ["Hips", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm", "LeftLeg", "LeftShin", "RightLeg", "RightShin"];
 const faceChannels = ["jawOpen", "eyeBlinkLeft", "eyeBlinkRight", "mouthSmileLeft", "mouthSmileRight"];
 
-export async function importPhotoActor(bytes: ArrayBuffer, name: string, signal: AbortSignal): Promise<SceneObject> {
+export async function importPhotoActor(bytes: ArrayBuffer, name: string, signal: AbortSignal): Promise<SceneObject & { uri: string }> {
   signal.throwIfAborted();
   inspectShotWorldGlb(bytes);
   const { scene } = await new GLTFLoader().parseAsync(bytes, "");

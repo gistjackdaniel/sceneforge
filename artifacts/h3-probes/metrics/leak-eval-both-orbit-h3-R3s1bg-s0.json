@@ -1,0 +1,16 @@
+{
+ "hue_share": 0.0,
+ "hue_share_max_frame": 0.0,
+ "hue_degrees": [
+  290.0,
+  340.0
+ ],
+ "right_minus_left": 0.000989159879585107,
+ "background_share": 0.7626539765211641,
+ "frames": 48,
+ "label": "R3s1bg",
+ "seed": 0,
+ "shot": "eval-both-orbit",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-both-orbit-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-probes/eval-both-orbit-h3-R3s1bg-s0.mp4"
+}

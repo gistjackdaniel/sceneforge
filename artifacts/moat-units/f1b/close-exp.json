@@ -1,0 +1,37 @@
+{
+ "actor": "inst_fixture_actor_a",
+ "take_start": 3.0,
+ "span": [
+  96,
+  192
+ ],
+ "region": "exp",
+ "detector": "rtmlib Wholebody performance, 68 face points",
+ "faces_found": {
+  "clip": 96,
+  "take": 96,
+  "frames": 96
+ },
+ "mouth_r": {
+  "result_vs_take": 0.1931553031596275,
+  "clip_vs_take": -0.22065362762547447
+ },
+ "eyes_r": {
+  "result_vs_take": 0.214571619674396,
+  "clip_vs_take": -0.32643011844768255
+ },
+ "clip": "eval-x2-close-h3-R2g5pxm-s0.mp4 (I4)",
+ "take": "the user's webcam video of 2026-12-18 (not in the repository)",
+ "added_change_vs_take_change": {
+  "mouth": {
+   "r": 0.869,
+   "gain": 1.0616
+  },
+  "eyes": {
+   "r": 0.5427,
+   "gain": 0.4531
+  }
+ },
+ "note": "added_change_vs_take_change correlates what F1b added to the clip (result - clip) with the take's change from its first frame (take - take[0]), per frame of the span. The plain correlations also hold the clip's own expressions, which F1b keeps.",
+ "seconds_cpu": 250
+}

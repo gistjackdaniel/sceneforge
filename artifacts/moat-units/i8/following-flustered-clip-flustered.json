@@ -1,0 +1,20 @@
+{
+ "label": "flustered-vs-flustered",
+ "video": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/flustered/runs/eval-k1-high-h3-R2g5p-s0.mp4",
+ "take": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/flustered/eval-k1-high-h3-ref2va-conditions.tar",
+ "without": "/mnt/c/Users/juhyeong/sceneforge/.local/i8/composed/eval-k1-high-h3-ref2va-conditions.tar",
+ "actor": "inst_fixture_actor_a",
+ "span": [
+  60,
+  192
+ ],
+ "take_followed": 0.9763779527559056,
+ "take_samples": 127,
+ "move_threshold_px": 38.698837191833036,
+ "wrist_lag_frames": -3,
+ "wrist_lag_r": 0.8195245686550409,
+ "detected_frames": 132,
+ "frames": 132,
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 27.974510826
+}

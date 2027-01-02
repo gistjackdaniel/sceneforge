@@ -1,0 +1,14 @@
+{
+ "label": "wave-full",
+ "anchor": ".local\\camera-baseline\\runs\\h3-n1\\eval-e-move-h3-R3s1-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-n1\\eval-e1-wave-h3-R3s1-s0.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-wave.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 12.774716177714811,
+ "mad_in": 25.29466588446788,
+ "leak_out": 0.5109035620531632,
+ "mask_share": 0.08028375534784227,
+ "lpips_out": 0.20358963310718536,
+ "lpips_in": 0.32642340660095215
+}

@@ -1,0 +1,14 @@
+{
+ "label": "wave-paste",
+ "anchor": ".local\\camera-baseline\\runs\\h3-n1\\eval-e-move-h3-R3s1-s0.mp4",
+ "edited": ".local\\camera-baseline\\runs\\h3-e1\\composite-e1-wave-paste.mp4",
+ "mask": ".local\\camera-baseline\\runs\\h3-e1\\mask-e1-wave.mp4",
+ "frames": 192,
+ "leak_level": 8,
+ "mad_out": 1.3346771261589572,
+ "mad_in": 25.321204454560906,
+ "leak_out": 0.00034718793246245024,
+ "mask_share": 0.08028375534784227,
+ "lpips_out": 0.019886841997504234,
+ "lpips_in": 0.325471967458725
+}

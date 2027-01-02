@@ -1,6 +1,15 @@
 import type { Mat4, SceneCoordinateContract } from "../worlds/coordinates";
+import type { EditReceipt } from "./editReceipt";
+import type { ProxyReview } from "./proxyReview";
 import type { LegacyRef, RigPart } from "../worlds/sceneState";
+import type { FaceTrack } from "../performance/faceTrack";
+import type { PerformanceTake, RecordedTake } from "../performance/take";
+import type { Breath } from "../performance/breath";
+import type { Ambient } from "../performance/ambient";
+import type { GazeCue } from "../performance/gazeCue";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
+import type { HandheldLayer, HandheldProfile } from "./handheld";
+import type { Production } from "../crew/production";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
 export type SubjectId = string & { readonly __brand: "SubjectId" };
@@ -105,10 +114,32 @@ export type AssetPin = {
   revisionId: string;
 };
 
+/**
+ * How much of an actor the condition bundle locks. `low` locks the root path and the heading, `mid` the joints too,
+ * `high` the hands and the surface too.
+ */
+export const PROXY_DETAILS = ["low", "mid", "high"] as const;
+export type ProxyDetail = (typeof PROXY_DETAILS)[number];
+
 export type PosedSubject = SubjectBase & {
   kind: "human" | "object";
   representation: "box" | "sphere" | "mesh" | "marker";
   motion: Motion;
+  /** Facial performance on the shot clock. Humans only. An applied performance take's face plays over it. */
+  face?: FaceTrack;
+  /**
+   * Performances recorded for this actor, each on one span of the shot clock. An applied take moves the actor's body
+   * in its span on top of the shot's motion; the root stays the scene's. Humans only.
+   */
+  performanceTakes?: readonly PerformanceTake[];
+  /** Breathing laid on the body over everything else that moves it. Humans only. */
+  breath?: Breath;
+  /** How the actor lives through the frames no motion span or applied take directs. Absent, it stands still. Humans only. */
+  ambient?: Ambient;
+  /** Where the director has the actor look, and when. The head turns there over whatever moves the body. Humans only. */
+  gazeCues?: readonly GazeCue[];
+  /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
+  proxyDetail?: ProxyDetail;
   /**
    * Persistent instance id. Human maps to an actor, object to an object.
    * Absent on shots saved before the world-lane link; load fills it.
@@ -239,6 +270,20 @@ export type CameraTake = {
   legacyRefs: readonly CameraTakeLegacyRef[];
   /** Present after the one-time ZYX → XYZ quaternion migration. */
   rotationStorage: "quaternion_xyzw";
+  /** The phone's id for this take. Delivering the same capture again does not add a second take. */
+  captureId?: string;
+  /** Scratch audio recorded with the take. The bytes live in the browser's IndexedDB under `hash`. */
+  audio?: TakeAudio;
+  /** Hand shake laid on the path in the camera's own axes. Absent, the camera follows its path exactly. */
+  handheld?: HandheldLayer;
+};
+
+/** `preRollMs` is the recording time before action, which is frame 0. */
+export type TakeAudio = {
+  hash: string;
+  mime: string;
+  preRollMs: number;
+  durationMs: number;
 };
 
 export type CameraInterpolation = "linear" | "catmull_rom";
@@ -276,6 +321,10 @@ export type ShotRender = {
   artifactUri?: string;
   recordedAt: string;
   message: string;
+  /** Set when the render regenerated only what changed since an anchor clip, with its preservation receipt. */
+  edit?: EditReceipt;
+  /** Set when the clip was reviewed against its proxy (`clip_review.py`). */
+  review?: ProxyReview;
 };
 
 /**
@@ -343,6 +392,8 @@ export type Shot = {
   motionSources?: Record<string, MotionSource>;
   /** Data only. No approval UI. */
   approvals?: readonly ShotApproval[];
+  /** What the director and the crew decided beyond the 3D scene. */
+  production?: Production;
 };
 
 export type EnvironmentView = {
@@ -437,7 +488,8 @@ export type ShotCommand =
   | { type: "SET_TEXT_POSE"; shotId: ShotId; subjectId: SubjectId; prompt: string }
   | { type: "KEY_SUBJECT_POSE"; shotId: ShotId; subjectId: SubjectId; key: ObjectPoseKey }
   | { type: "DELETE_SUBJECT_POSE_KEY"; shotId: ShotId; subjectId: SubjectId; frame: number }
-  | { type: "REPLACE_SUBJECT"; shotId: ShotId; subject: Subject }
+  /** `index` places a subject that is not in the shot. The undo of a removal passes the old position. */
+  | { type: "REPLACE_SUBJECT"; shotId: ShotId; subject: Subject; index?: number }
   | { type: "REPLACE_CAMERA"; shotId: ShotId; camera: ShotCamera }
   | { type: "REPLACE_SHOT"; shotId: ShotId; shot: Shot }
   | { type: "DROP_RENDER"; shotId: ShotId; renderId: string }
@@ -452,6 +504,10 @@ export type ShotCommand =
       calibration?: DeviceCalibration;
       trackingEvents?: readonly TrackingEvent[];
       mapping?: CameraMotionMapping;
+      captureId?: string;
+      audio?: TakeAudio;
+      /** Hand shake of the new take. A phone take commits with its own hand as `RECORDED_HAND`. */
+      handheld?: HandheldLayer;
     }
   | {
       type: "SET_CAMERA_TRACK_MAPPING";
@@ -471,7 +527,10 @@ export type ShotCommand =
   | { type: "DELETE_CAMERA_TAKE"; shotId: ShotId; takeId: TakeId }
   | { type: "SET_LENS"; shotId: ShotId; lens: Lens }
   | { type: "SET_CAMERA_INTERPOLATION"; shotId: ShotId; interpolation: CameraInterpolation }
-  | { type: "APPLY_CAMERA_PRESET"; shotId: ShotId; keys: readonly [CameraKey, ...CameraKey[]] }
+  /** `handheld` lays that profile's procedural shake at gain 1 on the new take, seeded from its id. */
+  | { type: "APPLY_CAMERA_PRESET"; shotId: ShotId; keys: readonly [CameraKey, ...CameraKey[]]; handheld?: HandheldProfile }
+  /** Sets the hand shake of `takeId`, or of the selected take, and clears it when `handheld` is absent. */
+  | { type: "SET_CAMERA_HANDHELD"; shotId: ShotId; takeId?: TakeId; handheld?: HandheldLayer }
   | { type: "TRIM_KEYS"; shotId: ShotId }
   | { type: "SET_SHOT_TIME"; shotId: ShotId; fps: number; durationFrames: number }
   | { type: "RECORD_SHOT_RENDER"; shotId: ShotId; receipt: ShotRender }
@@ -488,4 +547,13 @@ export type ShotCommand =
   | { type: "UPDATE_SHOT_OVERRIDE"; shotId: ShotId; eventId: string; newEffector: string }
   | { type: "REMOVE_SHOT_OVERRIDE"; shotId: ShotId; eventId: string }
   | { type: "SET_TIMELINE_MOTION"; shotId: ShotId; edits: readonly MotionEdit[] }
+  /** Adds the take to the actor and applies it, releasing the applied takes its span overlaps. */
+  | { type: "RECORD_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; take: RecordedTake }
+  | { type: "APPLY_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; takeId: string; applied: boolean }
+  /** Replaces the shot's production, and clears it when absent. */
+  | { type: "SET_PRODUCTION"; shotId: ShotId; production?: Production }
+  /** Sets an actor's ambient performance, and clears it when `ambient` is absent. */
+  | { type: "SET_SUBJECT_AMBIENT"; shotId: ShotId; subjectId: SubjectId; ambient?: Ambient }
+  /** Sets where an actor looks through the shot. No cues leave the head to the motion. */
+  | { type: "SET_SUBJECT_GAZE"; shotId: ShotId; subjectId: SubjectId; cues: readonly GazeCue[] }
   | { type: "REVERT_SHOT_REVISION"; shotId: ShotId; revisionId: string };

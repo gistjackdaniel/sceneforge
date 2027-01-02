@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { PHOTO_ACTOR_MAX_GLB_BYTES } from '../src/domain/worlds/photoActor';
 
 const imageExtensions = {
   'image/png': '.png',
@@ -10,13 +12,15 @@ const imageExtensions = {
   'image/webp': '.webp',
 } as const;
 
-const maxGlbBytes = 64 * 1024 * 1024;
 const generationTimeoutMs = 20 * 60 * 1000;
+const conversionTimeoutMs = 2 * 60 * 1000;
 
 export type PhotoAvatarImageMime = keyof typeof imageExtensions;
 
 export interface PhotoAvatarProvider {
   generate(image: Buffer, mime: PhotoAvatarImageMime, signal: AbortSignal): Promise<Buffer>;
+  /** The SOMA-rigged avatar reposed to the SMPL-X zero pose, cached under `.local` by its input and converter. */
+  toSmplx(avatar: Buffer, signal: AbortSignal): Promise<Buffer>;
 }
 
 function configuredFile(path: string): boolean {
@@ -109,7 +113,7 @@ function runStage(
 
 async function readGeneratedGlb(path: string): Promise<Buffer> {
   const file = await stat(path).catch(() => undefined);
-  if (!file?.isFile() || file.size < 20 || file.size > maxGlbBytes) {
+  if (!file?.isFile() || file.size < 20 || file.size > PHOTO_ACTOR_MAX_GLB_BYTES) {
     throw new Error('The generated avatar is missing or exceeds the 64 MB GLB size limit.');
   }
 
@@ -143,10 +147,14 @@ export function photoAvatarProvider(
   const faceTemplate = resolve(editorRoot, template);
   const meshScript = join(editorRoot, 'scripts', 'photo_avatar_mesh.py');
   const rigScript = join(editorRoot, 'scripts', 'photo_avatar_rig.py');
+  const smplxScript = join(editorRoot, 'scripts', 'photo_avatar_smplx.py');
+  // Everything the conversion reads besides the avatar, so a changed converter misses the cache.
+  const smplxSources = [smplxScript, rigScript, ...['smplx22_joints.json', 'soma_skin_standard.npz'].map((name) => join(editorRoot, 'scripts', 'assets', name))];
+  const smplxCache = resolve(editorRoot, '../../.local/photo-avatar-smplx');
   const rigDevice = env.PHOTO_AVATAR_RIG_CPU === '1' ? '-1' : undefined;
 
   const requiredFiles = [
-    pixalExecutable, rigExecutable, faceTemplate, meshScript, rigScript,
+    pixalExecutable, rigExecutable, faceTemplate, meshScript, ...smplxSources,
     join(pixalRoot, 'inference.py'), join(miaRoot, 'app.py'),
     join(rigRoot, 'engine_mia.py'), join(rigRoot, 'rig_glb.py'), join(rigRoot, 'blendshapes.py'),
   ];
@@ -184,6 +192,30 @@ export function photoAvatarProvider(
         } finally {
           active = false;
         }
+      }
+    },
+    async toSmplx(avatar, callerSignal) {
+      const key = createHash('sha256');
+      for (const source of smplxSources) key.update(await readFile(source));
+      const cached = join(smplxCache, `${key.update(avatar).digest('hex')}.glb`);
+      const hit = await readGeneratedGlb(cached).catch(() => undefined);
+      if (hit) return hit;
+      const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(conversionTimeoutMs)]);
+      const workDir = await mkdtemp(join(tmpdir(), 'sceneforge-photo-avatar-smplx-'));
+      try {
+        const input = join(workDir, 'avatar.glb');
+        const output = join(workDir, 'avatar-smplx.glb');
+        await writeFile(input, avatar, { mode: 0o600, signal });
+        await runStage('SMPL-X conversion', rigExecutable, [smplxScript, '--input', input, '--output', output],
+          join(editorRoot, 'scripts'), workDir, signal);
+        const bytes = await readGeneratedGlb(output);
+        await mkdir(smplxCache, { recursive: true });
+        const partial = `${cached}.${process.pid}.partial`;
+        await writeFile(partial, bytes);
+        await rename(partial, cached);
+        return bytes;
+      } finally {
+        await rm(workDir, { recursive: true, force: true, maxRetries: 3 });
       }
     },
   };

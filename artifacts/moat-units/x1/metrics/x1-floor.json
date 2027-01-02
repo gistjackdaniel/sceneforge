@@ -1,0 +1,23 @@
+{
+ "label": "floor-previz",
+ "bundle": ".local\\camera-baseline\\bundles-n1\\eval-x1-face-h3-ref2va-conditions.tar",
+ "video": "rgb",
+ "actors": {
+  "inst_fixture_actor_a": {
+   "frames": 192,
+   "detected_share": 1.0,
+   "expressions": {
+    "looks surprised, brows raised and mouth open": {
+     "corr": 0.19631633237725274,
+     "lag_s": 0.041666666666666664,
+     "span_contrast": 0.014349161435427147
+    },
+    "smiles": {
+     "corr": 0.7858858393913534,
+     "lag_s": -0.041666666666666664,
+     "span_contrast": 0.4676266835102324
+    }
+   }
+  }
+ }
+}

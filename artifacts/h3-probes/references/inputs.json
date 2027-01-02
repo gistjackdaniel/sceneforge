@@ -1,0 +1,36 @@
+[
+ {
+  "file": "actor-a-s2-magenta.png",
+  "from": "artifacts/h3-a5/references/actor-a-s2.png",
+  "change": "backdrop recolored magenta",
+  "backdrop_share": 0.746
+ },
+ {
+  "file": "actor-b-s2-magenta.png",
+  "from": "artifacts/h3-a5/references/actor-b-s2.png",
+  "change": "backdrop recolored magenta",
+  "backdrop_share": 0.711
+ },
+ {
+  "file": "room-s1-flip.png",
+  "from": "artifacts/h3-a5/references/room-s1.png",
+  "change": "mirrored left to right"
+ },
+ {
+  "subject": "actor-a-back",
+  "seed": 3,
+  "size": [
+   768,
+   1344
+  ],
+  "prompt": "A photorealistic full-body photograph of an East Asian woman in her late twenties seen from directly behind, standing upright with her back to the camera and facing away from it, arms relaxed and held slightly away from the sides of the body in an A-pose, open hands with relaxed, separated fingers clearly visible, wearing a plain teal short-sleeve crew-neck t-shirt, dark navy jeans and white sneakers, shoulder-length straight dark brown hair covering the back of the head, the face not visible, the entire body from the top of the head to the feet in frame with margin, centered. Plain light gray seamless studio backdrop, soft even studio lighting, sharp focus, 50mm lens, high detail.",
+  "file": "actor-a-back-s3.png",
+  "model": "z_image_turbo_bf16",
+  "picked_from_seeds": [
+   0,
+   1,
+   2,
+   3
+  ]
+ }
+]

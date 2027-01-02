@@ -1,0 +1,27 @@
+{
+ "note": "Proxy reference probe, round 1 (user direction 2026-12-13): the generated clip must take the proxy's gestures and their timing from the proxy render, not only from the body outline in depth. All arms run on eval-k1-high at seed 0 and compare with the K1 clips eval-k1-high-h3-R2-s0 (depth alone) and eval-k1-high-h3-R3s1-s0. R2g5 and R2ge add the gray proxy render to the control branch next to depth (Union's Gray condition, frame-aligned): at half strength for the whole sampling, or at full strength for its first half. Rg gives the gray control alone. R2vm keeps depth and gives the gray proxy as <Video 1> with the motion role: the prompt says each person's body movement comes from it. R2vm comes last: a reference video with a control has not run on 16 GB. H3 adapter plan, unit V1.",
+ "recipes": {
+  "R2g5": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "depth:1.0", "--control", "gray:0.5", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  },
+  "R2ge": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "depth:1.0", "--control", "gray:1.0:0.5", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  },
+  "Rg": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "none", "--control", "gray:1.0", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  },
+  "R2vm": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": ["--video", "gray", "--video-role", "motion", "--control", "depth:1.0", "--pdd", "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"]
+  }
+ },
+ "runs": [
+  {"recipe": "R2g5", "shot": "eval-k1-high", "seeds": [0]},
+  {"recipe": "R2ge", "shot": "eval-k1-high", "seeds": [0]},
+  {"recipe": "Rg", "shot": "eval-k1-high", "seeds": [0]},
+  {"recipe": "R2vm", "shot": "eval-k1-high", "seeds": [0]}
+ ]
+}

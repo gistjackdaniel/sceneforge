@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { importShotWorld } from "../../application/services/importShotWorld";
-import { generateKimodoMotion, loadKimodoMotion } from "../../application/services/kimodoMotion";
+import { generateKimodoMotion, loadIdleLibrary, loadKimodoMotion } from "../../application/services/kimodoMotion";
 import { environmentFromWorld } from "../../application/services/shotEnvironment";
 import type { DomainCommand } from "../../application/commands";
 import type { OutputAspectPreset } from "../../domain/rendering";
@@ -15,6 +15,8 @@ import type { KimodoEditor } from "../../panels/stage/KimodoTimeline";
 import { resolveShotWorldRevision } from "../../domain/worlds/importedShotWorld";
 import type { WorldAsset } from "../../domain/worlds/types";
 import { WebcamFaceControl } from "./faceControl";
+import { PerformanceTakeRecorder } from "./performanceTakeRecorder";
+import { SmplxPoseControl } from "./SmplxPoseControl";
 import type { LiveFaceFrame } from "./faceRig";
 
 type ActorSupport = { body: boolean; face: boolean };
@@ -24,16 +26,19 @@ interface SceneShotControlsProps {
   world?: WorldAsset;
   aspect: OutputAspectPreset;
   frame: number;
+  playing: boolean;
   active: boolean;
   ready: boolean;
   motion: ReturnType<typeof useShotMotion>;
   support: ReadonlyMap<string, ActorSupport>;
   liveFace: RefObject<LiveFaceFrame | null>;
   selectedId: string;
-  /** The prompts and waypoints being directed for the selected actor; the timeline edits the same draft. */
+  /** The prompts, waypoints and pose constraints being directed for the selected actor; the timeline edits the same draft. */
   kimodo?: KimodoEditor;
   onKimodo: (editor: KimodoEditor) => void;
   onCommand: (command: DomainCommand) => void;
+  onSeek: (frame: number) => void;
+  onPlay: () => void;
   onPause: () => void;
   onClose: () => void;
 }
@@ -68,7 +73,27 @@ export const useShotMotion = (shot: Shot | undefined) => {
   return { graph, clips, clipError, allClips };
 };
 
-export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, motion, support, liveFace, selectedId, kimodo, onKimodo, onCommand, onPause, onClose }: SceneShotControlsProps) => {
+/** The idle clips of the ambient layer once `wanted`; undefined while they load or while nobody wants them. */
+export const useIdleLibrary = (wanted: boolean) => {
+  const [library, setLibrary] = useState<readonly SomaMotion[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!wanted || library) return;
+    let live = true;
+    setError("");
+    loadIdleLibrary().then((loaded) => {
+      if (live) setLibrary(loaded);
+    }, (cause: unknown) => {
+      if (!live) return;
+      console.error("대기 모션 불러오기 실패", cause);
+      setError("대기 모션을 불러오지 못했습니다.");
+    });
+    return () => { live = false; };
+  }, [wanted, library]);
+  return { library: wanted ? library : undefined, error };
+};
+
+export const SceneShotControls = ({ shot, world, aspect, frame, playing, active, ready, motion, support, liveFace, selectedId, kimodo, onKimodo, onCommand, onSeek, onPlay, onPause, onClose }: SceneShotControlsProps) => {
   const demo = shot.id === PHASE1_SHOT_ID;
   const actors = shot.subjects.filter((item): item is PosedSubject => item.kind === "human" && item.representation === "mesh");
   const [selected, setSelected] = useState(demo ? PHASE1_ACTORS.b : "");
@@ -77,6 +102,7 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [baseline, setBaseline] = useState<MotionReviewState>();
+  const [webcam, setWebcam] = useState<MediaStream | null>(null);
   const request = useRef<AbortController | null>(null);
   const { graph, clips, clipError, allClips } = motion;
   const pinned = shot.environment?.revisionId;
@@ -89,7 +115,7 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (support.has(selectedId)) setSelected(selectedId); }, [selectedId, support.has(selectedId)]);
-  // A newly chosen actor starts from the prompts and waypoints of the motion it plays, or from an empty draft.
+  // A newly chosen actor starts from the draft of the motion it plays, or from an empty draft.
   useEffect(() => {
     if (!actor || kimodo?.subjectId === actor.id) return;
     const spans = graph?.spans.filter((span) => span.subjectId === actor.id) ?? [];
@@ -169,10 +195,14 @@ export const SceneShotControls = ({ shot, world, aspect, frame, active, ready, m
               onChange={(event) => editor && range && onKimodo({ ...editor, draft: setDraftWindow(editor.draft, range.startFrame, Number(event.target.value)) })} /></label>
           </div>
           {editor && editor.draft.waypoints.length > 0 && <small>웨이포인트 {editor.draft.waypoints.length}개를 따라 걷습니다.</small>}
+          {built && "request" in built && built.request.constraints.length > 0 && <small>자세 제약 {built.request.constraints.length}개를 지킵니다.</small>}
           <button type="submit" title={blocker} disabled={!actor || actor.locked || !actorSupport?.body || !built || Boolean(blocker) || Boolean(busy)}>모션 생성 및 적용</button>
           {actor && ready && actorSupport && !actorSupport.body && <small>이 액터에서 SOMA에 대응되는 몸통 본을 찾지 못했습니다.</small>}
         </form>
-        {active && actor && <WebcamFaceControl subjectId={actor.id} available={Boolean(actorSupport?.face)} bodyAvailable={Boolean(actorSupport?.body)} liveFace={liveFace} />}
+        {active && actor && <WebcamFaceControl subjectId={actor.id} available={Boolean(actorSupport?.face)} bodyAvailable={Boolean(actorSupport?.body)} liveFace={liveFace} onStream={setWebcam} />}
+        {active && actor && (actorSupport?.face || actorSupport?.body) && <PerformanceTakeRecorder key={actor.id} shot={shot} actor={actor} frame={frame} playing={playing}
+          webcam={webcam} liveFace={liveFace} onCommand={shotCommand} onSeek={onSeek} onPlay={onPlay} onPause={onPause} />}
+        {actor && <SmplxPoseControl actor={actor} shotId={shot.id} disabled={actor.locked || Boolean(busy)} run={run} onCommand={onCommand} />}
       </div>
       <div className="production-section">
         <label>샷 모션 버전<select aria-label="샷 모션 버전" value={shot.headRevisionId ?? ""} onChange={(event) => shotCommand({ type: "REVERT_SHOT_REVISION", shotId: shot.id, revisionId: event.target.value })}>

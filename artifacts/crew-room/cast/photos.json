@@ -1,0 +1,30 @@
+[
+ {
+  "file": "actor-a-neutral.png",
+  "from": "artifacts/h3-a5/references/actor-a-s2.png",
+  "region": [
+   256,
+   72,
+   512,
+   328
+  ],
+  "model": "z_image_turbo_bf16",
+  "seed": 1,
+  "denoise": 0.55,
+  "prompt": "A photorealistic head and shoulders identity photograph of an East Asian woman in her late twenties, shoulder-length straight dark brown hair, plain teal crew-neck t-shirt, facing the camera, solemn and serious. The mouth is closed and flat, its corners turned slightly down, the cheeks slack, the eyelids a little heavy, the gaze level and blank, like someone listening to bad news. Natural skin texture, plain light gray seamless studio backdrop, soft even studio lighting, sharp focus."
+ },
+ {
+  "file": "actor-b-neutral.png",
+  "from": "artifacts/h3-a5/references/actor-b-s2.png",
+  "region": [
+   256,
+   36,
+   512,
+   292
+  ],
+  "model": "z_image_turbo_bf16",
+  "seed": 0,
+  "denoise": 0.55,
+  "prompt": "A photorealistic head and shoulders identity photograph of a man in his early thirties, short dark brown hair, light stubble, plain orange crew-neck t-shirt, facing the camera, solemn and serious. The mouth is closed and flat, its corners turned slightly down, the cheeks slack, the eyelids a little heavy, the gaze level and blank, like someone listening to bad news. Natural skin texture, plain light gray seamless studio backdrop, soft even studio lighting, sharp focus."
+ }
+]

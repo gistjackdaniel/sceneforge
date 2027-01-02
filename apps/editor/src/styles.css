@@ -125,6 +125,43 @@ textarea {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+  min-width: 0;
+}
+
+/* What the lab says is one line and gives way first: a long review must not push the workspace down. */
+.top-bar-prompt > .muted {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-bar-prompt > button,
+.top-bar-prompt > a {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The renderer picker sizes to its longest label instead of filling the bar, and narrows before anything is covered. */
+.top-bar-prompt select {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 7rem;
+}
+
+/* The proxy review switch: a checkbox and its label on one line. */
+.top-bar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  white-space: nowrap;
+}
+
+.top-bar-check input {
+  width: auto;
+  margin: 0;
 }
 
 .prompt-input {
@@ -138,6 +175,13 @@ textarea {
   color: var(--text-muted);
   font-size: 0.78rem;
   white-space: nowrap;
+  align-items: center;
+}
+
+.top-bar-meta > span {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shot-workflow-shell {

@@ -1,0 +1,29 @@
+{
+ "note": "I1 of the actor identity plan, which is also the last check of T1: does one small mannerism recorded by a person reach the generated clip? The user filmed a 10 s webcam clip (2026-12-18; not in the repository): touching the back of the neck, then raising an index finger while talking. GEM-X reads video 1.0-5.5 s as an upper-body take on actor A of eval-k1-high, frames 56-128 (3.5-8 s, A's idle after the wave), through the editor's file take panel (journey video-file-take.mjs), which exports the bundle with and without the take. Both bundles run with R2g5p at seed 0: the clip from the bundle without the take is the control. take_following.py scores both against the take: take_followed should be high for the take clip and low for the control. Bundle folders: .local/i1/take and .local/i1/without.",
+ "recipes": {
+  "R2g5p": {
+   "cast": "artifacts/h3-a5/cast.json",
+   "args": [
+    "--video",
+    "none",
+    "--control",
+    "depth:1.0",
+    "--control",
+    "gray:0.5",
+    "--room-plate",
+    "0",
+    "--pdd",
+    "MiniMax-H3-Ref2VA-Acc-8Step.safetensors"
+   ]
+  }
+ },
+ "runs": [
+  {
+   "recipe": "R2g5p",
+   "shot": "eval-k1-high",
+   "seeds": [
+    0
+   ]
+  }
+ ]
+}

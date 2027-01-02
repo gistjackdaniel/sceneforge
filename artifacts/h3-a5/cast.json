@@ -1,0 +1,17 @@
+[
+ {
+  "subject": "A",
+  "file": "artifacts/h3-a5/references/actor-a-s2.png",
+  "description": "the woman in the teal t-shirt, dark jeans and white sneakers"
+ },
+ {
+  "subject": "B",
+  "file": "artifacts/h3-a5/references/actor-b-s2.png",
+  "description": "the man in the orange t-shirt, khaki trousers and brown shoes"
+ },
+ {
+  "subject": "room",
+  "file": "artifacts/h3-a5/references/room-s1.png",
+  "description": "an old-fashioned wooden classroom with a blackboard, tall windows with blinds and rows of wooden desks"
+ }
+]

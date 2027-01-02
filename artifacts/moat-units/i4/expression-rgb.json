@@ -1,0 +1,23 @@
+{
+ "label": "rgb",
+ "bundle": ".local\\i4\\bundles\\eval-x2-close-h3-ref2va-conditions.tar",
+ "video": "rgb",
+ "actors": {
+  "inst_fixture_actor_a": {
+   "frames": 192,
+   "detected_share": 1.0,
+   "expressions": {
+    "looks surprised, brows raised and mouth open": {
+     "corr": 0.4467112134366716,
+     "lag_s": -0.2916666666666667,
+     "span_contrast": 0.0030162466759991206
+    },
+    "smiles": {
+     "corr": -0.5055440786159426,
+     "lag_s": 1.0,
+     "span_contrast": -0.16960415934923567
+    }
+   }
+  }
+ }
+}

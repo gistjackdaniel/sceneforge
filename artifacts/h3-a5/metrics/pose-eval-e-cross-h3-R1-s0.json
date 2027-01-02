@@ -1,0 +1,33 @@
+{
+ "pck_body": 0.27086677367576245,
+ "pck_hands": 0.2184904964015501,
+ "lag_frames_median_abs": 4.5,
+ "pck_threshold_px": 77.39767438366607,
+ "actors": {
+  "inst_fixture_actor_a": {
+   "pck_body": 0.06988082340195016,
+   "visible_body": 1846,
+   "pck_hands": 0.0425531914893617,
+   "visible_hands": 3901,
+   "detection_rate": 0.96875,
+   "lag_frames": 0,
+   "lag_r": 0.5675709023372154
+  },
+  "inst_fixture_actor_b": {
+   "pck_body": 0.8452012383900929,
+   "visible_body": 646,
+   "pck_hands": 0.6706192358366272,
+   "visible_hands": 1518,
+   "detection_rate": 1.0,
+   "lag_frames": 9,
+   "lag_r": 0.8395537270619441
+  }
+ },
+ "label": "R1",
+ "seed": 0,
+ "shot": "eval-e-cross",
+ "bundle": ".local/camera-baseline/bundles-photoreal/eval-e-cross-h3-ref2va-conditions.tar",
+ "video": ".local/camera-baseline/runs/h3-a5/eval-e-cross-h3-R1-s0.mp4",
+ "detector": "rtmlib Wholebody performance (RTMW, COCO-WholeBody 133)",
+ "detector_seconds": 56.273224197000005
+}

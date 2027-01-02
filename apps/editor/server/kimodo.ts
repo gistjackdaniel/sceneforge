@@ -10,7 +10,8 @@ import type { z } from "zod";
 
 type Request = z.infer<typeof somaGenerationRequestSchema>;
 
-const MAX_REQUEST_BYTES = 8192;
+/** Prompts and waypoints take a few kilobytes; each pose constraint adds about three. */
+const MAX_REQUEST_BYTES = 131_072;
 const GENERATION_TIMEOUT_MS = 600_000;
 const CLIP_FETCH_TIMEOUT_MS = 60_000;
 const CLIP_PATH = /^\/api\/kimodo\/clips\/([a-f0-9]{64})\.json$/;
@@ -149,11 +150,11 @@ export function kimodoMotionPlugin(editorRoot: string, mode: string, modelServer
       await runGenerator(python, script, output, requestFile, repoRoot, env, controller.signal);
       controller.signal.throwIfAborted();
       const payload = await readFile(output);
-      const { model, prompt, seed, fps, segments, waypoints, frames } = somaMotionSchema.parse(JSON.parse(payload.toString("utf8")));
+      const { model, prompt, seed, fps, segments, waypoints, constraints, frames } = somaMotionSchema.parse(JSON.parse(payload.toString("utf8")));
       const sha256 = createHash("sha256").update(payload).digest("hex");
       await rename(output, join(cacheDirectory, `${sha256}.json`));
       const reference: SomaClipReference = {
-        uri: `/api/kimodo/clips/${sha256}.json`, sha256, model, prompt, seed, fps, segments, waypoints, frameCount: frames.length,
+        uri: `/api/kimodo/clips/${sha256}.json`, sha256, model, prompt, seed, fps, segments, waypoints, constraints, frameCount: frames.length,
       };
       respond(response, 200, reference);
     } catch (error) {

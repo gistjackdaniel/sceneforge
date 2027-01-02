@@ -1,0 +1,77 @@
+{
+ "schema": "sceneforge-clip-review-v1",
+ "model": "claude-opus-5-5 (Claude Code session, no API key)",
+ "fps": 24.0,
+ "attempts_allowed": 2,
+ "attempts": [
+  {
+   "attempt": 1,
+   "correction": null,
+   "folder": "C:\\Users\\juhyeong\\sceneforge\\.local\\review-loop\\k1-r2g5pf-s0\\attempts\\1",
+   "review": {
+    "frames": [
+     0,
+     1,
+     27,
+     55,
+     57,
+     82,
+     89,
+     109,
+     136,
+     164,
+     191
+    ],
+    "reasons": {
+     "0": [
+      "spread over the shot"
+     ],
+     "1": [
+      "camera turns fastest"
+     ],
+     "27": [
+      "spread over the shot"
+     ],
+     "55": [
+      "spread over the shot"
+     ],
+     "57": [
+      "A moves fastest"
+     ],
+     "82": [
+      "spread over the shot"
+     ],
+     "89": [
+      "B moves fastest"
+     ],
+     "109": [
+      "spread over the shot"
+     ],
+     "136": [
+      "spread over the shot"
+     ],
+     "164": [
+      "spread over the shot"
+     ],
+     "191": [
+      "spread over the shot"
+     ]
+    },
+    "verdict": "PASS",
+    "summary": "The camera pushes in along the proxy's path and framing through frame 191. A and B stand where the proxy puts them by the teacher's desk, at the proxy's sizes. A waves her right hand high around 1.12 s and lowers it by 2.3 s; B bows deeply from about 2.3 s to 3.4 s and rises, as the proxy does. At 3.71 s B is already half upright while the proxy still holds the bow, a small timing difference within the allowed range. Faces, hair and clothing match both cast pictures throughout. The footage is photographic. The wall cards and alphabet strip are legible in the proxy and garbled in the clip; no check covers lettering, so it is noted, not failed.",
+    "checks": {
+     "camera": "PASS",
+     "continuity": "PASS",
+     "identity": "PASS",
+     "layout": "PASS",
+     "performance": "PASS",
+     "photoreal": "PASS"
+    },
+    "defects": []
+   }
+  }
+ ],
+ "kept": 1,
+ "verdict": "PASS",
+ "error": null
+}

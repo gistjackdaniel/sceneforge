@@ -1,0 +1,18 @@
+{
+ "first": {
+  "shot": "eval-x1-face",
+  "file": "eval-x1-face-h3-ref2va-conditions.tar"
+ },
+ "second": {
+  "shot": "eval-k1-high",
+  "file": "eval-k1-high-h3-ref2va-conditions.tar"
+ },
+ "actor": "inst_fixture_actor_a",
+ "threshold_m": 0.001,
+ "frames": 192,
+ "frames_that_differ": 0,
+ "pixels_that_differ": 0,
+ "share_in_head": null,
+ "seconds_that_differ": null,
+ "per_frame": []
+}
