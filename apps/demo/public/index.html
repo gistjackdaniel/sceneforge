@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RealGen.der edit demo</title>
+<meta name="claude:search" content="Demo page for RealGen.der, which regenerates only the edited part of an AI video. It has before-and-after video, maps of changed pixels, and a live 3D classroom where moving a person or a box updates the edit area in two cameras.">
+<meta name="description" content="Change one actor's motion in an approved AI video and keep the rest of the frame. Real generated results and a 3D scene you can edit.">
+<meta property="og:title" content="RealGen.der: AI video that regenerates only what you edit">
+<meta property="og:description" content="Change one actor's motion and keep the rest of the frame.">
+<link rel="alternate" hreflang="ko" href="ko.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2312343b'/%3E%3Crect x='8' y='4' width='5' height='8' fill='%23ff8a3c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<header class="band top"><b>RealGen.der</b><nav><a href="#proof">Results</a><a href="#scene">3D scene</a><a href="#status">Status</a><a href="#contact">Contact</a><a href="ko.html" lang="ko" hreflang="ko">한국어</a></nav></header>
+
+<main>
+<section class="band hero">
+  <div class="lead">
+    <h1>We changed one motion.<br>The rest stayed the same.</h1>
+    <p>Fixing one thing in an AI video often changes the whole picture. RealGen.der uses the 3D scene behind the video to find what the edit affects, and regenerates only that part.</p>
+  </div>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="Edit"><button data-edit="motion" aria-pressed="true">Change a motion</button><button data-edit="remove" aria-pressed="false">Remove an object</button></div>
+    <div class="seg" role="group" aria-label="View"><button data-mode="split" aria-pressed="true">Before / after</button><button data-mode="mask" aria-pressed="false">Edit area</button><button data-mode="diff" aria-pressed="false">Changed pixels</button></div>
+  </div>
+  <figure class="player" id="hero">
+    <canvas width="1120" height="640" role="img" aria-label="Video before and after the edit"></canvas>
+    <span class="tag l">Before</span><span class="tag r">After</span>
+    <input id="wipe" type="range" min="0" max="100" value="50" aria-label="Position of the before and after divider">
+    <button class="play" id="play" aria-label="Pause">Pause</button>
+  </figure>
+  <p class="cap" id="heroCap"></p>
+</section>
+
+<section class="band dark" id="proof">
+  <h2>Regenerate the whole frame for the same edit, and half of it changes</h2>
+  <p>Orange marks pixels that differ from the approved clip. Both videos change the man's motion from a bow to a wave, using the same video model.</p>
+  <div class="pair">
+    <figure><div class="player"><canvas id="dOurs" width="1120" height="640" role="img" aria-label="Pixels changed by the RealGen.der edit"></canvas></div>
+      <figcaption><strong>0.03%</strong><span>Regenerating only the edit<br>Pixels changed outside the edit area</span></figcaption></figure>
+    <figure><div class="player"><canvas id="dFull" width="1120" height="640" role="img" aria-label="Pixels changed by regenerating the whole frame"></canvas></div>
+      <figcaption><strong>51.1%</strong><span>Regenerating the whole frame<br>Pixels changed outside the edit area</span></figcaption></figure>
+  </div>
+  <p class="note">Share of pixels whose color value changed by more than 8 out of 255, measured on the original 1344×768 clips over 192 frames. 0.03% is about what re-encoding the video causes by itself. These results come from one shot, generated once per method.</p>
+</section>
+
+<section class="band" id="scene">
+  <h2>Edit the scene once and get the edit area for every cut</h2>
+  <p>Drag the man or the box. Your browser works out what is hidden from each of the two cameras and which area would need to be regenerated.</p>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="The man's motion"><button data-act="bow" aria-pressed="false">Bow (approved)</button><button data-act="wave" aria-pressed="true">Wave</button></div>
+    <div class="row"><button class="btn" id="behind">Move behind the woman</button><button class="btn" id="box" aria-pressed="false">Add a box</button><button class="btn" id="reset">Reset to approved</button></div>
+  </div>
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D classroom scene"></canvas>
+    <div class="view dir"><span class="tag l">3D scene</span></div>
+    <div class="view c1"><span class="tag l">Cut 1</span></div>
+    <div class="view c2"><span class="tag l">Cut 2</span></div>
+    <p class="load" id="load" role="status">Loading the 3D scene</p>
+  </div>
+  <div class="time"><button class="btn" id="scenePlay">Pause</button><input id="scrub" type="range" min="0" max="127" value="0" aria-label="Time"></div>
+  <div class="cuts" id="cuts"></div>
+  <p class="note">This is a preview of the 3D scene, not AI-generated video. It shows the edit area being calculated for both cuts at once. We have not yet tested generating both cuts together.</p>
+</section>
+
+<section class="band tint">
+  <h2>An edit takes four steps</h2>
+  <ol class="steps">
+    <li><b>Edit the scene</b>Change an actor's motion, a position or an object in the 3D scene.</li>
+    <li><b>Find what changes</b>Comparing the scene before and after the edit gives the edit area for every frame.</li>
+    <li><b>Replace only that part</b>Only the edit area of the new AI result is merged into the approved clip.</li>
+    <li><b>Check the rest</b>We measure how much changed outside the edit area and keep the result as a receipt.</li>
+  </ol>
+</section>
+
+<section class="band" id="status">
+  <h2>What we have tested and what is left</h2>
+  <div class="status">
+    <div><h3>Tested with generated video</h3><ul><li>Changing an actor's motion</li><li>Removing an object from the floor</li><li>Measuring changes outside the edit area</li></ul></div>
+    <div><h3>Still being refined</h3><ul><li>Adding a new object. The object appears, but the merged edge is visible in some frames.</li></ul></div>
+    <div><h3>Not tested yet</h3><ul><li>Generating the same edit across several cuts</li><li>Generating newly hidden or revealed areas after an actor moves</li><li>Other shots and real commercial footage</li></ul></div>
+  </div>
+  <p class="note">Camera and lighting changes affect the whole frame, so this method does not cover them.</p>
+</section>
+<section class="band dark contact" id="contact">
+  <h2>Making an AI video ad?</h2>
+  <p>Tell us about the shot and the changes you keep having to make. We are looking for advertising teams to test this with.</p>
+  <p><a class="mail" href="mailto:ryujuhyeongg@gmail.com">ryujuhyeongg@gmail.com</a></p>
+</section>
+</main>
+
+<footer class="band foot"><div><b>RealGen.der</b><p>Made by the SceneForge team.</p></div>
+<p><a href="https://github.com/gistjackdaniel/sceneforge">GitHub repository</a><br><a href="https://github.com/gistjackdaniel/sceneforge/blob/feat/shot-record/docs/research/2026-12-08-moat-units.md">Experiment notes (Korean)</a></p>
+<p class="note">Classroom model by Christophe Seux, CC0. The people shown are synthetic and do not exist.</p></footer>
+<script type="module" src="player.js"></script>
+<script type="module" src="scene.js"></script>
+</body></html>
