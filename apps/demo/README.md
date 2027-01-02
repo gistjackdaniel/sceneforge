@@ -17,6 +17,7 @@ GitHub Pages에 데모 두 개를 함께 올린다.
 - `media/*.mp4`: E1 실험의 1344×768 원본 클립을 `scripts/build_media.py`로 한 영상에 묶었다. 다시 잰 마스크 밖 변화는 동작 변경 0.0278%, 전체 재생성 51.09%, 물체 삭제 0.0223%이고, 실험 기록(`docs/research/2026-12-08-moat-units.md`)과 같다. 모두 샷 하나, 시드 하나의 결과다.
 - `scene/room.glb`, `scene/actor-*.glb`: 에디터의 교실과 사진 배우를 `gltf-transform optimize`로 줄였다.
 - `scene/motion.json`: 에디터의 Kimodo 클립을 `scripts/bake_motion.ts`로 배우의 뼈 회전으로 구웠다. `apps/editor/src`를 `@ed`로 연결해 esbuild로 묶어 돌린다.
+- `readme-edit.webp`, `readme-crew-room.webp`: 저장소 첫 화면의 움직이는 미리보기. GitHub는 README에서 저장소의 mp4를 재생하지 않으므로 `scripts/readme_previews.py`로 두 영상에서 뽑는다. 영상을 바꾸면 다시 만든다.
 - `vendor/`: three.js 0.185.1 (MIT).
 
 3D 씬의 컷 1은 생성 클립과 같은 카메라다. 페이지가 계산한 수정 영역의 평균은 7.6%이고, 실제 생성에 쓴 마스크는 8.0%다.
