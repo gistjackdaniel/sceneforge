@@ -1,4 +1,4 @@
-// Opens the page at two sizes, saves screenshots and prints cut 1's mean edit area (the generated clip's mask is 8.0%).
+// Opens the page at two sizes, saves screenshots and prints the films' lengths and cut 1's mean edit area (the generated clip's mask is 8.0%).
 // Then directs the crew room's shot from its empty scene to the recorded cut, and prints the length of its prompt.
 // node check.mjs URL OUT_DIR
 import { createRequire } from "node:module";
@@ -20,6 +20,7 @@ await Promise.all([["desktop", 1280, 800], ["phone", 390, 844]].map(async ([name
   await page.locator("#scene").screenshot({ path: `${out}/${name}-scene.png` });
   console.log(name, "sideways scroll:", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
   if (name === "desktop") {
+    console.log("films, seconds:", await page.evaluate(() => Promise.all([...document.querySelectorAll("video.film")].map((film) => new Promise((done) => { film.onloadedmetadata = () => done(Math.round(film.duration)); film.onerror = () => done(`${film.src} is missing`); film.preload = "metadata"; film.load(); })))));
     const areas = await page.evaluate(() => window.demoAreas());
     console.log("mean area", [0, 1].map((i) => areas.reduce((sum, a) => sum + a[i], 0) / areas.length));
     const at = await page.locator(".dir").boundingBox(), area = () => page.locator("#cuts dd").allTextContents();
