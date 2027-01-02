@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { capital, tr } from "../../domain/language";
 import { readShot, shotSentence, stillFrames } from "../../domain/crew/framing";
 import type { ShotProposal } from "../../domain/crew/session";
 import { solveIdea } from "../../domain/crew/shotIdea";
@@ -50,9 +51,10 @@ export function useProposalViews({ stage, proposals, world, ready }: { stage: Ac
           if (!edit.ok) throw new Error(edit.reason);
           const there = { ...stage, shot: edit.shot };
           const reading = readShot(there);
-          view = { staged: { id: proposal.id, command }, changed, sentence: reading ? shotSentence(reading).ko : "", stills: await look(viewsOf(there, THUMB), THUMB) };
+          const seen = reading && shotSentence(reading);
+          view = { staged: { id: proposal.id, command }, changed, sentence: seen ? tr(seen.ko, capital(seen.en)) : "", stills: await look(viewsOf(there, THUMB), THUMB) };
         } catch (error) {
-          view = { failed: error instanceof Error ? error.message : "월드에 세우지 못했습니다." };
+          view = { failed: error instanceof Error ? error.message : tr("월드에 세우지 못했습니다.", "It could not be set in the world.") };
         }
         if (!live) return;
         setViews((known) => new Map(known).set(proposal.id, view));

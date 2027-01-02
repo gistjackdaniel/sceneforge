@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tr } from "../../domain/language";
 import { openSessions } from "../../app/crewMemory";
 import type { CrewAvailability, CrewSession, SessionOf, SessionRequest } from "../../domain/crew/session";
 import { cancelSession, readCrew, readSession, startSession } from "../../infrastructure/connectors/crew/crewClient";
@@ -43,7 +44,7 @@ export function useCrewSessions(shotId: string, onDone: (session: CrewSession, j
       setSessions(found);
       [...found].reverse().forEach(end);
     }, (reason: unknown) => {
-      if (!stop.signal.aborted) setAvailability({ available: false, reason: reason instanceof Error ? reason.message : "제작팀에 닿지 않습니다." });
+      if (!stop.signal.aborted) setAvailability({ available: false, reason: reason instanceof Error ? reason.message : tr("제작팀에 닿지 않습니다.", "The crew cannot be reached.") });
     });
     return () => stop.abort();
   }, [shotId, end]);
@@ -61,7 +62,7 @@ export function useCrewSessions(shotId: string, onDone: (session: CrewSession, j
         if (session.status !== "running") return end(session);
       } catch (reason) {
         if (stop.signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : "회의를 읽지 못했습니다.");
+        setError(reason instanceof Error ? reason.message : tr("회의를 읽지 못했습니다.", "The meeting could not be read."));
       }
       timer = window.setTimeout(() => void poll(), POLL_MS);
     };
@@ -77,7 +78,7 @@ export function useCrewSessions(shotId: string, onDone: (session: CrewSession, j
       put(session);
       return session;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "회의를 열지 못했습니다.");
+      setError(reason instanceof Error ? reason.message : tr("회의를 열지 못했습니다.", "The meeting could not be opened."));
       return undefined;
     }
   }, [put]);

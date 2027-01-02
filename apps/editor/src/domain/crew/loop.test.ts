@@ -236,9 +236,10 @@ describe("the director's taste", () => {
 });
 
 describe("what the room waits for", () => {
-  const full = { ...EMPTY_PRODUCTION, direction: "긴장", writing: "A가 손을 든다.", choices: [{ id: "c", ko: "", en: "x", basis: [], craft: "light" as const, by: ["grade" as const], breaks: "", why: "", kept: true }] };
+  const full = { ...EMPTY_PRODUCTION, direction: "긴장", writing: "A가 손을 든다.", beats: [{ id: "b", ko: "", en: "y", basis: [], from: 0, to: 1, subjectId: null }], choices: [{ id: "c", ko: "", en: "x", basis: [], craft: "light" as const, by: ["grade" as const], breaks: "", why: "", kept: true }] };
   it.each([
     ["direction", { production: EMPTY_PRODUCTION }], ["writing", { stale: 2 }], ["direction", { camera: false }], ["writing", { production: { ...full, writing: " " } }],
+    ["writing", { production: { ...full, beats: [], choices: [] } }],
     ["direction", { production: { ...full, choices: [] } }], ["editing", {}],
   ] as [string, Partial<Parameters<typeof nextStep>[0]>][])("points to %s for %j", (desk, over) => {
     expect(nextStep({ production: full, camera: true, stale: 0, ...over }).desk).toBe(desk);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { tr } from "../../domain/language";
 import { sheetDiff, type SheetSection } from "../../domain/crew/promptDiff";
 import { promptManifest } from "../../domain/crew/promptManifest";
 import type { PromptSheet } from "../../domain/crew/session";
@@ -29,7 +30,7 @@ export function usePromptSheet(stage: ActorStage, before: string | undefined): L
       const manifest = promptManifest(stage);
       if (!manifest) {
         setSheet(undefined);
-        setError("카메라를 정하면 영상 모델이 읽을 글이 여기에 나옵니다.");
+        setError(tr("카메라를 정하면 영상 모델이 읽을 글이 여기에 나옵니다.", "Once there is a camera, what the video model will read appears here."));
         return;
       }
       setWriting(true);
@@ -39,7 +40,7 @@ export function usePromptSheet(stage: ActorStage, before: string | undefined): L
       }, (reason: unknown) => {
         if (stop.signal.aborted) return;
         setSheet(undefined);
-        setError(reason instanceof Error ? reason.message : "프롬프트를 쓰지 못했습니다.");
+        setError(reason instanceof Error ? reason.message : tr("프롬프트를 쓰지 못했습니다.", "The prompt could not be written."));
       }).finally(() => { if (!stop.signal.aborted) setWriting(false); });
     }, REST_MS);
     return () => { window.clearTimeout(timer); stop.abort(); };

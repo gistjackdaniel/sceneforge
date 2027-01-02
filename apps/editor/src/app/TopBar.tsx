@@ -6,6 +6,7 @@ import { editAnchor } from "../domain/shot/editScope";
 import { editReceiptLine } from "../domain/shot/editReceipt";
 import { proxyReviewLine } from "../domain/shot/proxyReview";
 import { useEditorStore } from "../state/editorStore";
+import { labFile } from "./labFiles";
 import { LAB_BACKEND_KEY } from "./labChoice";
 
 const REVIEW_KEY = "sceneforge.labReview";
@@ -114,7 +115,7 @@ export const TopBar = () => {
         )}
         {job?.message && <span className="muted" role="status">{job.message}</span>}
         {job?.status === "succeeded" && job.artifactUri && (
-          <a href={job.artifactUri} target="_blank" rel="noreferrer">Open clip</a>
+          <a href={labFile(job.artifactUri)} target="_blank" rel="noreferrer">Open clip</a>
         )}
         {receipt && (
           <span
@@ -129,7 +130,7 @@ export const TopBar = () => {
           <span
             className="muted"
             data-testid="proxy-review"
-            title="An independent vision model compared this clip with the world view's preview of the shot: camera, layout, performance, identity, photoreal look and continuity."
+            title={`${reviewed}\n\nAn independent vision model compared this clip with the world view's preview of the shot: camera, layout, performance, identity, photoreal look and continuity.`}
           >
             {reviewed}
           </span>
@@ -142,8 +143,8 @@ export const TopBar = () => {
         <button type="button" onClick={() => dispatch({ type: "redo" })} disabled={ui.commandBus.redoStack.length === 0}>
           Redo
         </button>
-        <span>{shot?.name}</span>
-        <span>
+        <span title={shot?.name}>{shot?.name}</span>
+        <span title={take?.name}>
           {take ? `${take.name} · ${take.keys.length} keys` : "No camera take"}
         </span>
       </div>

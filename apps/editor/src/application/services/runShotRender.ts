@@ -1,4 +1,5 @@
 import { generateHash, prepareModelInput, type EnvironmentView, type Shot, type ShotCommand, type ShotRender } from "../../domain/shot";
+import { tr } from "../../domain/language";
 import type { ConditionBundleSource, LabBackend } from "../../domain/render/h3LabJob";
 import { createVideoConnector, VideoJobError, type VideoConnector, type VideoJob } from "../../infrastructure/connectors/video/createVideoConnector";
 
@@ -53,7 +54,7 @@ export const runShotRender = async (args: {
 }): Promise<void> => {
   const shot = args.shot;
   if (!shot) {
-    args.listener.onJob(failed("샷을 찾지 못했습니다."));
+    args.listener.onJob(failed(tr("샷을 찾지 못했습니다.", "The shot was not found.")));
     return;
   }
   const prepared = prepareModelInput(shot, args.environment, args.outputAspect);
@@ -61,7 +62,7 @@ export const runShotRender = async (args: {
     args.listener.onJob(failed(prepared.blocker.message));
     return;
   }
-  args.listener.onJob({ status: "queued", message: "샷을 영상 모델에 보내는 중…" });
+  args.listener.onJob({ status: "queued", message: tr("샷을 영상 모델에 보내는 중…", "Sending the shot to the video model…") });
   const stamped = args.now ?? new Date().toISOString();
   try {
     const job = await args.connector.submit(prepared.input, args.signal, {
@@ -81,7 +82,7 @@ export const runShotRender = async (args: {
       args.listener.onReceipt({ type: "RECORD_SHOT_RENDER", shotId: shot.id, receipt: receipt(shot, args.connector, job, stamped) });
       return;
     }
-    const message = error instanceof VideoJobError ? error.message : "영상 생성에 실패했습니다.";
+    const message = error instanceof VideoJobError ? error.message : tr("영상 생성에 실패했습니다.", "The video was not made.");
     args.listener.onJob(failed(message));
     args.listener.onReceipt({
       type: "RECORD_SHOT_RENDER",
@@ -96,5 +97,9 @@ export const runShotRender = async (args: {
   }
 };
 
+/** Who renders a shot. The demo answers with its recorded cut. */
+let connectorFor: (shot: Shot | undefined) => VideoConnector = createVideoConnector;
+export const renderShotsWith = (next: (shot: Shot | undefined) => VideoConnector): void => { connectorFor = next; };
+
 export const startShotRender = (args: Omit<Parameters<typeof runShotRender>[0], "connector">) =>
-  runShotRender({ ...args, connector: createVideoConnector() });
+  runShotRender({ ...args, connector: connectorFor(args.shot) });

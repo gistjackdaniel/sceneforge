@@ -43,10 +43,17 @@
 .crew-teams li[data-tone="missing"] small { color: var(--crew-warn); }
 .crew-teams li[data-tone="ready"] small { color: var(--scene-accent); }
 .crew-teams li[data-tone="talking"] { background: #26302d; }
+.crew-teams li[data-tone="listening"] { box-shadow: inset 0 0 0 1px #33403a; }
+.crew-teams li[data-tone="listening"] small { color: var(--crew-ink); }
 .crew-teams li[data-tone="talking"] small { color: inherit; }
 .crew-teams section[data-team="reference"] li[data-tone="talking"] { color: var(--crew-reference); }
 .crew-teams section[data-team="shot"] li[data-tone="talking"] { color: var(--crew-shot); }
 
+.crew-demo { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--crew-line); background: #1b211f; font-size: 11.5px; line-height: 1.5; }
+.crew-demo p { color: var(--crew-quiet); }
+.crew-demo strong { color: var(--crew-ink); font-weight: 600; }
+.crew-demo span { display: grid; gap: 2px; justify-items: end; }
+.crew-demo a { white-space: nowrap; }
 .crew-room .crew-next { display: block; margin: 0 14px 10px; padding: 9px 12px; text-align: left; background: #1f2b25; border-color: transparent; color: #e6f1ea; font-size: 12.5px; line-height: 1.5; }
 .crew-room .crew-next:hover { background: #28382f; }
 .crew-next small { display: block; color: var(--scene-accent); }
@@ -95,7 +102,7 @@
 .crew-sources q { color: #d9e2dc; font-style: italic; }
 .crew-sources span { color: var(--crew-quiet); }
 
-.crew-meeting { max-height: 380px; overflow-y: auto; padding: 10px; border-radius: 8px; background: #101514; scrollbar-width: thin; scrollbar-color: #46514b transparent; }
+.crew-meeting { max-height: max(380px, 52vh); overflow-y: auto; padding: 10px; border-radius: 8px; background: #101514; scrollbar-width: thin; scrollbar-color: #46514b transparent; }
 .crew-meeting ol { display: grid; gap: 10px; }
 .crew-meeting ol + ol { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #333d38; }
 .crew-meeting .crew-live { margin-top: 10px; }

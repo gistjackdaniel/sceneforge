@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { tr } from "../../domain/language";
 import type { Fact } from "../../domain/crew/facts";
 import type { Production } from "../../domain/crew/production";
 import { notesFromReview, withReview } from "../../domain/crew/reviewNotes";
@@ -53,7 +54,7 @@ export function useDailies({ shot, facts, ready, decide, reviewer }: {
     const stop = new AbortController();
     setError("");
     readLabJob(jobId, stop.signal).then(put, (reason: unknown) => {
-      if (!stop.signal.aborted) setError(reason instanceof Error ? reason.message : "컷의 기록을 읽지 못했습니다.");
+      if (!stop.signal.aborted) setError(reason instanceof Error ? reason.message : tr("컷의 기록을 읽지 못했습니다.", "The cut's record could not be read."));
     });
     return () => stop.abort();
   }, [jobId, job, put]);
@@ -91,7 +92,7 @@ export function useDailies({ shot, facts, ready, decide, reviewer }: {
       then();
     };
     setComparing(jobId);
-    going.then((made) => end(() => { put(made); take(made); }), (reason: unknown) => end(() => setError(reason instanceof Error ? reason.message : "비교하지 못했습니다.")));
+    going.then((made) => end(() => { put(made); take(made); }), (reason: unknown) => end(() => setError(reason instanceof Error ? reason.message : tr("비교하지 못했습니다.", "The cut could not be compared."))));
     return () => { here = false; };
   }, [jobId, ready, asked, put, take]);
 

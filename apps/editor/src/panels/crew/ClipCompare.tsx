@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { tr } from "../../domain/language";
 
 /** The clip over its proxy on one clock, with a divider to drag between them. `at` moves both to a second. */
 export const ClipCompare = ({ clip, proxy, video, at }: { clip: string; proxy: string; video: RefObject<HTMLVideoElement | null>; at?: { seconds: number } }) => {
@@ -31,18 +32,18 @@ export const ClipCompare = ({ clip, proxy, video, at }: { clip: string; proxy: s
   }, [at, video]);
   return <div className="crew-compare">
     <div className="crew-screen" style={{ "--crew-split": `${missing ? 0 : split}%` } as React.CSSProperties}>
-      {!missing && <video ref={under} src={proxy} muted playsInline preload="auto" aria-label="프록시" onError={() => setMissing(true)} />}
-      <video ref={video} className="crew-over" src={clip} playsInline preload="auto" aria-label="생성된 컷" onLoadedMetadata={(event) => setLength(event.currentTarget.duration)}
+      {!missing && <video ref={under} src={proxy} muted playsInline preload="auto" aria-label={tr("프록시", "Proxy")} onError={() => setMissing(true)} />}
+      <video ref={video} className="crew-over" src={clip} playsInline preload="auto" aria-label={tr("생성된 컷", "The generated cut")} onLoadedMetadata={(event) => setLength(event.currentTarget.duration)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
-      {!missing && <><span className="crew-tag" data-side="left">프록시</span><span className="crew-tag" data-side="right">컷</span>
-        <input type="range" className="crew-divider" min={0} max={100} value={split} aria-label="프록시와 컷 사이 경계" onChange={(event) => setSplit(event.target.valueAsNumber)} /></>}
+      {!missing && <><span className="crew-tag" data-side="left">{tr("프록시", "Proxy")}</span><span className="crew-tag" data-side="right">{tr("컷", "Cut")}</span>
+        <input type="range" className="crew-divider" min={0} max={100} value={split} aria-label={tr("프록시와 컷 사이 경계", "Edge between the proxy and the cut")} onChange={(event) => setSplit(event.target.valueAsNumber)} /></>}
     </div>
     <div className="crew-transport">
-      <button type="button" onClick={() => { const top = video.current; if (top) void (top.paused ? top.play() : top.pause()); }}>{playing ? "멈춤" : "재생"}</button>
-      <input type="range" min={0} max={length || 1} step={0.01} value={time} aria-label="컷의 시간" onChange={(event) => { if (video.current) video.current.currentTime = event.target.valueAsNumber; }} />
-      <output>{time.toFixed(1)} / {length.toFixed(1)}초</output>
+      <button type="button" onClick={() => { const top = video.current; if (top) void (top.paused ? top.play() : top.pause()); }}>{playing ? tr("멈춤", "Pause") : tr("재생", "Play")}</button>
+      <input type="range" min={0} max={length || 1} step={0.01} value={time} aria-label={tr("컷의 시간", "Time in the cut")} onChange={(event) => { if (video.current) video.current.currentTime = event.target.valueAsNumber; }} />
+      <output>{time.toFixed(1)} / {length.toFixed(1)}{tr("초", " s")}</output>
     </div>
-    {missing && <p className="crew-quiet">이 컷의 프록시가 랩에 남아 있지 않아 컷만 보입니다.</p>}
+    {missing && <p className="crew-quiet">{tr("이 컷의 프록시가 랩에 남아 있지 않아 컷만 보입니다.", "The lab no longer has this cut's proxy, so only the cut is shown.")}</p>}
   </div>;
 };
 
@@ -54,14 +55,14 @@ export const clipStills = async (uri: string, count = 3, width = 896): Promise<{
   video.src = uri;
   const settled = (event: string) => new Promise<void>((resolve, reject) => {
     video.addEventListener(event, () => resolve(), { once: true });
-    video.addEventListener("error", () => reject(new Error("컷을 읽지 못했습니다.")), { once: true });
+    video.addEventListener("error", () => reject(new Error(tr("컷을 읽지 못했습니다.", "The cut could not be read."))), { once: true });
   });
   await settled("loadeddata");
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = Math.round((width * video.videoHeight) / video.videoWidth);
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("컷의 화면을 뜨지 못했습니다.");
+  if (!context) throw new Error(tr("컷의 화면을 뜨지 못했습니다.", "No still could be taken from the cut."));
   const stills = [];
   for (let index = 0; index < count; index += 1) {
     const seconds = Math.min(video.duration - 0.05, (video.duration * (index + 0.5)) / count);

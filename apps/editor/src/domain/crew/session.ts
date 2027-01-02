@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tr } from "../language";
 import { MAX_GAZE_CUES } from "../performance/gazeCue";
 import { lookSchema } from "./looks";
 import { MEMBERS } from "./roster";
@@ -87,7 +88,7 @@ export type Finding = z.infer<typeof findingSchema>;
 
 export const IDEA_KINDS = ["textbook", "variation", "break"] as const;
 export type IdeaKind = (typeof IDEA_KINDS)[number];
-export const IDEA_KIND_KO: Readonly<Record<IdeaKind, string>> = { textbook: "정석", variation: "변주", break: "반칙" };
+export const ideaKindName = (kind: IdeaKind): string => ({ textbook: tr("정석", "By the book"), variation: tr("변주", "Variation"), break: tr("반칙", "Rule-breaker") })[kind];
 
 export const shotProposalSchema = z.object({
   id: z.string(), kind: z.enum(IDEA_KINDS), title: z.string(), idea: shotIdeaSchema,

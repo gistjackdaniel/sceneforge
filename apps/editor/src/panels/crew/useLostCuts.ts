@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { many, tr } from "../../domain/language";
 import { askedCuts } from "../../app/crewMemory";
 import { lostCuts, receiptOf } from "../../domain/crew/lostCuts";
 import type { H3Job } from "../../domain/render/h3LabJob";
@@ -31,9 +32,9 @@ export function useLostCuts({ shot, following, send, say }: {
         if (stop.signal.aborted) return;
         const found = lostCuts({ id, renders }, jobs.filter((job) => !seen.has(job.id)), askedCuts());
         for (const job of found.done) send({ type: "RECORD_SHOT_RENDER", shotId: id, receipt: receiptOf(job) });
-        if (found.done.length) say(`자리를 비운 사이 끝난 컷 ${found.done.length}개를 샷에 붙였습니다.`);
+        if (found.done.length) say(tr(`자리를 비운 사이 끝난 컷 ${found.done.length}개를 샷에 붙였습니다.`, `${many(found.done.length, "cut")} finished while you were away and now belong to the shot.`));
         const ended = jobs.find((job) => job.id === watched);
-        if (ended?.status === "failed") say(`랩이 컷을 끝내지 못했습니다. ${ended.message}`);
+        if (ended?.status === "failed") say(`${tr("랩이 컷을 끝내지 못했습니다.", "The lab did not finish the cut.")} ${ended.message}`);
         watched = found.working?.id;
         setWorking(found.working);
         again = Boolean(found.working);

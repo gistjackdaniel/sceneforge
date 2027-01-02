@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { namesIn } from "../../src/domain/crew/brief";
 import { MOTION_WORDS, motionWrong } from "../../src/domain/crew/orders";
-import { lookKo, sameLook, SHORTEST_LOOK, type Look } from "../../src/domain/crew/looks";
+import { lookWords, sameLook, SHORTEST_LOOK, type Look } from "../../src/domain/crew/looks";
 import { finishRecipeSchema } from "../../src/domain/crew/production";
 import { MAX_GAZE_CUES } from "../../src/domain/performance/gazeCue";
 import type { CrewShot, GradeResult, WritingResult } from "../../src/domain/crew/session";
@@ -87,7 +87,7 @@ A conflict is where the writing says one thing and the proxy another, such as ru
     })),
     lines: answer.lines.map(({ subject, cites, ...line }, index) => ({ id: `line-${index + 1}`, subjectId: ids.get(subject)!, ...line, basis: basisOf(shot, settled(cites), []), language: /[\u3131-\uD79D]/.test(line.text) ? "Korean" : "English" })),
     conflicts: [...missing.map(({ name, id, looks }, index) => ({
-      ko: `글에서 ${name}: ${looks.map((look) => lookKo(look, nameOf)).join(", ")} 봅니다. 프록시의 고개는 아직 그렇게 움직이지 않습니다.`, cites: [],
+      ko: `글에서 ${name}: ${looks.map((look) => lookWords(look, nameOf)).join(", ")} 봅니다. 프록시의 고개는 아직 그렇게 움직이지 않습니다.`, cites: [],
       order: { id: `look-${index + 1}`, by: "acting" as const, ko: `${name}의 고개를 글에 적힌 쪽으로 돌립니다. 상대가 움직이면 따라갑니다.`, change: { kind: "look" as const, subjectId: id, looks } },
     })), ...answer.conflicts.map(({ motion, ...conflict }, index) => ({
       ...conflict,

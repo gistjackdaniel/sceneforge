@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tr } from "../../domain/language";
 import type { Clearance } from "../../domain/crew/shotIdea";
 import type { ResolvedCameraFrame } from "../../domain/shot/queries";
 import { quaternionToEulerApprox } from "../../application/services/viewportCommit";
@@ -50,10 +51,10 @@ export function useWorldLook({ probe, seek, blocked }: {
             let picture = probe.current?.still(frame, pose, size);
             for (let attempt = 0; !picture && attempt < 120; attempt += 1) {
               await nextPaint();
-              if (closed.current) throw new Error("뷰포트가 닫혔습니다.");
+              if (closed.current) throw new Error(tr("뷰포트가 닫혔습니다.", "The viewport was closed."));
               picture = probe.current?.still(frame, pose, size);
             }
-            if (!picture) throw new Error("뷰포트가 그 시점을 보여 주지 못했습니다.");
+            if (!picture) throw new Error(tr("뷰포트가 그 시점을 보여 주지 못했습니다.", "The viewport could not show that view."));
             pictures[index] = picture;
           }
         }

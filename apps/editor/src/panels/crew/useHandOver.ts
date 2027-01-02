@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { tr } from "../../domain/language";
 import type { Room } from "./crewContext";
 
 /** Hands the director's text to the storyboard and the voice, with the proxy as it is now and what the last cut missed. */
@@ -10,7 +11,7 @@ export const useHandOver = (room: Room) => {
     try {
       await crew.start({ kind: "writing", shot: { ...await room.brief(), writing: text } });
     } catch (error) {
-      room.say(error instanceof Error ? error.message : "글을 넘기지 못했습니다.");
+      room.say(error instanceof Error ? error.message : tr("글을 넘기지 못했습니다.", "The writing was not handed over."));
     } finally {
       setAsking(false);
     }

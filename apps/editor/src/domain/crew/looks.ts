@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tr } from "../language";
 import type { GazeCue } from "../performance/gazeCue";
 import type { ShotTime } from "../shot/types";
 
@@ -28,7 +29,11 @@ export const withLook = (looks: readonly Look[], look: Look): Look[] =>
     : [{ ...other, to: look.from }, { ...other, from: look.to }].filter(({ from, to }) => to - from >= SHORTEST_LOOK - 1e-6))), look].sort((a, b) => a.from - b.from);
 
 const second = (value: number) => (Math.round(value * 10) / 10).toFixed(1);
-export const lookKo = (look: Look, nameOf: (id: string) => string) => `${second(look.from)}–${second(look.to)}초에 ${look.at === "floor" ? "바닥을" : `${nameOf(look.at.subjectId)} 쪽을`}`;
+/** When and where, without the verb: "0.0–2.4초에 B 쪽을", "toward B at 0.0–2.4 s". */
+export const lookWords = (look: Look, nameOf: (id: string) => string) => {
+  const when = `${second(look.from)}–${second(look.to)}`;
+  return look.at === "floor" ? tr(`${when}초에 바닥을`, `at the floor at ${when} s`) : tr(`${when}초에 ${nameOf(look.at.subjectId)} 쪽을`, `toward ${nameOf(look.at.subjectId)} at ${when} s`);
+};
 
 /** Whether the scene already turns the head there for all of that look. */
 export const hasLook = (looks: readonly Look[], look: Look) =>

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { tr } from "../../domain/language";
 import { masters, type Master } from "../../app/crewMemory";
+import { labFile } from "../../app/labFiles";
 import type { FinishRecipe } from "../../domain/crew/production";
 import type { CrewShot, GradeResult, SessionOf } from "../../domain/crew/session";
 import { h3ClipUri } from "../../domain/render/h3LabJob";
@@ -28,10 +30,10 @@ export function useFinishing({ crew, brief, choices }: { crew: () => CrewSession
   const [known, setKnown] = useState<ReadonlyMap<string, Master>>(() => new Map(masters.all()));
   const fail = (reason: unknown) => {
     setWorking(undefined);
-    setError(reason instanceof Error ? reason.message : "마무리하지 못했습니다.");
+    setError(reason instanceof Error ? reason.message : tr("마무리하지 못했습니다.", "The cut was not finished."));
   };
   const render = useCallback(async (jobId: string, recipe: FinishRecipe, notes: GradeResult["notes"]) => {
-    setWorking("클린업, 그레이딩, 컴프, 업스케일, 마스터링 순서로 파일을 만드는 중");
+    setWorking(tr("클린업, 그레이딩, 컴프, 업스케일, 마스터링 순서로 파일을 만드는 중", "Making the file: cleanup, grading, comp, upscale, mastering"));
     masters.put(jobId, { recipe, notes });
     try {
       const made = await finishClip(jobId, recipe);
@@ -52,9 +54,9 @@ export function useFinishing({ crew, brief, choices }: { crew: () => CrewSession
     const open = async () => {
       setError("");
       if (!crew().availability?.available) return render(jobId, PLAIN, []);
-      setWorking("컬러와 컴프가 컷을 보는 중");
-      const stills = await clipStills(h3ClipUri(jobId));
-      if (!(await crew().start({ kind: "grade", shot: { ...brief(), stills }, choices: choices() }, jobId))) throw new Error("컬러와 컴프를 부르지 못했습니다.");
+      setWorking(tr("컬러와 컴프가 컷을 보는 중", "Colour and Comp are watching the cut"));
+      const stills = await clipStills(labFile(h3ClipUri(jobId)));
+      if (!(await crew().start({ kind: "grade", shot: { ...brief(), stills }, choices: choices() }, jobId))) throw new Error(tr("컬러와 컴프를 부르지 못했습니다.", "Colour and Comp could not be called."));
     };
     open().catch(fail);
   }, [crew, brief, choices, render]);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tr } from "../language";
 
 /**
  * The independent review of a lab clip against its proxy, the condition bundle's preview render (`clip_review.py`,
@@ -49,11 +50,11 @@ const short = (text: string) => (text.length > MAX_REASON ? `${text.slice(0, MAX
 /** One line for the person at the editor, or undefined before the job ran its review. */
 export const proxyReviewLine = (review: ProxyReview): string | undefined => {
   if (review.verdict === undefined) return undefined;
-  const tries = review.tried && review.tried > 1 ? ` (${review.tried}번 만들어 ${review.kept}번째를 남김)` : "";
-  if (review.verdict === "PASS") return `프록시 검토 · 통과${tries}`;
-  if (review.verdict === null) return `프록시 검토 · 판정 없음: ${short(review.error ?? "검토가 답하지 않았습니다.")}${tries}`;
+  const tries = review.tried && review.tried > 1 ? tr(` (${review.tried}번 만들어 ${review.kept}번째를 남김)`, ` (made ${review.tried} times, kept number ${review.kept})`) : "";
+  if (review.verdict === "PASS") return `${tr("프록시 검토 · 통과", "Proxy review · passed")}${tries}`;
+  if (review.verdict === null) return `${tr("프록시 검토 · 판정 없음", "Proxy review · no verdict")}: ${short(review.error ?? tr("검토가 답하지 않았습니다.", "The review did not answer."))}${tries}`;
   const first = review.defects?.[0];
-  const what = first ? ` · ${first.subject ? `${first.subject}, ` : ""}${first.seconds.toFixed(1)}초: ${short(first.reason)}` : "";
-  const more = (review.defects?.length ?? 0) > 1 ? ` 외 ${review.defects!.length - 1}건` : "";
-  return `프록시 검토 · 고칠 곳 남음${what}${more}${tries}`;
+  const what = first ? ` · ${first.subject ? `${first.subject}, ` : ""}${first.seconds.toFixed(1)}${tr("초", " s")}: ${short(first.reason)}` : "";
+  const more = (review.defects?.length ?? 0) > 1 ? tr(` 외 ${review.defects!.length - 1}건`, ` and ${review.defects!.length - 1} more`) : "";
+  return `${tr("프록시 검토 · 고칠 곳 남음", "Proxy review · fixes left")}${what}${more}${tries}`;
 };

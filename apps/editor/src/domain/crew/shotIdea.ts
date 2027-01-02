@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capital, tr } from "../language";
 import type { CameraKey, Quat as ShotQuat } from "../shot/types";
 import type { ActorStage } from "../performance/compose";
 import { asVec3, quatFromAxisAngle, quatMul, quatRotate, type Quat, type Vec3 } from "../sceneAuthoring/math";
@@ -12,12 +13,16 @@ import { actorsOf, personAt, type PersonAt } from "./people";
  */
 export const PLACES = ["left_edge", "left", "centre", "right", "right_edge"] as const;
 const PLACE_X: Readonly<Record<(typeof PLACES)[number], number>> = { left_edge: 0.14, left: 0.33, centre: 0.5, right: 0.67, right_edge: 0.86 };
-export const PLACE_KO: Readonly<Record<(typeof PLACES)[number], string>> = { left_edge: "왼쪽 끝", left: "왼쪽", centre: "가운데", right: "오른쪽", right_edge: "오른쪽 끝" };
+const placeName = (place: (typeof PLACES)[number]): string => ({
+  left_edge: tr("화면 왼쪽 끝", "at the left edge"), left: tr("화면 왼쪽", "on the left"), centre: tr("화면 가운데", "in the centre"), right: tr("화면 오른쪽", "on the right"), right_edge: tr("화면 오른쪽 끝", "at the right edge"),
+})[place];
 export const AMOUNTS = ["small", "medium", "large"] as const;
 export const TIMINGS = ["even", "early", "late", "sudden"] as const;
 /** The share of the shot in which the camera moves. */
 const WINDOW: Readonly<Record<(typeof TIMINGS)[number], [number, number]>> = { even: [0, 1], early: [0, 0.5], late: [0.55, 1], sudden: [0.6, 0.75] };
-export const TIMING_KO: Readonly<Record<(typeof TIMINGS)[number], string>> = { even: "샷 내내", early: "앞 절반에", late: "뒤 절반에", sudden: "한순간에" };
+const timingName = (timing: (typeof TIMINGS)[number]): string => ({
+  even: tr("샷 내내", "through the whole shot"), early: tr("앞 절반에", "in the first half"), late: tr("뒤 절반에", "in the second half"), sudden: tr("한순간에", "all at once"),
+})[timing];
 
 export const shotIdeaSchema = z.object({
   /** Subject ids, the lead first. More than one means a shared frame. */
@@ -108,7 +113,7 @@ export const solveIdea = (stage: ActorStage, idea: ShotIdea, clearance?: Clearan
   const settled = idea.move === "push" || idea.move === "dolly_zoom" ? ends : begins;
   const at = aimAt(settled);
   const wide = on.length > 1 ? Math.max(view, ((at.spread + 0.7) / FRAME_SIZE[0]) * FRAME_SIZE[1]) : view;
-  if (wide > view * 1.15) changed.push("두 사람이 다 들어오도록 더 넓게 잡음");
+  if (wide > view * 1.15) changed.push(tr("두 사람이 다 들어오도록 더 넓게 잡음", "framed wider so that both people fit"));
 
   let lensMm: number = idea.lensMm;
   let distance = Math.max(NEAREST, distanceFor(wide, lensMm));
@@ -122,7 +127,7 @@ export const solveIdea = (stage: ActorStage, idea: ShotIdea, clearance?: Clearan
     bearing = Math.atan2(line[0], line[2]);
     distance = Math.hypot(line[0], line[2]);
     lensMm = Math.max(18, Math.min(135, Math.round((distance * HIGH_AT_1M) / wide)));
-    if (Math.abs(lensMm - idea.lensMm) > 3) changed.push(`어깨 너머 거리에 맞춰 렌즈 ${lensMm} mm`);
+    if (Math.abs(lensMm - idea.lensMm) > 3) changed.push(tr(`어깨 너머 거리에 맞춰 렌즈 ${lensMm} mm`, `${lensMm} mm lens to suit the distance over the shoulder`));
   } else {
     bearing = at.lead.heading + (idea.hand === "left" ? 1 : -1) * SIDE[idea.side].degrees * RAD;
   }
@@ -146,8 +151,8 @@ export const solveIdea = (stage: ActorStage, idea: ShotIdea, clearance?: Clearan
     if (free < length(line) + 0.2) {
       const near = Math.max(NEAREST, free - 0.2);
       const wider = Math.max(18, Math.min(135, Math.round((lensMm * near) / distance)));
-      changed.push(`벽 때문에 ${distance.toFixed(1)} m → ${near.toFixed(1)} m, 렌즈 ${lensMm} → ${wider} mm`);
-      if ((near * HIGH_AT_1M) / wider < wide * 0.85) changed.push(`가장 넓은 렌즈로도 ${SIZE[idea.size].ko}보다 가깝게 잡힘`);
+      changed.push(`${tr("벽 때문에", "because of a wall")} ${distance.toFixed(1)} m → ${near.toFixed(1)} m, ${tr("렌즈", "lens")} ${lensMm} → ${wider} mm`);
+      if ((near * HIGH_AT_1M) / wider < wide * 0.85) changed.push(tr(`가장 넓은 렌즈로도 ${SIZE[idea.size].ko}보다 가깝게 잡힘`, `closer than a ${SIZE[idea.size].en} even with the widest lens`));
       distance = near;
       lensMm = wider;
     }
@@ -204,10 +209,11 @@ export const solveIdea = (stage: ActorStage, idea: ShotIdea, clearance?: Clearan
 /** The proposal in the director's language, from its own words. */
 export const ideaSentence = (idea: ShotIdea, nameOf: (id: string) => string): string => {
   const who = idea.on.map(nameOf).join(", ");
-  const from = idea.over ? `${nameOf(idea.over)} 어깨 너머` : `${SIDE[idea.side].ko}${idea.side === "front" || idea.side === "back" ? "" : ` (${idea.hand === "left" ? "왼편" : "오른편"})`}`;
-  const move = idea.move === "hold" ? MOVE.hold.ko : `${TIMING_KO[idea.timing]} ${MOVE[idea.move].ko}`;
+  const from = idea.over ? tr(`${nameOf(idea.over)} 어깨 너머`, `over ${nameOf(idea.over)}'s shoulder`)
+    : `${tr(SIDE[idea.side].ko, SIDE[idea.side].en)}${idea.side === "front" || idea.side === "back" ? "" : ` (${idea.hand === "left" ? tr("왼편", "their left") : tr("오른편", "their right")})`}`;
+  const move = idea.move === "hold" ? tr(MOVE.hold.ko, `camera ${MOVE.hold.en}`) : tr(`${timingName(idea.timing)} ${MOVE[idea.move].ko}`, `camera ${MOVE[idea.move].en} ${timingName(idea.timing)}`);
   return [
-    `${who} ${SIZE[idea.size].ko}`, from, HEIGHT[idea.height].ko, idea.place === "centre" ? "" : `화면 ${PLACE_KO[idea.place]}`,
-    idea.tilt ? `${Math.abs(idea.tilt)}° 기울임` : "", move, idea.aim === "still" && idea.move === "hold" ? "따라 돌지 않음" : "",
+    tr(`${who} ${SIZE[idea.size].ko}`, `${capital(SIZE[idea.size].en)} of ${who}`), from, tr(HEIGHT[idea.height].ko, HEIGHT[idea.height].en), idea.place === "centre" ? "" : placeName(idea.place),
+    idea.tilt ? tr(`${Math.abs(idea.tilt)}° 기울임`, `tilted ${Math.abs(idea.tilt)}°`) : "", move, idea.aim === "still" && idea.move === "hold" ? tr("따라 돌지 않음", "does not turn to follow") : "",
   ].filter(Boolean).join(" · ");
 };

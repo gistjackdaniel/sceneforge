@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { readImportedShotWorld } from "../../application/services/importShotWorld";
+import { tr } from "../../domain/language";
 import { importedActorHash } from "../../domain/worlds/photoActor";
 import { readGeometry } from "../../infrastructure/persistence/geometryStore";
 import { disposeMeshResources } from "../../infrastructure/renderers/disposeMeshResources";
@@ -210,6 +211,8 @@ interface StageViewportProps {
   conditionCapture?: { current: OpenConditionCapture | null };
   /** Filled while the viewport is mounted. */
   worldProbe?: { current: WorldProbe | null };
+  /** The shot has no camera and nobody places one by hand here, so the camera to drag is not drawn. */
+  withoutCamera?: boolean;
 }
 
 const disposeObject = (object: THREE.Object3D) => object.traverse((child) => {
@@ -388,6 +391,7 @@ export const StageViewport = ({
   liveMotion,
   conditionCapture,
   worldProbe,
+  withoutCamera,
 }: StageViewportProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef(showCameraPreview);
@@ -463,7 +467,7 @@ export const StageViewport = ({
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(width, height);
     renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.domElement.setAttribute("aria-label", "편집 가능한 3D 샷");
+    renderer.domElement.setAttribute("aria-label", tr("편집 가능한 3D 샷", "Editable 3D shot"));
     container.appendChild(renderer.domElement);
 
     const orbit = new OrbitControls(camera, renderer.domElement);
@@ -1228,7 +1232,12 @@ export const StageViewport = ({
 
   useEffect(() => {
     const api = sceneApiRef.current;
-    if (!api || !cameraPose || api.dragging) {
+    if (!api || api.dragging) {
+      return;
+    }
+    if (!cameraPose) {
+      // The actors still follow the playhead, and the crew's stills wait for it.
+      lastPlayheadRef.current = playheadFrame;
       return;
     }
     if (workspace === "record" && (cameraLocked || playheadFrame !== lastPlayheadRef.current)) {
@@ -1277,13 +1286,13 @@ export const StageViewport = ({
     if (!api) {
       return;
     }
-    api.shotBody.visible = workspace === "build";
+    api.shotBody.visible = workspace === "build" && !withoutCamera;
     api.frustumHelper.visible = cameraViz.frustum && workspace === "build";
     api.keyframeGroup.visible = cameraViz.keyframeMarkers && workspace === "build";
     api.pathLine.visible = cameraViz.path && pathSamples.length > 1 && workspace === "build";
     api.lookAtLine.visible = Boolean(cameraViz.lookAtLine && lookAtTargetId) && workspace === "build";
     api.playheadMarker.visible = (cameraViz.path || cameraViz.keyframeMarkers) && workspace === "build";
-    api.cameraGizmo.visible = workspace === "build" && !readOnly;
+    api.cameraGizmo.visible = workspace === "build" && !readOnly && !withoutCamera;
 
     api.keyframeGroup.children.forEach((child) => {
       if (child instanceof THREE.Mesh) { child.geometry.dispose(); (child.material as THREE.Material).dispose(); }
@@ -1336,7 +1345,7 @@ export const StageViewport = ({
         lookTarget.position.clone(),
       ]);
     }
-  }, [keyframes, playheadFrame, cameraViz, pathSamples, pathColors, lookAtTargetId, workspace, cameraPose]);
+  }, [keyframes, playheadFrame, cameraViz, pathSamples, pathColors, lookAtTargetId, workspace, cameraPose, withoutCamera]);
 
   useEffect(() => {
     const api = sceneApiRef.current;

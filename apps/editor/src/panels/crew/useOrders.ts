@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { tr } from "../../domain/language";
 import { generateKimodoMotion } from "../../application/services/kimodoMotion";
 import { canMove, motionRequest, turnHead } from "../../domain/crew/orders";
 import type { Order } from "../../domain/crew/session";
@@ -61,13 +62,13 @@ export function useOrders({ shot, send, say, blocked }: {
         const source = await generateKimodoMotion(motionRequest(shot(), change), new AbortController().signal);
         const now = shot();
         const name = now.subjects.find((subject) => subject.id === change.subjectId)?.name;
-        if (!name) throw new Error("동작을 만드는 동안 그 사람이 샷에서 빠졌습니다.");
+        if (!name) throw new Error(tr("동작을 만드는 동안 그 사람이 샷에서 빠졌습니다.", "That person left the shot while the motion was being made."));
         send({ type: "SET_TIMELINE_MOTION", shotId: now.id, edits: [{ subjectId: change.subjectId, source, startFrame: 0, endFrame: now.time.durationFrames }] });
         put(order.id, "done");
-        say(`애니메이션이 ${name}의 동작을 다시 만들어 샷에 넣었습니다.`);
+        say(tr(`애니메이션이 ${name}의 동작을 다시 만들어 샷에 넣었습니다.`, `Animation made ${name}'s motion again and put it in the shot.`));
       } catch (error) {
         put(order.id, "asked");
-        say(error instanceof Error ? error.message : "동작을 만들지 못했습니다.");
+        say(error instanceof Error ? error.message : tr("동작을 만들지 못했습니다.", "The motion was not made."));
       }
     };
     void animate();

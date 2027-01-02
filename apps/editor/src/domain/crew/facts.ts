@@ -1,4 +1,5 @@
 import { motionConditionGraph } from "../shot/motionConditions";
+import { many, tr } from "../language";
 import { handheldChoice } from "../shot/handheld";
 import { selectedTake } from "../shot/queries";
 import type { ActorStage } from "../performance/compose";
@@ -163,7 +164,8 @@ const voiceFacts = (stage: ActorStage, scene: readonly Fact[]): Fact[] =>
 
 export const shotFacts = (stage: ActorStage): Fact[] => {
   const scene = [...placeFacts(stage), ...cameraFacts(stage), ...frameFacts(stage), ...actionFacts(stage), ...actingFacts(stage), ...smallFaceFacts(stage)];
-  return [...scene, ...voiceFacts(stage, scene)];
+  // `ko` is the sentence the director reads, so it is the English one for a director who reads English.
+  return [...scene, ...voiceFacts(stage, scene)].map((fact) => ({ ...fact, ko: tr(fact.ko, fact.en) }));
 };
 
 export const refOf = (fact: Fact): FactRef => ({ id: fact.id, en: fact.en, ko: fact.ko });
@@ -208,12 +210,13 @@ export const referenceReadiness = (stage: ActorStage): Readiness[] => {
   const small = people.filter((actor) => facts.some((fact) => fact.id === `${actor.id}.small-face`)).map(({ name }) => name);
   const beats = stage.shot.production?.beats.length ?? 0;
   const lines = stage.shot.production?.lines.length ?? 0;
+  const nobody = tr("사람이 없습니다", "Nobody in the shot");
   const of: Record<ReferenceMember, Omit<Readiness, "member">> = {
-    previs: selectedTake(stage.shot) ? { state: "ready", ko: "카메라와 배치 있음" } : { state: "missing", ko: "카메라가 없습니다. 샷 제안에서 고르세요" },
-    storyboard: beats ? { state: "ready", ko: `비트 ${beats}개` } : { state: "missing", ko: "글 연출이 없습니다" },
-    voice: lines ? { state: "ready", ko: `대사 ${lines}줄` } : { state: "partial", ko: "대사 없음, 현장음만" },
-    acting: people.length === 0 ? { state: "missing", ko: "사람이 없습니다" } : faces.length === people.length && !small.length ? { state: "ready", ko: "표정 연기 있음" } : { state: "partial", ko: [...(small.length ? [`${small.join(", ")} 얼굴이 작음`] : []), faces.length ? `${faces.length}/${people.length}명 표정 있음` : "표정은 글로만 전달", ...(looks ? [`시선 ${looks}개`] : [])].join(", ") },
-    animation: people.length === 0 ? { state: "missing", ko: "사람이 없습니다" } : directed.length === people.length ? { state: "ready", ko: `${directed.length}명 동작 있음` } : { state: directed.length ? "partial" : "missing", ko: directed.length ? `${directed.length}/${people.length}명 동작 있음` : "동작이 없습니다" },
+    previs: selectedTake(stage.shot) ? { state: "ready", ko: tr("카메라와 배치 있음", "Camera and blocking set") } : { state: "missing", ko: tr("카메라가 없습니다. 샷 제안에서 고르세요", "No camera. Pick one from the proposals") },
+    storyboard: beats ? { state: "ready", ko: tr(`비트 ${beats}개`, many(beats, "beat")) } : { state: "missing", ko: tr("글 연출이 없습니다", "Nothing written yet") },
+    voice: lines ? { state: "ready", ko: tr(`대사 ${lines}줄`, many(lines, "line")) } : { state: "partial", ko: tr("대사 없음, 현장음만", "No lines, room sound only") },
+    acting: people.length === 0 ? { state: "missing", ko: nobody } : faces.length === people.length && !small.length ? { state: "ready", ko: tr("표정 연기 있음", "Faces performed") } : { state: "partial", ko: [...(small.length ? [tr(`${small.join(", ")} 얼굴이 작음`, `${small.join(", ")}: small face`)] : []), faces.length ? tr(`${faces.length}/${people.length}명 표정 있음`, `${faces.length}/${people.length} faces performed`) : tr("표정은 글로만 전달", "Faces in words"), ...(looks ? [tr(`시선 ${looks}개`, many(looks, "look"))] : [])].join(", ") },
+    animation: people.length === 0 ? { state: "missing", ko: nobody } : directed.length === people.length ? { state: "ready", ko: tr(`${directed.length}명 동작 있음`, `Motion for ${directed.length}`) } : { state: directed.length ? "partial" : "missing", ko: directed.length ? tr(`${directed.length}/${people.length}명 동작 있음`, `Motion for ${directed.length}/${people.length}`) : tr("동작이 없습니다", "No motion") },
   };
   return REFERENCE_MEMBERS.map((member) => ({ member, ...of[member] }));
 };

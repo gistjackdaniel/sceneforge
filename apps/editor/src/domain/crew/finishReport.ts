@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tr } from "../language";
 import type { ShotMember } from "./roster";
 
 /** `finish.py`'s report: what each department did to the clip, measured on the clip and on the finished file. */
@@ -24,21 +25,21 @@ export const finishReportSchema = z.looseObject({
 export type FinishReport = z.infer<typeof finishReportSchema>;
 
 const n = (value: number, places = 1) => value.toFixed(places);
-const level = (value: number | null | undefined) => (value === null || value === undefined ? "무음" : n(value));
+const level = (value: number | null | undefined) => (value === null || value === undefined ? tr("무음", "silence") : n(value));
 
 /** One line per department for the director, from the measured numbers. `did` false means the clip was left alone there. */
 export const finishLines = ({ departments: { clean, comp, grade, upscale, master } }: FinishReport): { member: ShotMember; did: boolean; ko: string }[] => {
   const added = [
-    comp.grain && `그레인 ${n(comp.grain.added)} (인코딩 뒤 ${n(comp.grain.keptByEncoder)})`,
-    comp.cornerStops && `모서리 ${n(comp.cornerStops.after - comp.cornerStops.before, 2)}스톱`,
-    comp.halation && (comp.halation.redness ? "밝은 곳 번짐" : "번질 만큼 밝은 곳이 없음"),
+    comp.grain && tr(`그레인 ${n(comp.grain.added)} (인코딩 뒤 ${n(comp.grain.keptByEncoder)})`, `grain ${n(comp.grain.added)} (${n(comp.grain.keptByEncoder)} after encoding)`),
+    comp.cornerStops && tr(`모서리 ${n(comp.cornerStops.after - comp.cornerStops.before, 2)}스톱`, `corners ${n(comp.cornerStops.after - comp.cornerStops.before, 2)} stops`),
+    comp.halation && (comp.halation.redness ? tr("밝은 곳 번짐", "halation on the highlights") : tr("번질 만큼 밝은 곳이 없음", "nothing bright enough to bloom")),
   ].filter(Boolean);
   const { before, after, did: levelled } = master.loudness;
   return [
-    { member: "cleanup", did: clean.did, ko: clean.did ? `깜빡임 ${n(clean.flickerPercent.before, 2)}% → ${n(clean.flickerPercent.departmentOut, 2)}%` : `깜빡임 ${n(clean.flickerPercent.before, 2)}%라 손대지 않음` },
-    { member: "grade", did: grade.did, ko: grade.did ? `밝기 ${n(grade.before.meanLuma)} → ${n(grade.departmentOut.meanLuma)}, 대비 ${n(grade.before.contrast)} → ${n(grade.departmentOut.contrast)}, 채도 ${n(grade.before.saturation)} → ${n(grade.departmentOut.saturation)}` : "색은 그대로" },
-    { member: "comp", did: comp.did, ko: comp.did ? added.join(", ") : "더한 것 없음" },
-    { member: "upscale", did: upscale.did, ko: upscale.did ? `${upscale.from.join("×")} → ${upscale.to.join("×")}. 크기만 키우고 새 디테일은 만들지 않음` : `${upscale.from.join("×")} 그대로` },
-    { member: "master", did: levelled, ko: before ? `소리 ${level(before.lufs)} → ${level(after?.lufs)} LUFS, 최고 ${level(after?.truePeakDb)} dBTP` : "소리 없는 컷" },
+    { member: "cleanup", did: clean.did, ko: clean.did ? `${tr("깜빡임", "Flicker")} ${n(clean.flickerPercent.before, 2)}% → ${n(clean.flickerPercent.departmentOut, 2)}%` : tr(`깜빡임 ${n(clean.flickerPercent.before, 2)}%라 손대지 않음`, `Flicker is ${n(clean.flickerPercent.before, 2)}%, so left alone`) },
+    { member: "grade", did: grade.did, ko: grade.did ? `${tr("밝기", "Brightness")} ${n(grade.before.meanLuma)} → ${n(grade.departmentOut.meanLuma)}, ${tr("대비", "contrast")} ${n(grade.before.contrast)} → ${n(grade.departmentOut.contrast)}, ${tr("채도", "saturation")} ${n(grade.before.saturation)} → ${n(grade.departmentOut.saturation)}` : tr("색은 그대로", "Colour unchanged") },
+    { member: "comp", did: comp.did, ko: comp.did ? added.join(", ") : tr("더한 것 없음", "Nothing added") },
+    { member: "upscale", did: upscale.did, ko: upscale.did ? `${upscale.from.join("×")} → ${upscale.to.join("×")}. ${tr("크기만 키우고 새 디테일은 만들지 않음", "Only larger; no new detail is made")}` : tr(`${upscale.from.join("×")} 그대로`, `Kept at ${upscale.from.join("×")}`) },
+    { member: "master", did: levelled, ko: before ? `${tr("소리", "Sound")} ${level(before.lufs)} → ${level(after?.lufs)} LUFS, ${tr("최고", "peak")} ${level(after?.truePeakDb)} dBTP` : tr("소리 없는 컷", "A cut without sound") },
   ];
 };

@@ -65,6 +65,7 @@ import { applyCommand } from "../application/commands/apply";
 import { generateHash, type ShotCommand } from "../domain/shot";
 import { rememberAsked } from "../app/crewMemory";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
+import { EDITOR_STATE_KEY } from "../app/storageKeys";
 import { startShotRender, type ShotRenderJobView } from "../application/services/runShotRender";
 import type { ConditionBundleSource, LabBackend } from "../domain/render/h3LabJob";
 import { sampleViewportWorlds } from "../domain/worlds";
@@ -139,7 +140,6 @@ import {
 } from "../domain/performance";
 import type { DirectionChannelInvalidation } from "../domain/direction";
 
-const STORAGE_KEY = "sceneforge-editor-state-v3";
 
 /** User-facing left panel tabs. Graph/Library/Inspector are backend-only structures. */
 export type PanelTab = "viewport" | "world-generation" | "direction";
@@ -2719,7 +2719,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
     if (typeof window === "undefined") {
       return createInitialState();
     }
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(EDITOR_STATE_KEY);
     if (!raw) {
       return createInitialState();
     }
@@ -2773,7 +2773,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     const composed = composePersistedEditor(state);
-    writeAtomicLocalStorage(STORAGE_KEY, composed);
+    writeAtomicLocalStorage(EDITOR_STATE_KEY, composed);
     const channel = new BroadcastChannel("sceneforge-editor-sync");
     channel.postMessage({ origin: syncOriginRef.current, body: composed });
     channel.close();
@@ -2789,7 +2789,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       baseDispatch({ type: "load", state: next });
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY || !event.newValue) {
+      if (event.key !== EDITOR_STATE_KEY || !event.newValue) {
         return;
       }
       applyRemote(event.newValue);

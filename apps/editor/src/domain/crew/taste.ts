@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { tr } from "../language";
 import { MOVE, MOVES, SIDE, SIDES, SIZE, SIZES, HEIGHT, HEIGHTS } from "./framing";
-import { IDEA_KIND_KO, IDEA_KINDS, type ShotProposal } from "./session";
+import { ideaKindName, IDEA_KINDS, type ShotProposal } from "./session";
 
 /**
  * What the director kept and turned down, in the words shots are described in. It is a record of choices, not a score:
@@ -24,8 +25,8 @@ export const tasteOf = (proposal: ShotProposal, mood: string, kept: boolean, at:
 
 type Trait = "size" | "side" | "height" | "move" | "kind";
 const SAID: Readonly<Record<Trait, (entry: TasteEntry) => string>> = {
-  size: (entry) => SIZE[entry.size].ko, side: (entry) => SIDE[entry.side].ko, height: (entry) => HEIGHT[entry.height].ko,
-  move: (entry) => MOVE[entry.move].ko, kind: (entry) => IDEA_KIND_KO[entry.kind],
+  size: ({ size }) => tr(SIZE[size].ko, SIZE[size].en), side: ({ side }) => tr(SIDE[side].ko, SIDE[side].en), height: ({ height }) => tr(HEIGHT[height].ko, HEIGHT[height].en),
+  move: ({ move }) => tr(MOVE[move].ko, MOVE[move].en), kind: ({ kind }) => ideaKindName(kind),
 };
 const TRAITS = ["move", "size", "height", "side", "kind"] as const;
 
