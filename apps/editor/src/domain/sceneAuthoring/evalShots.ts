@@ -219,6 +219,19 @@ const pushIn = (name: string, y: number, pitchDeg: number) => {
   return { name, keys: [{ frame: 0, eye: [0, y, 2.2] as Vec3, target: ahead(2.2) }, { frame: LAST, eye: [0, y, 1.8] as Vec3, target: ahead(1.8) }] };
 };
 
+/** A camera of the two-shot: arc around the pair from `fromDeg` to `toDeg` (positive to the right) at 2.2 m, five keys. */
+const orbitArc = (name: string, y: number, pitchDeg: number, fromDeg: number, toDeg: number) => {
+  const pitch = THREE.MathUtils.degToRad(pitchDeg);
+  const turn = (p: Vec3, a: number): Vec3 => [p[0] * Math.cos(a) + p[2] * Math.sin(a), p[1], -p[0] * Math.sin(a) + p[2] * Math.cos(a)];
+  const eye: Vec3 = [0, y, 2.2];
+  const target: Vec3 = [0, y + 3 * Math.sin(pitch), 2.2 - 3 * Math.cos(pitch)];
+  const keys = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+    const a = THREE.MathUtils.degToRad(fromDeg + (toDeg - fromDeg) * t);
+    return { frame: Math.round(LAST * t), eye: turn(eye, a), target: turn(target, a) };
+  });
+  return { name, keys };
+};
+
 /**
  * One-change variants of an eval shot for the moat units of the H3 adapter plan. E1 regenerates only the edited part
  * of an approved clip: B's action changes, or a box comes in (taking it out again is `eval-e1-box` back to its base).
@@ -285,6 +298,13 @@ export const EVAL_VARIANTS = {
   "eval-rw-cafe": {
     base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · café, good news", detail: "high",
     motions: { a: "rwCafeA", b: "rwCafeB" }, camera: pushIn("Café two-shot, push in 2.2 m to 1.8 m.", 1.35, -1.43),
+    face: keyedFace([{ from: 0.5, to: 4.4, weights: SMILE }, { from: 4.5, to: 6.5, weights: LAUGH }, { from: 6.6, to: 7.8, weights: SMILE }]),
+    faceB: keyedFace([{ from: 3, to: 4.4, weights: SURPRISE }, { from: 5, to: 7.8, weights: LAUGH }]),
+  },
+  /* The café two-shot with a camera that walks around the pair, for a world grown to hold from the side. */
+  "eval-rw-cafe-orbit": {
+    base: "eval-e-move", placement: TWO_SHOT, name: "Eval · RW · café, good news, orbit", detail: "high",
+    motions: { a: "rwCafeA", b: "rwCafeB" }, camera: orbitArc("Café two-shot, orbit -20 to +20 degrees around the pair.", 1.35, -1.43, -20, 20),
     face: keyedFace([{ from: 0.5, to: 4.4, weights: SMILE }, { from: 4.5, to: 6.5, weights: LAUGH }, { from: 6.6, to: 7.8, weights: SMILE }]),
     faceB: keyedFace([{ from: 3, to: 4.4, weights: SURPRISE }, { from: 5, to: 7.8, weights: LAUGH }]),
   },

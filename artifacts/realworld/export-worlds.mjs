@@ -1,14 +1,18 @@
 // Realistic-world clips: for each RW two-shot, import its photo world GLB through the shot drawer's "3D 배경 가져오기"
 // file input, the way a user does, then export the H3 conditions bundle from Scene output. Throwaway journey.
-// The GLBs come from world_mesh.py on worlds/<world>.png, written to .local/realworld/meshes/<world>.glb.
+// The GLBs come from world_mesh.py (or world_persist.py) on worlds/<world>.png, read from RW_MESHES/<world>.glb.
+// RW_SHOT_SUFFIX picks a variant of the shot (-orbit), RW_TAG names the bundle.
 //
-//   VERIFY_EDITOR_GPU=1 [RW_ONLY=cafe,park] \
+//   VERIFY_EDITOR_GPU=1 [RW_ONLY=cafe,park] [RW_MESHES=.local/realworld/meshes] [RW_SHOT_SUFFIX=-orbit] [RW_TAG=-grown] \
 //     node .claude/skills/verify-editor/scripts/drive.mjs journey artifacts/realworld/export-worlds.mjs --feature realworld
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const WORLDS = ["cafe", "office", "park", "street", "bookstore"];
 const SPEC = "h3-ref2va";
+const MESHES = process.env.RW_MESHES ?? ".local/realworld/meshes";
+const SUFFIX = process.env.RW_SHOT_SUFFIX ?? "";
+const TAG = process.env.RW_TAG ?? "";
 
 export default async ({ page, stage, evidence, assert, shot }) => {
   const only = process.env.RW_ONLY?.split(",");
@@ -28,32 +32,32 @@ export default async ({ page, stage, evidence, assert, shot }) => {
   };
   for (const photo of WORLDS) {
     if (only && !only.includes(photo)) continue;
-    const id = `eval-rw-${photo}`;
+    const id = `eval-rw-${photo}${SUFFIX}`;
     const started = Date.now();
     await shot(id);
     const toggle = stage.getByRole("button", { name: "샷 편집" });
     if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
     const drawer = stage.getByRole("complementary", { name: "샷 편집" });
     await drawer.locator("summary", { hasText: "3D 배경 가져오기" }).click();
-    await drawer.getByLabel("GLB 파일").setInputFiles(resolve(`.local/realworld/meshes/${photo}.glb`));
+    await drawer.getByLabel("GLB 파일").setInputFiles(resolve(`${MESHES}/${photo}.glb`));
     const version = drawer.getByRole("combobox").filter({ has: page.locator("option", { hasText: photo }) });
     await version.waitFor({ state: "visible", timeout: 120_000 });
     await stage.locator(".production-controls[data-ready='true']").waitFor({ state: "attached", timeout: 120_000 });
     await page.waitForTimeout(4000);
     await drawer.getByRole("button", { name: "닫기" }).click();
-    for (const frame of [0, 127]) {
+    for (const frame of [0, 64, 127]) {
       await seek(frame);
-      await canvas.screenshot({ path: join(evidence, `${id}-f${frame}.png`), style: ".viewport-rig-warnings { visibility: hidden !important; }" });
+      await canvas.screenshot({ path: join(evidence, `${id}${TAG}-f${frame}.png`), style: ".viewport-rig-warnings { visibility: hidden !important; }" });
     }
     const output = stage.getByRole("button", { name: "Scene output" });
     await output.click();
     await stage.getByRole("combobox", { name: "Condition video model" }).selectOption(SPEC);
     const download = page.waitForEvent("download", { timeout: 1_800_000 });
     await stage.getByRole("button", { name: "Export video conditions" }).click();
-    const target = join(evidence, `${id}-h3-ref2va-conditions.tar`);
+    const target = join(evidence, `${id}${TAG}-h3-ref2va-conditions.tar`);
     await (await download).saveAs(target);
     await output.click();
-    report.worlds.push({ id, photo, glb: `.local/realworld/meshes/${photo}.glb`, bundle: target, seconds: Math.round((Date.now() - started) / 1000) });
+    report.worlds.push({ id, photo, glb: `${MESHES}/${photo}.glb`, bundle: target, seconds: Math.round((Date.now() - started) / 1000) });
     save();
     console.log(JSON.stringify(report.worlds.at(-1)));
   }

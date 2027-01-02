@@ -102,28 +102,23 @@ def clearance(world: np.ndarray, centers: list[tuple[float, float]], radius=0.38
     return out
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("photo", type=Path)
-    parser.add_argument("out", type=Path)
-    parser.add_argument("--camera-z", type=float, default=2.1)
-    parser.add_argument("--pair-x", type=float, default=0.5)
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    name = args.photo.stem
-    image = np.asarray(Image.open(args.photo).convert("RGB"))
-    h, w = image.shape[:2]
-
+def load_moge():
     from moge.model.v2 import MoGeModel
-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl").cuda().eval()
+    return MoGeModel.from_pretrained("Ruicheng/moge-2-vitl").cuda().eval()
+
+
+def infer(model, image: np.ndarray, fov_x: float | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(points in OpenCV camera axes, valid mask, normalized intrinsics) of one picture; `fov_x` None lets MoGe read it."""
     with torch.no_grad():
-        result = model.infer(torch.tensor(image / 255, dtype=torch.float32).permute(2, 0, 1).cuda(), fov_x=None)
+        result = model.infer(torch.tensor(image / 255, dtype=torch.float32).permute(2, 0, 1).cuda(), fov_x=fov_x)
     points = result["points"].cpu().numpy().astype(np.float64)
     valid = result["mask"].cpu().numpy().astype(bool) & np.isfinite(points).all(-1)
-    intrinsics = result["intrinsics"].cpu().numpy()
-    del model
-    torch.cuda.empty_cache()
+    return points, valid, result["intrinsics"].cpu().numpy()
 
+
+def place(points: np.ndarray, valid: np.ndarray, intrinsics: np.ndarray, camera_z: float) -> dict:
+    """Put the photo's points in the shot world: floor at y = 0, camera at (0, h, camera_z) looking down -Z."""
+    h, w = points.shape[:2]
     n, height, share = floor_plane(points, valid, np.random.default_rng(0))
     eye_height = min(max(height, EYE_MIN), EYE_MAX)
     scale = eye_height / height
@@ -143,11 +138,37 @@ def main() -> None:
     back = -forward
     right = np.cross(up, back)
     axes = np.stack([right, up, back])  # rows: world X, Y, Z in camera coordinates
-    eye = np.array([0.0, eye_height, args.camera_z])
-    world = points @ axes.T * scale + eye
+    eye = np.array([0.0, eye_height, camera_z])
     look = axes @ f
-    roll = math.degrees(math.asin(np.clip((axes @ np.array([1.0, 0, 0]))[1], -1, 1)))
-    pitch = math.degrees(math.asin(np.clip(look[1], -1, 1)))
+    return {
+        "world": points @ axes.T * scale + eye, "depth": depth, "far": far, "valid": valid, "eye": eye, "look": look,
+        "scale": scale, "height": height, "share": share, "jj": jj, "ii": ii,
+        "fov_x": math.degrees(2 * math.atan(0.5 / intrinsics[0, 0])),
+        "roll": math.degrees(math.asin(np.clip((axes @ np.array([1.0, 0, 0]))[1], -1, 1))),
+        "pitch": math.degrees(math.asin(np.clip(look[1], -1, 1))),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("photo", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--camera-z", type=float, default=2.1)
+    parser.add_argument("--pair-x", type=float, default=0.5)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    name = args.photo.stem
+    image = np.asarray(Image.open(args.photo).convert("RGB"))
+    h, w = image.shape[:2]
+
+    model = load_moge()
+    points, valid, intrinsics = infer(model, image)
+    del model
+    torch.cuda.empty_cache()
+    placed = place(points, valid, intrinsics, args.camera_z)
+    world, depth, far, eye, look = placed["world"], placed["depth"], placed["far"], placed["eye"], placed["look"]
+    height, scale, share, jj, ii = placed["height"], placed["scale"], placed["share"], placed["jj"], placed["ii"]
+    pitch, roll = placed["pitch"], placed["roll"]
 
     room = world[valid & (depth < far * 0.99)]
     pair = [(-args.pair_x, 0.0), (args.pair_x, 0.0)]
@@ -175,7 +196,7 @@ def main() -> None:
 
     target = eye + look * 3.0
     record = {
-        "photo": str(args.photo.name), "fov_x": FOV_X, "moge_fov_x": math.degrees(2 * math.atan(0.5 / intrinsics[0, 0])),
+        "photo": str(args.photo.name), "fov_x": FOV_X, "moge_fov_x": placed["fov_x"],
         "floor_inlier_share": round(share, 3), "moge_camera_height_m": round(height, 3), "scale": round(scale, 3),
         "pitch_deg": round(pitch, 2), "roll_deg": round(roll, 2),
         "eye": eye.round(3).tolist(), "target": target.round(3).tolist(),
