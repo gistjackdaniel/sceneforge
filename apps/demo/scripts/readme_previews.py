@@ -1,7 +1,8 @@
-"""Makes the two moving pictures in the repository README, because GitHub does not play a repository's mp4 there.
+"""Makes the three moving pictures in the repository README, because GitHub does not play a repository's mp4 there.
 
-python apps/demo/scripts/readme_previews.py   (needs PyAV and Pillow; writes apps/demo/readme-edit.webp and readme-crew-room.webp)
+python apps/demo/scripts/readme_previews.py [first-shot|edit|crew-room ...]   (needs PyAV and Pillow; writes apps/demo/readme-<name>.webp, all three if none is named)
 """
+import sys
 from pathlib import Path
 
 import av
@@ -9,6 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO = Path(__file__).resolve().parents[3]
 WIDTH, FPS = 880, 10
+# Seconds of the English film: the sentence, the sheets drawn, a jacket changed, the world, who stands in it, the walk, five cameras, one idea argued over, proxy against cut, the one change, the shot.
+FIRST_SHOT = [(11.2, 14.5), (35.4, 39.4), (53.0, 55.4), (61.0, 63.4), (69.0, 71.6), (82.6, 85.4), (94.0, 98.0), (129.4, 131.8), (170.4, 175.6), (211.2, 213.8), (222.2, 226.9)]
 # Seconds of the English film: the brief, the shot picked, three lines about one light, a line that became prompt, proxy against cut with what it lacks, the shot.
 SCENES = [(8.0, 10.6), (24.0, 26.4), (49.6, 52.4), (57.0, 60.0), (65.0, 68.0), (117.0, 119.4), (129.0, 130.6), (134.2, 140.2), (150.0, 154.25)]
 
@@ -50,6 +53,15 @@ def before_after(sheet):
     return picture
 
 
+def highlights(film, spans):
+    return [f.resize((WIDTH, WIDTH * 9 // 16), Image.LANCZOS) for f in frames(REPO / "artifacts/crew-room" / film, spans)]
+
+
 if __name__ == "__main__":
-    save("readme-edit.webp", [before_after(f) for f in frames(REPO / "apps/demo/public/media/motion.mp4", [(0, 8)])], 75)
-    save("readme-crew-room.webp", [f.resize((WIDTH, WIDTH * 9 // 16), Image.LANCZOS) for f in frames(REPO / "artifacts/crew-room/crew-room-demo-en.mp4", SCENES)], 80)
+    wanted = sys.argv[1:] or ["first-shot", "edit", "crew-room"]
+    if "first-shot" in wanted:
+        save("readme-first-shot.webp", highlights("first-shot-en.mp4", FIRST_SHOT), 78)
+    if "edit" in wanted:
+        save("readme-edit.webp", [before_after(f) for f in frames(REPO / "apps/demo/public/media/motion.mp4", [(0, 8)])], 75)
+    if "crew-room" in wanted:
+        save("readme-crew-room.webp", highlights("crew-room-demo-en.mp4", SCENES), 80)

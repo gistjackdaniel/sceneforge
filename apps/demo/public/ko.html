@@ -20,7 +20,8 @@
 
 <main>
 <section class="band hero" id="edit">
-  <nav class="demos" aria-label="데모 두 가지">
+  <nav class="demos" aria-label="이 페이지에 있는 것">
+    <a href="#first"><b>빈 화면에서 시작하기</b>한 문장에서 완성 파일까지, 샷 하나가 만들어지는 과정입니다</a>
     <a href="#edit"><b>완성된 영상 고치기</b>동작 하나만 바꾸고 나머지 화면은 그대로 둡니다</a>
     <a href="#crew"><b>새 샷 연출하기</b>AI 두 팀과 회의해서 샷을 정하고 만듭니다</a>
   </nav>
@@ -80,6 +81,20 @@
     <li><b>그 부분만 만듭니다</b>AI가 만든 결과에서 수정 영역만 승인본에 합칩니다.</li>
     <li><b>나머지를 확인합니다</b>수정 영역 밖이 얼마나 달라졌는지 재서 영수증으로 남깁니다.</li>
   </ol>
+</section>
+
+<section class="band" id="first">
+  <h2>빈 화면에서 한 샷까지</h2>
+  <p>감독 한 사람과 AI 두 팀이 문장 하나에서 5초짜리 샷을 만듭니다. 에디터에서 거치는 단계를 처음부터 순서대로 보여 줍니다.</p>
+  <video class="film" controls preload="none" playsinline width="1920" height="1080" poster="media/first-shot-ko.jpg" src="media/first-shot-ko.mp4" aria-label="빈 화면에서 샷 하나를 만드는 과정"></video>
+  <ol class="steps five">
+    <li><b>레퍼런스</b>한 팀이 배경, 소품, 인물 시트를 글로 쓰고, 다른 팀이 화면에서 문제가 될 점을 짚습니다. 그다음에 그립니다.</li>
+    <li><b>월드와 3D 프록시</b>시트가 카메라로 돌아볼 수 있는 방, 뼈대가 든 배우, 물건이 됩니다.</li>
+    <li><b>연출</b>그 방에 세운 카메라 다섯 개 가운데 하나를 고르고, 일어날 일을 쓰고, 마음에 드는 안을 채택합니다.</li>
+    <li><b>컷</b>영상 모델이 시트와 프록시, 정한 내용을 함께 받아 만듭니다.</li>
+    <li><b>수정과 마무리</b>한 구절을 고치면 배우만 다시 만듭니다. 그다음 색을 맞추고 완성 파일을 냅니다.</li>
+  </ol>
+  <p class="note">2027년 1월 2일에 실제로 한 작업을 에디터에서 다시 재생하고, 기다리는 시간은 줄였습니다. 시트는 그림 모델이 그렸습니다. 직접 만든 시트를 올리는 기능은 아직 없습니다.</p>
 </section>
 
 <section class="band dark" id="crew">

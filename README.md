@@ -1,8 +1,24 @@
 # RealGen.der
 
-**[Open the two demos](https://gistjackdaniel.github.io/sceneforge/)** · [한국어](https://gistjackdaniel.github.io/sceneforge/ko.html)
+**[Open the demos](https://gistjackdaniel.github.io/sceneforge/)** · [한국어](https://gistjackdaniel.github.io/sceneforge/ko.html)
 
-RealGen.der edits AI video through the 3D scene behind it. Change an actor's motion or an object, and only the area affected by that edit is regenerated.
+RealGen.der makes and edits AI video through the 3D scene behind it. You decide who stands where, how they move and where the camera is before the video is generated. When you change something later, only the area affected by that change is regenerated.
+
+## From an empty screen to one shot
+
+[![Highlights of the film: a sentence becomes three model sheets, the sheets become a 3D room with an actor and a prop, five cameras run in that room, and the finished cut plays beside its 3D proxy](apps/demo/readme-first-shot.webp)](https://gistjackdaniel.github.io/sceneforge/media/first-shot-en.mp4)
+
+These are highlights. **[Watch the whole film with music (3:57)](https://gistjackdaniel.github.io/sceneforge/media/first-shot-en.mp4)** · [한국어 영상 (3:57)](https://gistjackdaniel.github.io/sceneforge/media/first-shot-ko.mp4)
+
+One director and two AI teams make a 5-second shot from a single sentence:
+
+1. **References.** The GEN Reference Team writes a sheet for the place, the prop and the character. The AI Shot Generation Team says what would go wrong on screen, and then the sheets are drawn. You can send any of them back with a note.
+2. **World and 3D proxy.** The sheets become a room a camera can move through, an actor with a skeleton and an object. The team proposes where they stand and how they move, and you allow it.
+3. **Direction.** You write what the audience should feel and pick one of five cameras set up in that room. You write what happens, the teams argue over the look, and you keep the ideas you want.
+4. **The cut.** The video model gets the sheets, the proxy and what you decided.
+5. **Fix and finish.** Cleanup compares the cut with the proxy. Change one phrase, and only the actor is generated again. Then the cut is graded and mastered.
+
+The film plays back a real run of 2 January 2027 with the waits shortened. It is one shot, made with Claude and one RTX 5080. The browser demos below need neither. The references desk in the film is not in `main` yet.
 
 ## Edit a finished video
 
