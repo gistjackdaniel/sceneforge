@@ -21,12 +21,12 @@
 Preconditions:
 
 - `doctor`가 `worthDriving: true`. 전신 복원은 `photoAvatarBackend: true`도 필요하다(WSL 설정은 `apps/editor/scripts/photo_avatar_setup.md`).
-- `SCENEFORGE_PHOTO`(정면 인물 사진)와 `SCENEFORGE_FAKE_CAMERA`(Y4M 얼굴 영상)를 준다. 이 머신에는 `.local/face/portrait.jpg`, `.local/face/portrait.y4m`, `.local/photo-actor/nasa-portrait.jpg`, `.local/photo-actor/nasa-face.y4m`이 있고, 저장소 루트에 전신 시험 사진 `mac miller.jpg`가 있다.
+- `SCENEFORGE_PHOTO`(정면 인물 사진)와 `SCENEFORGE_FAKE_CAMERA`(Y4M 얼굴 영상)를 준다. 이 머신에는 `.local/face/portrait.jpg`, `.local/face/portrait.y4m`, `.local/photo-actor/nasa-portrait.jpg`, `.local/photo-actor/nasa-face.y4m`이 있다. 전신 시험 사진은 저장소에 없으므로 직접 준비한다.
 - Kimodo 백엔드가 필요하다. 여정 후반이 사진 액터에 Kimodo 모션을 생성한다.
 - 선택: `SCENEFORGE_FACE_MODEL=.local/face/face_landmarker.task`, `SCENEFORGE_PHOTO_MODE=face|full-body`(기본 face), `SCENEFORGE_PHOTO_BODY=male|female`(기본 male), `SCENEFORGE_KIMODO_PROMPT`.
 
 - **얼굴 맞춤.** `SCENEFORGE_PHOTO`, `SCENEFORGE_FAKE_CAMERA`, `SCENEFORGE_FACE_MODEL`을 설정하고 `node .claude/skills/verify-editor/scripts/drive.mjs feature photo-actor`를 실행한다. 생성은 최대 3분 걸린다. `verification.json`의 `webcamExpression.changed > 50`, `kimodoMotion.changed > 500`, `persistedAfterReload: true`를 본다.
-- **전신 복원.** 위에 `SCENEFORGE_PHOTO_MODE=full-body`와 `SCENEFORGE_PHOTO="mac miller.jpg"`를 더한다. Pixal3D와 CPU 리깅으로 최대 20분 걸린다. `generationSeconds`가 기록된다.
+- **전신 복원.** 위에 `SCENEFORGE_PHOTO_MODE=full-body`와 전신 사진을 가리키는 `SCENEFORGE_PHOTO`를 더한다. Pixal3D와 CPU 리깅으로 최대 20분 걸린다. `generationSeconds`가 기록된다.
 - **화면 증거.** `face-webcam-off.png`, `face-webcam-on.png`, `face-webcam-off-again.png`, `body-before-kimodo.png`, `body-after-kimodo.png`, `body-after-reload.png`를 연다. 다른 액터는 숨기고 새 액터만 프레이밍한 화면이다.
 
 ## Gotchas

@@ -10,6 +10,8 @@ import { parseShot, shotSchema } from "../domain/shot/schema";
  * they were made. Nothing in it asks Claude or a video model. `from=start` opens the shot before the crew has said
  * anything, and every step the director takes plays the record of that step. `lang=en` shows the room and the record in
  * English (`inEnglish.ts`); the cut, its prompt and the line spoken in it are the same ones.
+ *
+ * `vite.demo.config.ts` builds it as a site of its own, for a host that only serves files. There it opens without `demo=`.
  */
 export type CrewDemo = {
   from: "start" | "finished";
@@ -18,16 +20,16 @@ export type CrewDemo = {
   lang: Language;
 };
 
-export const CREW_DEMO_FILES = "/demo/crew-room";
+export const CREW_DEMO_FILES = `${import.meta.env.BASE_URL}demo/crew-room`;
 
 export const crewDemoOf = (search: string): CrewDemo | undefined => {
   const query = new URLSearchParams(search);
-  if (query.get("demo") !== "crew-room") return undefined;
+  if ((query.get("demo") ?? import.meta.env.VITE_DEMO_SITE) !== "crew-room") return undefined;
   const pace = Number(query.get("pace"));
   return { from: query.get("from") === "start" ? "start" : "finished", pace: pace > 0 ? Math.min(pace, 100) : 1, lang: query.get("lang") === "en" ? "en" : "ko" };
 };
 
-export const crewDemoUrl = ({ from, lang }: Pick<CrewDemo, "from" | "lang">): string => `/?demo=crew-room${from === "start" ? "&from=start" : ""}${lang === "en" ? "&lang=en" : ""}`;
+export const crewDemoUrl = ({ from, lang }: Pick<CrewDemo, "from" | "lang">): string => `${import.meta.env.BASE_URL}?demo=crew-room${from === "start" ? "&from=start" : ""}${lang === "en" ? "&lang=en" : ""}`;
 
 export const crewDemoPackSchema = z.object({
   schema: z.literal("sceneforge-crew-demo-v1"),

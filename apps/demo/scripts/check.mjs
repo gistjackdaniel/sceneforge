@@ -1,4 +1,5 @@
 // Opens the page at two sizes, saves screenshots and prints cut 1's mean edit area (the generated clip's mask is 8.0%).
+// Then directs the crew room's shot from its empty scene to the recorded cut, and prints the length of its prompt.
 // node check.mjs URL OUT_DIR
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -29,4 +30,18 @@ await Promise.all([["desktop", 1280, 800], ["phone", 390, 844]].map(async ([name
     await page.locator("#scene").screenshot({ path: `${out}/${name}-scene-edited.png` });
   }
 }));
+const room = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+room.on("response", (r) => r.status() >= 400 && console.log("crew room", r.status(), r.url())); room.on("pageerror", (e) => console.log("crew room", e.message));
+const press = (name) => room.locator(".crew-room").getByRole("button", { name, exact: true }).first().click({ timeout: 60000 });
+const desk = (name) => room.locator(".crew-room").getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
+const sheet = async (text) => { await room.locator(".crew-sheet .crew-quiet", { hasText: text }).waitFor({ timeout: 60000 }); console.log("crew room prompt:", await room.locator(".crew-sheet .crew-quiet").first().innerText()); };
+await room.goto(new URL("crew-room/?lang=en&from=start&pace=10", url).href);
+await press("Propose shots");
+await room.locator("article", { hasText: "B walks into the gap" }).getByRole("button", { name: "Use this shot" }).click({ timeout: 60000 });
+await desk("Writing"); await press("Hand it to Storyboard and Voice"); await press("Allow"); await press("Allow"); await sheet("4,049 characters");
+await desk("Direction"); await press("Open the meeting"); await room.getByText("36 lines said").waitFor({ timeout: 60000 });
+while (await room.getByRole("button", { name: "Adopt", exact: true }).count()) await press("Adopt");
+await desk("Writing"); await sheet("5,345 characters");
+await desk("Editing"); await press("Make the cut"); await room.getByText("in 2 places").waitFor({ timeout: 60000 });
+await room.screenshot({ path: `${out}/crew-room.png` }); console.log("crew room: cut shown");
 await browser.close();

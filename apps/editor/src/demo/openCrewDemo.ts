@@ -10,6 +10,7 @@ import { CREW_DEMO_FILES, crewDemoPackSchema, setActiveCrewDemo, type CrewDemo, 
 import { inEnglish, translationSchema } from "./inEnglish";
 import { recordedCut } from "./recordedCut";
 import { recordedLab } from "./recordedLab";
+import { withoutServer } from "./withoutServer";
 
 /** The saved project with the demo's shot in it, as the editor reads it from storage. */
 export const savedProject = (pack: CrewDemoPack, shot: Shot): string => {
@@ -57,13 +58,14 @@ export const openCrewDemo = async (demo: CrewDemo): Promise<void> => {
   serveLabFilesFrom((uri) => (files.has(uri) ? `${CREW_DEMO_FILES}/${files.get(uri)}` : uri));
   renderShotsWith(recordedCut(pack, demo.pace));
   const answer = recordedLab(pack, demo);
+  const beyond = import.meta.env.VITE_DEMO_SITE ? withoutServer(real) : real;
   window.fetch = async (input, init) => {
     const { pathname, origin } = new URL(input instanceof Request ? input.url : input, window.location.href);
-    if (origin !== window.location.origin || input instanceof Request) return real(input, init);
+    if (origin !== window.location.origin || input instanceof Request) return beyond(input, init);
     const motion = pack.motions[pathname];
     if (motion) return real(`${CREW_DEMO_FILES}/${motion}`, init);
     const said = answer({ method: init?.method ?? "GET", path: pathname, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) as unknown } : {}) });
-    if (!said) return real(input, init);
+    if (!said) return beyond(input, init);
     if (said.after) await new Promise((resolve) => setTimeout(resolve, (said.after! * 1000) / demo.pace));
     return new Response(JSON.stringify(said.body), { status: said.status, headers: { "content-type": "application/json" } });
   };

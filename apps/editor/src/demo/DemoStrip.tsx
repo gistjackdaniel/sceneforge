@@ -16,6 +16,7 @@ export const DemoStrip = () => {
     <span>
       <a href={crewDemoUrl({ ...demo, from: demo.from === "start" ? "finished" : "start" })}>{demo.from === "start" ? tr("결과부터 보기", "See the result first") : tr("처음부터 해 보기", "Try it from the start")}</a>
       <a href={crewDemoUrl({ ...demo, lang: demo.lang === "en" ? "ko" : "en" })} lang={demo.lang === "en" ? "ko" : "en"}>{demo.lang === "en" ? "한국어" : "English"}</a>
+      {import.meta.env.VITE_DEMO_SITE && <a href={tr("../ko.html", "../")}>{tr("수정 데모 보기", "See the edit demo")}</a>}
     </span>
   </div>;
 };

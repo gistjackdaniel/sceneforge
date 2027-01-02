@@ -27,3 +27,4 @@ npm-debug.log*
 
 # Local decision trails
 .audit/
+dist-demo/
