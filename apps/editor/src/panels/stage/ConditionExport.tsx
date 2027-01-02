@@ -9,6 +9,8 @@ import { actorDirection, type ActorStage } from "../../domain/performance/compos
 import { actorPerformanceAt } from "../../domain/performance/take";
 import { generateHash, resolveCameraTakeFrames, selectedTake } from "../../domain/shot";
 import { takeHandheld } from "../../domain/shot/handheld";
+import { readBrief } from "../../domain/crew/brief";
+import { shotFacts } from "../../domain/crew/facts";
 import type { ConditionBundle } from "../../domain/render/h3LabJob";
 import type { OpenConditionCapture } from "./StageViewport";
 
@@ -132,6 +134,8 @@ export function useConditionExport({ stage, aspect, capture, seek }: {
           face: "people[].face: ARKit blendshape weights of the actor's face track at the frame, absent outside the track",
         },
         cameras,
+        // What the director and the crew decided that still holds for this scene. The prompt is written from it.
+        ...(shot.production ? { brief: readBrief(shot, shotFacts(stage)).brief } : {}),
       });
       json("scene.json", shot);
       parts.push(new Uint8Array(1024));

@@ -3,6 +3,7 @@
 review: writes cast and pair PNGs, brief.txt and schema.json to HANDOFF/review-N/, waits for verdict.json, runs validate().
 propose: writes the defect pairs and the proposer text to HANDOFF/propose-N/, waits for correction.txt, trims it.
 Everything else (generation, attempt folders, keep_best, review.json) is clip_review.loop unchanged.
+It runs with the clip_review.py of its commit; since then LAB_CLAUDE=code asks the signed-in Claude Code directly.
 
     python session_loop.py HANDOFF --bundle B --clip C --cast J --out O --attempts 2 [--keep K ...] -- GENERATOR...
 """

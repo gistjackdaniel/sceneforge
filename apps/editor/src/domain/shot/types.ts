@@ -6,8 +6,10 @@ import type { FaceTrack } from "../performance/faceTrack";
 import type { PerformanceTake, RecordedTake } from "../performance/take";
 import type { Breath } from "../performance/breath";
 import type { Ambient } from "../performance/ambient";
+import type { GazeCue } from "../performance/gazeCue";
 import type { MotionConditionGraph, MotionEdit, MotionSource, MotionSpan } from "./motionConditions";
 import type { HandheldLayer, HandheldProfile } from "./handheld";
+import type { Production } from "../crew/production";
 
 export type ShotId = string & { readonly __brand: "ShotId" };
 export type SubjectId = string & { readonly __brand: "SubjectId" };
@@ -134,6 +136,8 @@ export type PosedSubject = SubjectBase & {
   breath?: Breath;
   /** How the actor lives through the frames no motion span or applied take directs. Absent, it stands still. Humans only. */
   ambient?: Ambient;
+  /** Where the director has the actor look, and when. The head turns there over whatever moves the body. Humans only. */
+  gazeCues?: readonly GazeCue[];
   /** Detail of the actor's body in the condition bundle, set by hand. Absent means `high`. Humans only. */
   proxyDetail?: ProxyDetail;
   /**
@@ -388,6 +392,8 @@ export type Shot = {
   motionSources?: Record<string, MotionSource>;
   /** Data only. No approval UI. */
   approvals?: readonly ShotApproval[];
+  /** What the director and the crew decided beyond the 3D scene. */
+  production?: Production;
 };
 
 export type EnvironmentView = {
@@ -544,6 +550,10 @@ export type ShotCommand =
   /** Adds the take to the actor and applies it, releasing the applied takes its span overlaps. */
   | { type: "RECORD_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; take: RecordedTake }
   | { type: "APPLY_PERFORMANCE_TAKE"; shotId: ShotId; subjectId: SubjectId; takeId: string; applied: boolean }
+  /** Replaces the shot's production, and clears it when absent. */
+  | { type: "SET_PRODUCTION"; shotId: ShotId; production?: Production }
   /** Sets an actor's ambient performance, and clears it when `ambient` is absent. */
   | { type: "SET_SUBJECT_AMBIENT"; shotId: ShotId; subjectId: SubjectId; ambient?: Ambient }
+  /** Sets where an actor looks through the shot. No cues leave the head to the motion. */
+  | { type: "SET_SUBJECT_GAZE"; shotId: ShotId; subjectId: SubjectId; cues: readonly GazeCue[] }
   | { type: "REVERT_SHOT_REVISION"; shotId: ShotId; revisionId: string };

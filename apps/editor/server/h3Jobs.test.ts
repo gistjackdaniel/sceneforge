@@ -5,18 +5,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addTarFile } from "../src/application/services/shotPassArchive";
 import { PHASE0_SHOT_ID, PHASE0_WORLD_ID, phase0Shot } from "../src/domain/shot/phase0Sample";
+import { sceneHash } from "../src/domain/shot/queries";
 import type { Shot } from "../src/domain/shot/types";
 import { H3JobQueue, h3Settings, readTarFiles, type Runner, type RunnerSpawn } from "./h3Jobs";
 
 const encoder = new TextEncoder();
 
 /** A bundle as ConditionExport writes it: frame files first, the manifest and scene last. */
-const bundle = (overrides: { hash?: string; frames?: number; subjects?: unknown[]; worldId?: string; shot?: Shot } = {}) => {
+const bundle = (overrides: { hash?: string; frames?: number; subjects?: unknown[]; worldId?: string; shot?: Shot; brief?: object } = {}) => {
   const parts: BlobPart[] = [];
   addTarFile(parts, "rgb/0000.png", [new Uint8Array(1500).fill(7)]);
   addTarFile(parts, "manifest.json", [encoder.encode(JSON.stringify({
     spec: "h3-ref2va", shotId: overrides.shot?.id ?? "eval-amb-alive", generateHash: overrides.hash ?? "hash-1",
-    cameras: Array.from({ length: overrides.frames ?? 192 }, (_, index) => ({ index })),
+    cameras: Array.from({ length: overrides.frames ?? 192 }, (_, index) => ({ index })), brief: overrides.brief,
   }))]);
   addTarFile(parts, "scene.json", [encoder.encode(JSON.stringify(overrides.shot ?? {
     subjects: overrides.subjects ?? [
@@ -192,8 +193,8 @@ describe("H3 lab jobs", () => {
     };
 
     /** A succeeded job of the phase 0 shot, the anchor of the edits. */
-    const approved = async (lab: H3JobQueue, runs: FakeRun[]) => {
-      const job = await lab.submit(stream(bundle({ shot: anchorShot })), { hash: "hash-1", seed: 0 });
+    const approved = async (lab: H3JobQueue, runs: FakeRun[], brief?: object) => {
+      const job = await lab.submit(stream(bundle({ shot: anchorShot, brief })), { hash: "hash-1", seed: 0 });
       await settle();
       writeFileSync(join(root, ".local/h3-jobs", job.id, `${PHASE0_SHOT_ID}-h3-R2g5pf-s0.mp4`), "clip");
       runs[runs.length - 1].exit(0);
@@ -240,6 +241,17 @@ describe("H3 lab jobs", () => {
       runs[runs.length - 1].exit(0);
       await settle();
       expect(lab.view(job.id)).toMatchObject({ status: "failed", message: expect.stringContaining("locality.json") });
+    });
+
+    it("compares what the two prompts said, so a look that left the prompt redraws the frame", async () => {
+      const { spawn, runs } = fakeRunner();
+      const lab = queue(spawn);
+      const brief = (en: string[]) => ({ beats: [], sound: [], lines: [], notes: [], look: en.map((said) => ({ craft: "light", by: ["grade"], en: said })) });
+      const anchor = await approved(lab, runs, brief(["Shade falls."]));
+      expect(anchor.sceneHash).toBe(sceneHash(anchorShot));
+      const again = (said: string[]) => lab.submit(stream(bundle({ shot: movedB, hash: "hash-2", brief: brief(said) })), { hash: "hash-2", seed: 0, anchor: anchor.id });
+      await expect(again([])).rejects.toMatchObject({ status: 409, message: expect.stringContaining("룩") });
+      expect((await again(["Shade falls."])).edit?.path).toBe("masked");
     });
 
     it("refuses an edit with nothing to regenerate, one that changes the whole frame, and an anchor it does not have", async () => {
@@ -420,6 +432,80 @@ describe("H3 lab jobs", () => {
       runs[0].exit(0);
       await settle();
       expect(lab.view(job.id)).toMatchObject({ status: "succeeded", review: { verdict: null, error: expect.stringContaining("review.json") } });
+    });
+  });
+
+  describe("on a finished clip", () => {
+    type Call = { args: string[]; env?: Record<string, string> };
+    /** A lab with one finished H3 clip, whose Python is `python`. */
+    const finished = async (python: (call: Call) => string | void) => {
+      const { spawn, runs } = fakeRunner();
+      const calls: Call[] = [];
+      const lab = new H3JobQueue(h3Settings(root, { H3_PYTHON: "python3", H3_COMFY_DIR: "comfy", LAB_CLAUDE: "code" }), spawn, now, async (_, args, __, env) => {
+        const call = { args, env };
+        calls.push(call);
+        return python(call) ?? "";
+      });
+      const job = await lab.submit(stream(bundle()), { hash: "hash-1", seed: 0 });
+      await settle();
+      const folder = join(root, ".local/h3-jobs", job.id);
+      writeFileSync(join(folder, "eval-amb-alive-h3-R2g5pf-s0.mp4"), "clip");
+      writeFileSync(join(folder, "eval-amb-alive-h3-R2g5pf-s0.json"), JSON.stringify({ prompt: "summary: One shot." }));
+      runs[0].exit(0);
+      await settle();
+      return { lab, id: job.id, folder, calls };
+    };
+    const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+    it("keeps the text the clip was made with", async () => {
+      const { lab, id } = await finished(() => undefined);
+      expect(lab.view(id)?.prompt).toBe("summary: One shot.");
+    });
+
+    it("reviews it on request with this server's credentials, once for two clicks, and returns what to draw instead", async () => {
+      const { lab, id, folder, calls } = await finished(({ args }) => writeFileSync(after(args, "--out"), JSON.stringify({
+        schema: "sceneforge-clip-review-v1", model: "claude-opus-5-5", fps: 24, attempts_allowed: 1, kept: 1, verdict: "REWORK", error: null,
+        attempts: [{ attempt: 1, correction: null, review: { verdict: "REWORK", checks: { performance: "REWORK" }, defects: [
+          { video_frame: 48, subject: "B", check: "performance", error_type: "action_phase", reason: "B bows late.", about: "{B} bows." }, { video_frame: 0, subject: null, check: "camera", error_type: "path", reason: "It drifts." }] },
+          notes: [{ defect: 0, en: "{B} is bowing by 2.0 s.", ko: "B가 2초에 숙임", look: { at: "floor", from: 1, to: 2 } }] }],
+      })));
+      const [first, second] = await Promise.all([lab.review(id), lab.review(id)]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].env).toEqual({ LAB_CLAUDE: "code" });
+      expect(after(calls[0].args, "--clip")).toBe(join(folder, "eval-amb-alive-h3-R2g5pf-s0.mp4"));
+      expect(first).toEqual(second);
+      expect(first.review).toMatchObject({ verdict: "REWORK", defects: [{ seconds: 2, about: "{B} bows.", note: { en: "{B} is bowing by 2.0 s.", ko: "B가 2초에 숙임", look: { at: "floor", from: 1, to: 2 } } }, { subject: null }] });
+      expect(first.review!.defects![1].note).toBeUndefined();
+    });
+
+    it("finishes it once per recipe and refuses values the finisher would not take", async () => {
+      const { lab, id, folder, calls } = await finished(({ args }) => {
+        writeFileSync(after(args, "--out"), "master");
+        writeFileSync(after(args, "--report"), JSON.stringify({ schema: "sceneforge-finish-v1" }));
+      });
+      const recipe = { master: { lufs: -16, truePeakDb: -1, crf: 14 } };
+      const { key, report } = await lab.finishClip(id, recipe);
+      expect(report).toEqual({ schema: "sceneforge-finish-v1" });
+      expect(readFileSync(lab.masterPath(id, key), "utf8")).toBe("master");
+      expect((await lab.finishClip(id, recipe)).key).toBe(key);
+      expect(calls).toHaveLength(1);
+      expect(readFileSync(join(folder, "eval-amb-alive-h3-R2g5pf-s0.mp4"), "utf8")).toBe("clip");
+      await expect(lab.finishClip(id, { master: { lufs: 0, truePeakDb: -1, crf: 14 } })).rejects.toMatchObject({ status: 400 });
+      await expect(lab.finishClip("h3-none", recipe)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("writes the prompt of an unrendered shot from the whole shot it was sent", async () => {
+      const scene = { subjects: [{ id: "actor-a", name: "A", kind: "human", assetRef: { assetId: "ast_a" } }], environment: { worldId: "world-room" }, time: { fps: 16 } };
+      let request: { scene?: object; cast?: { subject: string }[]; recipe?: string[] } = {};
+      const { lab } = await finished(({ args }) => {
+        request = JSON.parse(readFileSync(args[1], "utf8"));
+        return JSON.stringify({ prompt: "p", sections: [] });
+      });
+      expect(await lab.promptSheet({ scene, manifest: { cameras: [{}] } })).toEqual({ prompt: "p", sections: [] });
+      expect(request.scene).toEqual(scene);
+      expect(request.cast!.map(({ subject }) => subject)).toEqual(["A", "room"]);
+      expect(request.recipe).toEqual(["--video", "none", "--facing"]);
+      await expect(lab.promptSheet({ scene, manifest: { cameras: [] } })).rejects.toMatchObject({ status: 400 });
     });
   });
 });

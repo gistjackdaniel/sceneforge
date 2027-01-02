@@ -62,7 +62,8 @@ import type { WorldAsset, WorldMode } from "../core/world/types";
 import { assetFromWorld } from "../domain/assets";
 import { projectWithShots } from "../domain/project/migrateToShot";
 import { applyCommand } from "../application/commands/apply";
-import type { ShotCommand } from "../domain/shot";
+import { generateHash, type ShotCommand } from "../domain/shot";
+import { rememberAsked } from "../app/crewMemory";
 import { environmentFromWorld } from "../application/services/shotEnvironment";
 import { startShotRender, type ShotRenderJobView } from "../application/services/runShotRender";
 import type { ConditionBundleSource, LabBackend } from "../domain/render/h3LabJob";
@@ -2746,6 +2747,7 @@ export const EditorStoreProvider = ({ children }: { children: ReactNode }) => {
       const current = stateRef.current;
       const shot = current.project.shots?.[action.shotId];
       const world = shot?.environment?.worldId ? current.project.worlds[shot.environment.worldId] : undefined;
+      if (shot) rememberAsked(generateHash(shot));
       void startShotRender({
         shot,
         environment: environmentFromWorld(world, shot?.environment?.revisionId),

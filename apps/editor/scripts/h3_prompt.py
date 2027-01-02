@@ -17,21 +17,34 @@ A performance video (`performance_mask.py`) is a second kind of reference: the a
 expressions come from it, as the guide's "whose walking motion comes from <Video 1>" does for a body, and its
 retention line is an `attribute_transfer`.
 `back_spans` reads from the bundle manifest when each actor shows the back to the camera. The prompt can say so,
-because the depth and pose control videos do not tell the front of a body from its back. `ambient_spans` reads from it
+because the depth and pose control videos do not tell the front of a body from its back. `facing_spans` adds the side of
+the picture they face when the camera still sees them in profile. `ambient_spans` reads from it
 when an ambient performance (performance/ambient.ts) moves each actor, so the prompt says when they idle.
+
+The editor's crew room (`src/domain/crew`) adds a `Brief`: the director's beats and lines, the look and sound the room
+agreed on, and the notes from reviewing the last clip. The editor puts only what still holds for the scene in the bundle's
+manifest. `prompt_parts` keeps who each sentence comes from (`OWNERS`), which the editor shows beside the prompt.
 
 A signal goes in by one path. `delegated` names the signals that the control videos carry, and the prompt leaves those
 out, so the text does not compete with the proxy.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import re
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 # OpenPose COCO-18 (left, right) shoulders and hips. A person who faces the camera has the left joint on the image's right.
 FACING_PAIRS = ((5, 2), (11, 8))
 # A pair narrower than this share of the image width is side-on and does not vote.
 FACING_MIN_WIDTH = 0.02
+# OpenPose COCO-18 nose and ears. Seen in profile, the nose stands out past the ears by this many half ear widths; from
+# behind it is between them.
+NOSE, EARS = 0, (16, 17)
+PROFILE_NOSE = 1.5
 # The signal that each control channel carries, from the condition contract of the H3 adapter plan.
 CHANNEL_CARRIES = {"depth": ("camera",), "depth_background": ("camera",), "pose": ("body_timing",), "pose_visible": ("body_timing",),
                    "gray": ("camera", "body_timing")}
@@ -132,6 +145,64 @@ class Line:
                 raise ValueError(f"Line at {self.at} s: <{closing}{name}> is not a delivery tag.")
 
 
+# Who a sentence of the prompt speaks for: a member of the editor's crew (`src/domain/crew/roster.ts`), the shot's cast,
+# the director, or the house, which is wording every prompt has.
+OWNERS = ("previs", "storyboard", "voice", "acting", "animation", "effects", "comp", "grade", "cleanup", "upscale", "master",
+          "cast", "director", "house")
+Said = tuple[str, str]  # (owner, sentence)
+
+
+@dataclass(frozen=True)
+class Brief:
+    """What the director and the crew decided about the shot, `brief.ts` as the bundle's manifest carries it.
+
+    `{A}` inside a text is the actor named A. `beats` are (start, end, text). `look` and `sound` are (owner, text).
+    """
+
+    beats: tuple[tuple[float, float, str], ...] = ()
+    look: tuple[Said, ...] = ()
+    sound: tuple[Said, ...] = ()
+    lines: tuple[Line, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+def read_brief(manifest: dict) -> Brief:
+    """The bundle's brief, empty for a bundle without one."""
+    brief = manifest.get("brief") or {}
+    return Brief(
+        beats=tuple((beat["from"], beat["to"], beat["en"]) for beat in brief.get("beats", [])),
+        look=tuple((choice["by"][0], choice["en"]) for choice in brief.get("look", [])),
+        sound=tuple((choice["by"][0], choice["en"]) for choice in brief.get("sound", [])),
+        lines=tuple(Line(line["subject"], line["at"], line["text"], line.get("delivery", ""), line.get("language", "Korean"))
+                    for line in brief.get("lines", [])),
+        notes=tuple(note["en"] for note in brief.get("notes", [])))
+
+
+def actor_labels(cast: list[CastPicture]) -> dict[str, str]:
+    """`<Subject N>` of each subject of the cast, in the order of their first pictures. The room has one too."""
+    return {subject: f"<Subject {index}>" for index, subject in enumerate(dict.fromkeys(picture.subject for picture in cast), 1)}
+
+
+def told(text: str, labels: dict[str, str]) -> str:
+    """A text of the crew, its `{A}` replaced by the label of actor A."""
+    def label(match: re.Match) -> str:
+        if match[1] not in labels or match[1] == "room":
+            raise ValueError(f"The brief names {match[1]!r}, who is not an actor of the cast: {text!r}")
+        return labels[match[1]]
+    return _sentence(re.sub(r"\{([^{}]+)\}", label, text))
+
+
+def _after_when(sentence: str) -> str:
+    """A sentence as it reads after the words that say when: a capital that only opened it goes."""
+    return sentence if sentence[1:2].isupper() else sentence[:1].lower() + sentence[1:]
+
+
+def _sentence(text: str) -> str:
+    """One line that ends like a sentence."""
+    text = " ".join(text.split())
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
 def _seconds(frame: float, fps: float) -> str:
     return f"{frame / fps:.1f} s"
 
@@ -143,6 +214,13 @@ def _action(prompt: str, label: str) -> str:
         if text.startswith(opening):
             return f"{label} {text[len(opening):]}"
     return f"{label}: {text}"
+
+
+def played_spans(spans: list[dict]) -> list[dict]:
+    """The motion spans someone sees. A later span plays over an earlier one, so one that a later span covers whole is out."""
+    return [span for index, span in enumerate(spans)
+            if not any(over["subjectId"] == span["subjectId"] and over["startFrame"] <= span["startFrame"] and over["endFrame"] >= span["endFrame"]
+                       for over in spans[index + 1:])]
 
 
 def expression_spans(track: dict, shot_fps: float, min_seconds: float = 0.3) -> list[tuple[str, float, float]]:
@@ -279,6 +357,26 @@ def back_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple
     return spans
 
 
+def facing_spans(manifest: dict) -> dict[str, list[tuple[float, float, str | None]]]:
+    """`back_spans`, each with the side of the picture the person faces when most of it shows their face in profile.
+
+    A body turned a little past side-on already has its back to the camera, and the camera still sees the face.
+    """
+    def side(actor: str, start: float, end: float) -> str | None:
+        seen = []
+        for camera in manifest["cameras"][round(start * manifest["fps"]):round(end * manifest["fps"])]:
+            body = next((person["body"] for person in camera.get("people", []) if person["persistentId"] == actor), [])
+            points = [body[index] for index in (NOSE, *EARS)] if len(body) > max(EARS) else [None]
+            if not all(points):
+                continue
+            nose, *ears = (point["pixel"][0] for point in points)
+            out, half = nose - sum(ears) / 2, abs(ears[0] - ears[1]) / 2
+            seen.append(None if abs(out) < PROFILE_NOSE * half else "left" if out < 0 else "right")
+        return max(set(seen), key=seen.count) if seen else None
+
+    return {actor: [(start, end, side(actor, start, end)) for start, end in spans] for actor, spans in back_spans(manifest).items()}
+
+
 def ambient_spans(manifest: dict, min_seconds: float = 0.5) -> dict[str, list[tuple[float, float]]]:
     """Per actor `persistentId`, the (start, end) seconds where the actor's ambient performance moves them.
 
@@ -309,14 +407,72 @@ def delegated_signals(channels) -> frozenset[str]:
     return frozenset(signal for channel in channels for signal in CHANNEL_CARRIES[channel])
 
 
-def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple[float, float]]] | None = None,
-                     ambient: dict[str, list[tuple[float, float]]] | None = None,
-                     delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
-                     performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False,
-                     voices: tuple[str, ...] = ()) -> str:
-    """`previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
+def by_subject(scene: dict, spans: dict[str, list[tuple]]) -> dict[str, list[tuple]]:
+    """Spans keyed by an actor's `persistentId`, keyed instead by its subject name. Actors the scene does not name drop."""
+    names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
+    return {names[actor]: runs for actor, runs in spans.items() if actor in names}
 
-    `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera. `ambient` maps
+
+def shot_parts(scene: dict, manifest: dict, cast: list[CastPicture], facing: bool = False, correction: str | None = None,
+               **options) -> dict[str, list[Said]]:
+    """The prompt of a bundle, by section: what the runner sends and what the editor shows before it is sent.
+
+    `facing` says when each actor shows the back. `correction` is the review loop's, after the notes of the brief.
+    `options` go to `prompt_parts`.
+    """
+    parts = prompt_parts(scene, cast, back=by_subject(scene, facing_spans(manifest)) if facing else None,
+                         ambient=by_subject(scene, ambient_spans(manifest)), brief=read_brief(manifest), **options)
+    if correction:
+        parts.setdefault("Correction", []).append(("cleanup", told(correction, actor_labels(cast))))
+    return parts
+
+
+def add_prompt_arguments(parser: argparse.ArgumentParser) -> None:
+    """The runner's options that change the text of the prompt. The editor's prompt sheet reads the same recipe."""
+    parser.add_argument("--video", choices=["gray", "depth", "none"], default="gray", help="What <Video 1> carries.")
+    parser.add_argument("--video-role", choices=list(PREVIZ_ROLES), default="layout",
+                        help="With --cast and a --video, what the prompt takes from <Video 1>: the camera path and where people stand, "
+                             "or with motion also each person's body movement and its timing.")
+    parser.add_argument("--room-plate", type=int, metavar="FRAME",
+                        help="With --cast, the room's picture is the bundle's rgb_background at this frame, the previz room with the "
+                             "actors hidden, and the prompt keeps its layout and contents.")
+    parser.add_argument("--facing", action="store_true",
+                        help="With --cast, the prompt says when each actor shows the back to the camera, read from the manifest's joints.")
+    parser.add_argument("--proxy-prompt", action="store_true",
+                        help="With --cast, the prompt leaves out what the --control videos carry: the camera clause with a depth control, "
+                             "the timed actions with a pose control.")
+    parser.add_argument("--expression", choices=list(EXPRESSION_TEXT), default="named",
+                        help="With --cast, how an actor's face track becomes text: a sentence per named expression, a sentence per "
+                             "beat that names the face parts that move, or nothing.")
+
+
+def prompt_options(args: argparse.Namespace, channels) -> dict:
+    """The options of `shot_parts` that `add_prompt_arguments` and the --control channels decide."""
+    return {"facing": args.facing, "previz": args.video_role if args.video != "none" else None,
+            "delegated": delegated_signals(channels) if args.proxy_prompt else frozenset(), "expression": args.expression,
+            "room_picture": "plate" if args.room_plate is not None else "photo"}
+
+
+def joined(parts: dict[str, list[Said]]) -> str:
+    return "\n".join(f"{section}: {' '.join(sentence for _, sentence in said)}" for section, said in parts.items())
+
+
+def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, *args, **options) -> str:
+    """`prompt_parts` as the text H3 reads."""
+    return joined(prompt_parts(scene, cast, previz, *args, **options))
+
+
+def prompt_parts(scene: dict, cast: list[CastPicture], previz: str | None, back: dict[str, list[tuple]] | None = None,
+                 ambient: dict[str, list[tuple[float, float]]] | None = None,
+                 delegated: frozenset[str] = frozenset(), expression: str = "named", lines: tuple[Line, ...] = (),
+                 performances: tuple[str, ...] = (), room_picture: str = "photo", performance_sound: bool = False,
+                 voices: tuple[str, ...] = (), brief: Brief = Brief()) -> dict[str, list[Said]]:
+    """The six sections, each a list of (owner, sentence), and a `Correction` section when `brief` has notes.
+
+    `previz` is the role of the previz reference video, one of `PREVIZ_ROLES`, or None without one.
+
+    `back` maps a subject name to the (start, end) seconds where that actor shows the back to the camera, with the side
+    of the picture they face when the camera sees them in profile (`facing_spans`). `ambient` maps
     a subject name to the (start, end) seconds where the actor's ambient performance moves them (`ambient_spans`).
     Without it, an actor with an ambient performance whom no motion span and no applied take's body directs idles
     through the whole shot.
@@ -328,8 +484,9 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     `room_picture` is one of `ROOM_PICTURES`. With `performance_sound` each performance video brings its sound, the
     take's, as `<Audio j>` in the same order, and the prompt reuses the performer's voice from it. `voices` names the
     actors whose voice timbre comes from a recording of its own, an `<Audio j>` numbered after the soundtracks; each needs
-    a line, and the recording's words are not kept.
+    a line, and the recording's words are not kept. The lines of `brief` follow `lines`.
     """
+    lines = (*lines, *brief.lines)
     if previz is not None and previz not in PREVIZ_ROLES:
         raise ValueError(f"The previz role {previz!r} is not one of {', '.join(PREVIZ_ROLES)}.")
     if room_picture not in ROOM_PICTURES:
@@ -340,7 +497,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
         if picture.view and (picture.view not in VIEWS or picture.subject == "room"):
             raise ValueError(f"The picture {picture.file} has view {picture.view!r}: an actor's view is one of {', '.join(VIEWS)}.")
     subjects = list(dict.fromkeys(picture.subject for picture in cast))
-    labels = {subject: f"<Subject {index}>" for index, subject in enumerate(subjects, 1)}
+    labels = actor_labels(cast)
     room = next((picture for picture in cast if picture.subject == "room"), None)
     # One entry per actor, its first picture: the description and the order of subjects come from it.
     actors = [next(picture for picture in cast if picture.subject == subject) for subject in subjects if subject != "room"]
@@ -362,7 +519,8 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
     fps = scene["time"]["fps"]
     duration = scene["time"]["durationFrames"]
     names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
-    head = next(revision for revision in scene["revisions"] if revision["id"] == scene["headRevisionId"])
+    # A shot whose people were never given motion has no revision yet.
+    head = next((revision for revision in scene.get("revisions", []) if revision["id"] == scene.get("headRevisionId")), {})
     sources = scene.get("motionSources", {})
 
     definitions = []
@@ -432,7 +590,7 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
                      f"{audio}; its words and its recording are not copied." for subject, audio in timbres.items())
 
     acted = []  # (start seconds, sentence) of each clip segment, spans in the order they start.
-    for span in sorted(head.get("motionSpans", []), key=lambda span: span["startFrame"]):
+    for span in sorted(played_spans(head.get("motionSpans", [])), key=lambda span: span["startFrame"]):
         label = labels.get(names.get(span["subjectId"], ""))
         source = sources.get(span["sourceId"])
         if not label or not source:
@@ -477,52 +635,84 @@ def reference_prompt(scene: dict, cast: list[CastPicture], previz: str | None, b
                                  f"{idling(picture.subject)[0]}.") for start, end in runs)
     # With idle stretches, clips and stretches in time order, a clip first at the same start. Without, the clips keep the
     # order of their spans, so a segment can follow a later span's start.
-    timeline = [sentence for _, sentence in (sorted(acted + idled, key=lambda entry: entry[0]) if idled else acted)]
+    timeline: list[Said] = [("animation", sentence) for _, sentence in (sorted(acted + idled, key=lambda entry: entry[0]) if idled else acted)]
     groups: dict[str, list[str]] = {}
     for subject in whole:
         groups.setdefault(idling(subject)[1], []).append(labels[subject])
     idle = [f"{' and '.join(group)} {'stands' if len(group) == 1 else 'stand'} where they are through the whole shot, {words}."
             for words, group in groups.items()]
     still = [labels[picture.subject] for picture in actors if picture.subject not in moving and not ambient.get(picture.subject)]
+    # Where the scene turns a head (`gazeCues`). The control videos carry the turn; the words say it is a look.
+    for subject in scene["subjects"]:
+        for cue in subject.get("gazeCues") or []:
+            watched = "the floor" if cue["at"] == "floor" else labels.get(names.get(cue["at"]["subjectId"], ""))
+            if subject.get("name") in labels and watched and cue["startFrame"] < duration:
+                does = "'s head is lowered, their eyes on the floor" if cue["at"] == "floor" else f"'s head is turned to {watched}, their eyes on them"
+                timeline.append(("animation", f"From {_seconds(cue['startFrame'], fps)} to {_seconds(min(cue['endFrame'], duration), fps)}, "
+                                              f"{labels[subject['name']]}{does}."))
     if "body_timing" in delegated:
         timeline, still, idle = [], [], []
     if previz == "motion" and actors:
-        timeline.append("Through the whole shot, each person's body performs what their gray figure in <Video 1> does, moment by moment.")
-    timeline.extend(f"Through the whole shot, {labels[subject]}'s face performs what {video} shows, moment by moment."
+        timeline.append(("animation", "Through the whole shot, each person's body performs what their gray figure in <Video 1> does, moment by moment."))
+    timeline.extend(("acting", f"Through the whole shot, {labels[subject]}'s face performs what {video} shows, moment by moment.")
                     for subject, video in performed.items())
     for subject in scene["subjects"]:
         label = labels.get(subject.get("name", ""))
         if label and subject.get("face"):
-            timeline.extend(EXPRESSION_TEXT[expression](subject["face"], fps, label))
+            timeline.extend(("acting", sentence) for sentence in EXPRESSION_TEXT[expression](subject["face"], fps, label))
+    timeline.extend(("director", f"From {start:.1f} s to {end:.1f} s, {_after_when(told(text, labels))}") for start, end, text in sorted(brief.beats))
     for line in sorted(lines, key=lambda line: line.at):
         speaker = speakers[line.subject]
         said = f" {line.delivery}" if line.delivery else ""
-        timeline.append(f"At {line.at:.1f} s, {labels[line.subject]} ({speaker}) says{said}: <d>[{line.language}] {line.text}</d>")
+        timeline.append(("voice", f"At {line.at:.1f} s, {labels[line.subject]} ({speaker}) says{said}: <d>[{line.language}] {line.text}</d>"))
     # The depth control alone does not make an object appear (2026-12-08, measured), so the text names each one.
     where = labels["room"] if room else "the scene"
     objects = [f"{'An' if subject['name'][:1].lower() in 'aeiou' else 'A'} {subject['name'].lower()} stands in {where} and does not move."
                for subject in scene["subjects"] if subject.get("kind") == "object" and subject.get("name")]
     first_seen = " ".join(f"{labels[picture.subject]} is {picture.description}." for picture in actors)
     for picture in actors:
-        for start, end in (back or {}).get(picture.subject, []):
+        for start, end, *profile in (back or {}).get(picture.subject, []):
             when = "for the whole shot" if start < 0.05 and end > shot_seconds - 0.05 else f"from {start:.1f} s to {end:.1f} s"
-            timeline.append(f"{labels[picture.subject]} has their back to the camera {when}: the camera sees the back of their "
-                            "head and body, not their face.")
-    description = " ".join([
-        f"[Shot 1] {first_seen}", *objects, *timeline,
-        *([f"{' and '.join(still)} {'stays' if len(still) == 1 else 'stay'} in place."] if still else []), *idle,
-        "Arms, hands and fingers move naturally and the people shift their weight as real people do.",
-        *([f"The scene stays inside {labels['room']}."] if room else [])])
+            seen = (f"stands side-on to the camera {when}, facing the {profile[0]} side of the picture: the camera sees their face in profile."
+                    if any(profile) else f"has their back to the camera {when}: the camera sees the back of their head and body, not their face.")
+            timeline.append(("previs", f"{labels[picture.subject]} {seen}"))
+    description: list[Said] = [
+        ("cast", f"[Shot 1] {first_seen}"), *(("previs", sentence) for sentence in objects), *timeline,
+        *([("animation", f"{' and '.join(still)} {'stays' if len(still) == 1 else 'stay'} in place.")] if still else []),
+        *(("animation", sentence) for sentence in idle),
+        ("house", "Arms, hands and fingers move naturally and the people shift their weight as real people do."),
+        *((owner, told(text, labels)) for owner, text in brief.look),
+        *([("previs", f"The scene stays inside {labels['room']}.")] if room else [])]
 
-    return "\n".join([
-        "subject_definitions: " + " ".join(definitions),
-        "summary: " + summary,
-        "retention_analysis: " + " ".join(retention),
-        "detailed_description: " + description,
-        "overall_soundscape: Quiet indoor room tone with soft footsteps and clothing rustle, "
+    return {
+        "subject_definitions": [("cast", sentence) for sentence in definitions],
+        "summary": [("previs", summary)],
+        "retention_analysis": [("cast", sentence) for sentence in retention],
+        "detailed_description": description,
+        "overall_soundscape": [("voice" if lines or voiced else "house", "Quiet indoor room tone with soft footsteps and clothing rustle, "
         + ("" if lines or voiced else "with no speech, ")
         + "".join(f"with the voice of {labels[subject]} from {audio}, " for subject, audio in voiced.items())
         + "".join(f"with {labels[subject]} speaking in the voice of {audio}, " for subject, audio in timbres.items())
-        + "continuing throughout the video.",
-        "non_diegetic_music: N/A",
-    ])
+        + "continuing throughout the video."), *((owner, told(text, labels)) for owner, text in brief.sound)],
+        "non_diegetic_music": [("house", "N/A")],
+        **({"Correction": [("cleanup", told(note, labels)) for note in brief.notes]} if brief.notes else {}),
+    }
+
+
+def sheet(request: dict) -> dict:
+    """The prompt of a shot before it is rendered. `request` is {scene, manifest, cast, recipe}: the manifest needs only
+    the cameras' people, and `recipe` is the runner's options."""
+    parser = argparse.ArgumentParser()
+    add_prompt_arguments(parser)
+    parser.add_argument("--control", action="append", default=[])
+    args, _ = parser.parse_known_args(request["recipe"])
+    cast = [CastPicture(**picture) for picture in request["cast"]]
+    parts = shot_parts(request["scene"], request["manifest"], cast, **prompt_options(args, [control.split(":")[0] for control in args.control]))
+    return {"prompt": joined(parts), "sections": [{"name": name, "said": [{"owner": owner, "text": text} for owner, text in said]}
+                                                    for name, said in parts.items()]}
+
+
+if __name__ == "__main__":
+    # python h3_prompt.py REQUEST.json: the editor's prompt sheet, on stdout.
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(sheet(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))), ensure_ascii=False))

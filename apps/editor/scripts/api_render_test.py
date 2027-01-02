@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from h3_prompt import read_brief
 from api_render import (KlingO1Edit, MuseVideo2, cover, from_backend, muse_ratio, prompt, read_mp4, references, render, retime,
                         to_backend, write_mp4)
 from camera_metrics import Bundle
@@ -74,8 +75,11 @@ class PromptTest(unittest.TestCase):
         self.assertNotIn("Correction:", text)
 
     def test_a_correction_ends_the_prompt_on_one_line(self):
-        text = prompt(references(CAST, 20), "the input video", "its", "At 2.0 s B  faces\nthe camera.")
-        self.assertTrue(text.endswith("Correction: At 2.0 s B faces the camera."))
+        text = prompt(references(CAST, 20), "the input video", "its", "At 2.0 s {B}  faces\nthe camera.",
+                      read_brief({"brief": {"beats": [{"from": 1, "to": 2, "en": "{A} hesitates"}], "notes": [{"en": "{A} smiles."}],
+                                            "look": [{"by": ["grade"], "en": "Cold window light."}]}}))
+        self.assertIn("From 1.0 s to 2.0 s, A hesitates. Cold window light. Correction: A smiles. At 2.0 s", text)
+        self.assertTrue(text.endswith("Correction: A smiles. At 2.0 s B faces the camera."))
         self.assertIn("Its flat colours", text)
 
 

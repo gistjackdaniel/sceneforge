@@ -7,6 +7,7 @@ import { placeSomaSample, sampleTimelineMotion } from "../sceneAuthoring/sampleT
 import { somaHeading, somaJointPose, type SomaFrame, type SomaMotion } from "../sceneAuthoring/somaMotion";
 import { defaultBreath, gazeYaw, idleLoop, layGaze, type GazeContext } from "./ambient";
 import { layBreath } from "./breath";
+import { layGazeCues } from "./gazeCue";
 import { appliedTakeAt, layBodyTrack, type SomaSkeleton } from "./take";
 
 /** An actor's placement at a shot frame and the SOMA pose its bones take. Without a pose the rig keeps its bind pose. */
@@ -90,13 +91,28 @@ const gazeContext = (stage: ActorStage, actor: PosedSubject, frame: number): Gaz
   };
 };
 
+/** The pose with the head where the director's gaze cues put it. The eye is where the body is now, not where it was placed. */
+const watching = (stage: ActorStage, actor: PosedSubject, frame: number, pose: ActorPose): ActorPose => {
+  if (!actor.gazeCues?.length || !pose.source) return pose;
+  const others = gazeContext(stage, actor, frame).others;
+  const floor = sampleSubjectPose(actor, frame).position[1];
+  const body = {
+    turn: quatMul(pose.rotation, quatFromAxisAngle([0, 1, 0], -somaHeading(pose.source.sample))),
+    heading: headingOf(pose.rotation), eye: [pose.position[0], floor + HEAD_HEIGHT, pose.position[2]] as Vec3,
+  };
+  return { ...pose, source: layGazeCues(pose.source, actor.gazeCues, frame, stage.shot.time.fps, body, (id) => others.find((other) => other.id === id)?.head) };
+};
+
 /**
  * The actor's pose at a shot frame. A directed frame plays the shot's clip with an applied take's body laid over it
  * inside the take's span, then the actor's breath. A frame no span or take's body directs plays the actor's ambient
  * performance: the idle loop on its authored placement, the head turned to its gaze, then its breath or one drawn from
- * its seed.
+ * its seed. The director's gaze cues turn the head last.
  */
-export const composeActorPose = (stage: ActorStage, actor: PosedSubject, frame: number): ActorPose => {
+export const composeActorPose = (stage: ActorStage, actor: PosedSubject, frame: number): ActorPose =>
+  watching(stage, actor, frame, performedPose(stage, actor, frame));
+
+const performedPose = (stage: ActorStage, actor: PosedSubject, frame: number): ActorPose => {
   const fps = stage.shot.time.fps;
   const filled = ambientAt(stage, actor, frame);
   if (!filled) {

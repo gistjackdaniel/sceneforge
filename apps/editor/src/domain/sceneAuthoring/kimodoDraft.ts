@@ -11,8 +11,8 @@ import {
 
 /** A prompt over shot frames [startFrame, endFrame). A draft's segments are ordered and back to back. */
 export type DraftSegment = { prompt: string; startFrame: number; endFrame: number };
-/** A ground point in shot metres that the actor's root reaches at a shot frame. */
-export type DraftWaypoint = { frame: number; x: number; z: number };
+/** A ground point in shot metres that the actor's root reaches at a shot frame, and which way the body faces there. */
+export type DraftWaypoint = { frame: number; x: number; z: number; heading?: number };
 export type ConstraintTrack = keyof typeof CONSTRAINT_TRACKS;
 /** A SOMA-77 pose captured from the shot's motion, in shot (world) coordinates like DraftWaypoint. */
 export type CapturedPose = { rootPosition: Vec3; rootRotation: Quat; localRotations: readonly Quat[] };
@@ -46,6 +46,14 @@ export const toShotGround = (placement: ClipPlacement, x: number, z: number) => 
   const offset = quatRotate(placement.rotation, [x, 0, z]);
   return { x: placement.position[0] + offset[0], z: placement.position[2] + offset[2] };
 };
+
+/** The way the actor faces when its clip starts, in radians from +Z toward +X. */
+const yawOf = ({ rotation }: ClipPlacement) => {
+  const [x, , z] = quatRotate(rotation, [0, 0, 1]);
+  return Math.atan2(x, z);
+};
+const turnedBy = (heading: number | undefined, by: number) =>
+  heading === undefined ? {} : { heading: Math.round(Math.atan2(Math.sin(heading + by), Math.cos(heading + by)) * 1000) / 1000 };
 
 /** A shot point in the clip's frame, in 3D: heights stay heights above the actor's floor. */
 const toClip = (placement: ClipPlacement, [x, y, z]: Vec3): Vec3 => {
@@ -120,7 +128,7 @@ export const draftRequest = (draft: KimodoDraft, placement: ClipPlacement, seed 
     startFrame, endFrame,
     request: {
       segments: draft.segments.map((segment) => ({ prompt: segment.prompt.trim(), frames: segment.endFrame - segment.startFrame })),
-      waypoints: waypoints.map((point) => ({ frame: point.frame - startFrame, ...round(toClipGround(placement, point.x, point.z)) })),
+      waypoints: waypoints.map((point) => ({ frame: point.frame - startFrame, ...round(toClipGround(placement, point.x, point.z)), ...turnedBy(point.heading, -yawOf(placement)) })),
       constraints: constraints.map((constraint) => requestConstraint(constraint, placement, startFrame)),
       seed,
     },
@@ -141,7 +149,7 @@ export const draftFromSource = (source: MotionSource, span: Pick<MotionSpan, "st
   segments[segments.length - 1] = { ...segments[segments.length - 1], endFrame: span.endFrame };
   return {
     segments,
-    waypoints: (source.waypoints ?? []).map((point) => ({ frame: span.startFrame + point.frame, ...toShotGround(placement, point.x, point.z) })),
+    waypoints: (source.waypoints ?? []).map((point) => ({ frame: span.startFrame + point.frame, ...toShotGround(placement, point.x, point.z), ...turnedBy(point.heading, yawOf(placement)) })),
     constraints: (source.constraints ?? []).map((constraint) => draftConstraint(constraint, placement, span.startFrame)),
   };
 };

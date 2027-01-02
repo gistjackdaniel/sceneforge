@@ -1,6 +1,7 @@
 import unittest
 
-from h3_prompt import CastPicture, Line, ambient_spans, back_spans, delegated_signals, expression_beats, expression_spans, reference_prompt
+from h3_prompt import (OWNERS, CastPicture, Line, ambient_spans, back_spans, delegated_signals, expression_beats, expression_spans, facing_spans, joined,
+                       read_brief, reference_prompt, sheet, shot_parts)
 
 SCENE = {
     "time": {"fps": 16, "durationFrames": 128},
@@ -99,6 +100,13 @@ class ReferencePromptTest(unittest.TestCase):
         prompt = reference_prompt(scene, CAST, previz=None)
         self.assertIn("From 0.0 s to 4.0 s, <Subject 1> waves their right hand. From 4.0 s to 8.0 s, <Subject 1> stands relaxed. ", prompt)
         self.assertNotIn("holds still", prompt)
+
+    def test_leaves_out_a_clip_that_a_later_one_covers_whole(self):
+        spans = SCENE["revisions"][1]["motionSpans"]
+        scene = {**SCENE, "revisions": [{"id": "r1", "motionSpans": [*spans, {"subjectId": "inst_b", "sourceId": "wave", "startFrame": 0, "endFrame": 128}]}]}
+        prompt = reference_prompt(scene, CAST, previz=None)
+        self.assertIn("From 0.0 s to 4.0 s, <Subject 2> stands in place and warmly waves their right hand, then holds still.", prompt)
+        self.assertNotIn("walks forward", prompt)
 
     def test_says_when_a_face_track_shows_an_expression_even_with_a_pose_control(self):
         scene = {**SCENE, "subjects": [{"id": "inst_a", "name": "A", "face": SMILE}, SCENE["subjects"][1]]}
@@ -352,6 +360,11 @@ class ReferencePromptTest(unittest.TestCase):
         self.assertIn("<Subject 2> has their back to the camera for the whole shot",
                       reference_prompt(SCENE, CAST, previz=None, back={"B": [(0.0, 8.0)]}))
         self.assertNotIn("back to the camera", reference_prompt(SCENE, CAST, previz=None))
+        # Turned a little past side-on, the back is to the camera and the face is still in view.
+        turned = reference_prompt(SCENE, CAST, previz=None, back={"B": [(5.0, 8.0, "left")], "A": [(0.0, 3.0, None)]})
+        self.assertIn("<Subject 2> stands side-on to the camera from 5.0 s to 8.0 s, facing the left side of the picture: the camera sees their "
+                      "face in profile.", turned)
+        self.assertIn("<Subject 1> has their back to the camera from 0.0 s to 3.0 s", turned)
 
     def test_leaves_the_body_timing_to_a_pose_control(self):
         description = reference_prompt(SCENE, CAST, previz=None, back={"B": [(0.0, 8.0)]},
@@ -382,6 +395,73 @@ def manifest(facings: list[str], fps: int = 10, width: int = 1000) -> dict:
     return {"width": width, "fps": fps, "cameras": cameras}
 
 
+BRIEF = {
+    "beats": [{"from": 5, "to": 8, "en": "{B} slows down and does not look back", "subject": "B"}],
+    "look": [{"craft": "light", "by": ["grade", "animation"], "en": "As {B} walks off, the light on {A} cools."}],
+    "sound": [{"by": ["master"], "en": "The room tone drops out for one second as {B} stops."}],
+    "lines": [{"subject": "A", "at": 1.5, "text": "잘 가.", "delivery": "quietly", "language": "Korean"}],
+    "notes": [{"en": "{B} keeps his back to the camera from 2.0 s", "subject": "B"}],
+}
+
+
+class BriefTest(unittest.TestCase):
+    MANIFEST = {"fps": 10, "width": 1000, "shotFps": 16, "shotDurationFrames": 128, "cameras": [{"seconds": 0, "people": []}]}
+
+    def test_a_bundle_without_a_brief_keeps_the_prompt_it_had(self):
+        self.assertEqual(joined(shot_parts(SCENE, self.MANIFEST, CAST, previz=None)), reference_prompt(SCENE, CAST, previz=None))
+
+    def test_puts_each_decision_in_its_section_with_the_subjects_labels(self):
+        lines = joined(shot_parts(SCENE, {**self.MANIFEST, "brief": BRIEF}, CAST, previz=None)).splitlines()
+        section = dict(line.split(": ", 1) for line in lines)
+        self.assertIn("From 5.0 s to 8.0 s, <Subject 2> slows down and does not look back.", section["detailed_description"])
+        self.assertIn("As <Subject 2> walks off, the light on <Subject 1> cools.", section["detailed_description"])
+        self.assertIn("At 1.5 s, <Subject 1> (S1) says quietly: <d>[Korean] 잘 가.</d>", section["detailed_description"])
+        self.assertIn("as <Subject 2> stops.", section["overall_soundscape"])
+        self.assertNotIn("no speech", section["overall_soundscape"])
+        self.assertEqual(lines[-1], "Correction: <Subject 2> keeps his back to the camera from 2.0 s.")
+
+    def test_a_head_the_scene_turns_is_a_look_in_the_words(self):
+        cues = [{"startFrame": 24, "endFrame": 40, "at": {"subjectId": SCENE["subjects"][1]["id"]}}, {"startFrame": 112, "endFrame": 500, "at": "floor"},
+                {"startFrame": 50, "endFrame": 60, "at": {"subjectId": "gone"}}]
+        scene = {**SCENE, "time": {"fps": 16, "durationFrames": 128}, "subjects": [{**SCENE["subjects"][0], "gazeCues": cues}, *SCENE["subjects"][1:]]}
+        prompt = reference_prompt(scene, CAST, previz=None)
+        self.assertIn("From 1.5 s to 2.5 s, <Subject 1>'s head is turned to <Subject 2>, their eyes on them. "
+                      "From 7.0 s to 8.0 s, <Subject 1>'s head is lowered, their eyes on the floor.", prompt)
+        self.assertEqual(prompt.count("their eyes on"), 2)
+
+    def test_a_beat_reads_on_from_its_seconds(self):
+        beats = [{"from": 1, "to": 2, "en": text} for text in ("The shoulders of {B} rise.", "A long breath leaves {A}.", "{A} waits.")]
+        prompt = joined(shot_parts(SCENE, {**self.MANIFEST, "brief": {**BRIEF, "beats": beats}}, CAST, previz=None))
+        for said in ("the shoulders of <Subject 2> rise.", "a long breath leaves <Subject 1>.", "<Subject 1> waits."):
+            self.assertIn(f"From 1.0 s to 2.0 s, {said}", prompt)
+
+    def test_the_loops_correction_follows_the_notes(self):
+        prompt = joined(shot_parts(SCENE, {**self.MANIFEST, "brief": BRIEF}, CAST, correction="{A}  waves\nonce.", previz=None))
+        self.assertTrue(prompt.endswith("from 2.0 s. <Subject 1> waves once."))
+        self.assertTrue(joined(shot_parts(SCENE, self.MANIFEST, CAST, correction="At 2 s B turns.", previz=None)).endswith("\nCorrection: At 2 s B turns."))
+
+    def test_a_name_outside_the_cast_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "'C'"):
+            shot_parts(SCENE, {**self.MANIFEST, "brief": {"beats": [{"from": 0, "to": 1, "en": "{C} enters"}]}}, CAST, previz=None)
+
+    def test_every_sentence_has_a_known_owner(self):
+        parts = shot_parts(SCENE, {**self.MANIFEST, "brief": BRIEF}, CAST, previz="layout")
+        owned = {(name, owner) for name, said in parts.items() for owner, _ in said}
+        self.assertLessEqual({owner for _, owner in owned}, set(OWNERS))
+        self.assertLessEqual({("detailed_description", "director"), ("detailed_description", "grade"), ("detailed_description", "animation"),
+                              ("detailed_description", "voice"), ("overall_soundscape", "master"), ("Correction", "cleanup")}, owned)
+
+    def test_the_sheet_is_the_runners_prompt(self):
+        cast = [{"subject": picture.subject, "file": picture.file, "description": picture.description} for picture in CAST]
+        recipe = ["--tag", "r", "--video", "none", "--control", "depth:1.0", "--room-plate", "0", "--facing"]
+        shown = sheet({"scene": SCENE, "manifest": {**self.MANIFEST, "brief": BRIEF}, "cast": cast, "recipe": recipe})
+        self.assertEqual(shown["prompt"], joined(shot_parts(SCENE, {**self.MANIFEST, "brief": BRIEF}, CAST, facing=True, previz=None, room_picture="plate")))
+        self.assertEqual(shown["sections"][-1], {"name": "Correction", "said": [{"owner": "cleanup", "text": "<Subject 2> keeps his back to the camera from 2.0 s."}]})
+
+    def test_reads_nothing_from_a_bundle_without_one(self):
+        self.assertEqual(read_brief({}), read_brief({"brief": {}}))
+
+
 class BackSpansTest(unittest.TestCase):
     def test_expression_spans_keep_runs_of_at_least_the_minimum(self):
         self.assertEqual(expression_spans(SMILE, 16), [("smiles", 1.25, 2.25)])
@@ -405,6 +485,15 @@ class BackSpansTest(unittest.TestCase):
 
     def test_finds_the_span_where_the_back_faces_the_camera(self):
         self.assertEqual(back_spans(manifest(["away"] * 20 + ["toward"] * 20)), {"b": [(0.0, 2.0)]})
+
+    def test_the_nose_past_the_ears_is_a_profile(self):
+        for nose, side in ((470, "left"), (530, "right"), (505, None)):
+            shot = manifest(["away"] * 20)
+            for camera in shot["cameras"]:
+                body = camera["people"][0]["body"]
+                body[0], body[16], body[17] = ({"pixel": [x, 200]} for x in (nose, 490, 510))
+            self.assertEqual(facing_spans(shot), {"b": [(0.0, 2.0, side)]})
+        self.assertEqual(facing_spans(manifest(["away"] * 20)), {"b": [(0.0, 2.0, None)]})
 
     def test_a_side_on_frame_keeps_the_state_before_it(self):
         self.assertEqual(back_spans(manifest(["away"] * 10 + ["side"] * 10 + ["toward"] * 10)), {"b": [(0.0, 2.0)]})

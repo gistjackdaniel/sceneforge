@@ -9,6 +9,7 @@ import { mobileCameraPlugin } from "./server/mobileCamera";
 import { arucoModule } from "./server/arucoModule";
 import { takeBodyPlugin } from "./server/takeBody";
 import { h3JobsPlugin } from "./server/h3Jobs";
+import { crewPlugin } from "./server/crew/sessions";
 import { PHOTO_ACTOR_ENDPOINT } from "./src/domain/worlds/photoActor";
 import { H3_JOBS_ENDPOINT } from "./src/domain/render/h3LabJob";
 
@@ -49,7 +50,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(), arucoModule(), kimodoMotionPlugin(editorRoot, mode, modelServer), ardyPlugin(editorRoot, mode),
       ...(modelServer ? [] : [photoAvatarPlugin(editorRoot, mode), h3JobsPlugin(editorRoot, mode)]),
-      mobileCameraPlugin(editorRoot), takeBodyPlugin(editorRoot, mode),
+      mobileCameraPlugin(editorRoot), takeBodyPlugin(editorRoot, mode), crewPlugin(editorRoot, mode),
     ],
     optimizeDeps: { exclude: ["js-aruco2"] },
     build: {

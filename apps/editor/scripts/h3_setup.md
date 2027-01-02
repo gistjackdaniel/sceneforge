@@ -184,9 +184,20 @@ H3_GPU=<gpu>
 
 Without `H3_PYTHON` and `H3_COMFY_DIR`, Generate video leaves a `stubbed` receipt that gives the reason. `curl -s http://127.0.0.1:4173/api/h3/jobs` prints the same reason and the jobs.
 
-The cast is read from the scene, not from the request. Each visible actor's pictures are the entry of its asset pin (`assetRef.assetId`) in [cast-registry.json](../../../artifacts/h3-lab/cast-registry.json). The room's picture is the entry of the shot's world. A job whose actor or world has no entry stops before the GPU and names the actor. To use a new actor, add its pictures under its asset id.
+The cast is read from the scene, not from the request. Each visible actor's pictures are the entry of its asset pin (`assetRef.assetId`) in [cast-registry.json](../../../artifacts/h3-lab/cast-registry.json). The room's picture is the entry of the shot's world. A job whose actor or world has no entry stops before the GPU and names the actor. To use a new actor, add its pictures under its asset id. A picture's expression ends up on the actor: the default pictures smile, and so do clips whose text never says so. `H3_CAST_REGISTRY=artifacts/crew-room/cast/registry.json` uses the same people with neutral faces.
 
-The editor checks that the bundle is the shot state of the receipt (`generateHash`). It refuses a bundle that was rendered while the shot changed, during playback or recording, or before the idle clips of an ambient actor loaded. Spoken lines (`--lines`), voice references (`--voice`) and performance videos are not yet in the scene state, so the editor's jobs don't use them.
+The editor checks that the bundle is the shot state of the receipt (`generateHash`). It refuses a bundle that was rendered while the shot changed, during playback or recording, or before the idle clips of an ambient actor loaded. Spoken lines come from the production room. Voice references (`--voice`) and performance videos are not yet in the scene state, so the editor's jobs don't use them.
+
+### Claude for the review and the production room
+
+The proxy review ([clip_review.py](clip_review.py)) and the production room ([server/crew](../server/crew)) ask Claude from the lab's editor. Set one of these in the same `.env.local`:
+
+- `ANTHROPIC_API_KEY=<key>`: the Anthropic API. Use this for an editor that other people open. After `ant auth login`, set `LAB_REVIEW=1` and `LAB_CLAUDE=api` instead.
+- `LAB_CLAUDE=code`: the Claude Code that is installed and signed in on this machine (`claude -p`). Use this to try the editor on your own computer.
+
+The production room uses `claude-opus-5-6`, which needs 30-day data retention. An organization with zero data retention sets `LAB_CREW_MODEL=claude-opus-5-5`. Grading, upscaling and mastering ([finish.py](finish.py)) run in `H3_PYTHON` and need no Claude, except for the colour and grain values.
+
+An open editor page uses about 1 GB of VRAM, and a clip then takes about twice as long on a 16 GB card. The page can be closed while the lab works. The production room puts the clip on the shot when it opens again in the same browser.
 
 ## Run the K1 probe
 

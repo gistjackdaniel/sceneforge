@@ -5,6 +5,7 @@ import { resolveVirtualKeyframes } from "./cameraTrack";
 import { applyShake, intentCutoffHz, lowpassPoses, proceduralShake, residualOffsets, sampleOffsets, scaleOffset, type CameraPose, type ShakeOffset } from "./handheld";
 import { detectTrackingLoss } from "./trackingContinuity";
 import { motionConditionGraph } from "./motionConditions";
+import { promptRecord } from "../crew/production";
 import type { CameraInterpolation, CameraKey, CameraTake, PosedSubject, Quat, Shot, ShotCamera, TrackingState, Transform, Vec3 } from "./types";
 
 /** The only frame rate recording and export may read. */
@@ -474,6 +475,7 @@ export const subjectRecord = (subject: Shot["subjects"][number]) => {
     performance: appliedBodies(subject),
     breath: subject.breath,
     ambient: subject.ambient,
+    gazeCues: subject.gazeCues,
   };
 };
 
@@ -496,14 +498,22 @@ export const cameraRecord = (shot: Shot) => {
 /** Stable text of a record, the same order for the same content. */
 export const stableJson = (value: unknown): string => JSON.stringify(stable(value));
 
-/** Ignores display names, take names, and render receipts. A borrowed hand shake adds its source take's path. */
+/**
+ * Ignores display names, take names, and render receipts. A borrowed hand shake adds its source take's path. A production
+ * counts only when it puts something in the prompt.
+ */
 export const generateHash = (shot: Shot): string => {
+  const production = promptRecord(shot.production);
   const body = {
     time: shot.time,
     environment: shot.environment?.revisionId ? shot.environment : shot.environment?.worldId ?? null,
     motionConditions: motionConditionGraph(shot),
     subjects: shot.subjects.map(subjectRecord),
     camera: cameraRecord(shot),
+    ...(production ? { production } : {}),
   };
   return fnv(stableJson(body));
 };
+
+/** The hash of the scene alone, whatever was decided on it. */
+export const sceneHash = (shot: Shot): string => generateHash({ ...shot, production: undefined });

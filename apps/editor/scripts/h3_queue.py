@@ -58,7 +58,7 @@ class Clip:
 
 def load(queue: Path) -> list[Clip]:
     """The queue's clips in file order. Raises `ValueError` for a run whose recipe the file does not define."""
-    data = json.loads(queue.read_text())
+    data = json.loads(queue.read_text(encoding="utf-8"))
     clips = []
     for run in data["runs"]:
         recipe = data["recipes"].get(run["recipe"])
@@ -97,7 +97,7 @@ def room_picture(clip: Clip, bundles: Path, runs: Path) -> Path | None:
             with tarfile.open(bundle(bundles, clip.shot)) as tar:
                 out.write_bytes(tar.extractfile(f"rgb_background/{frame:04d}.png").read())
         return out
-    return next((Path(entry["file"]) for entry in json.loads(clip.cast.read_text()) if entry["subject"] == "room"), None)
+    return next((Path(entry["file"]) for entry in json.loads(clip.cast.read_text(encoding="utf-8")) if entry["subject"] == "room"), None)
 
 
 def measure_commands(clip: Clip, bundles: Path, runs: Path, metrics: Path, families: tuple[str, ...],

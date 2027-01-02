@@ -44,6 +44,8 @@ export const h3JobSchema = z.object({
   shotId: z.string().min(1),
   /** The manifest's `generateHash`: the shot state the bundle was rendered from, and so the receipt's. */
   generateHash: z.string().min(1),
+  /** `sceneHash` of that shot, so a clip's review can tell whether the scene is still the one it was made from. */
+  sceneHash: z.string().optional(),
   /** The renderer. Jobs stored before backends existed ran on H3. */
   backend: labBackendSchema.default(DEFAULT_LAB_BACKEND),
   recipe: z.string().min(1),
@@ -61,6 +63,8 @@ export const h3JobSchema = z.object({
   edit: editReceiptSchema.optional(),
   /** Set when the clip is reviewed against its proxy and regenerated with corrections (`clip_review.py`). */
   review: proxyReviewSchema.optional(),
+  /** The text the kept clip was made with, from the runner's record. */
+  prompt: z.string().optional(),
 });
 export type H3Job = z.output<typeof h3JobSchema>;
 
@@ -97,6 +101,15 @@ export const h3ErrorSchema = z.object({ error: z.string() });
 
 export const h3JobUri = (id: string) => `${H3_JOBS_ENDPOINT}/${encodeURIComponent(id)}`;
 export const h3ClipUri = (id: string) => `${h3JobUri(id)}/clip.mp4`;
+/** The proxy the clip was made from, as a video on the same clock. */
+export const h3ProxyUri = (id: string) => `${h3JobUri(id)}/proxy.mp4`;
+/** POST reviews a finished clip against its proxy and answers with the job. */
+export const h3ReviewUri = (id: string) => `${h3JobUri(id)}/review`;
+/** POST a `FinishRecipe`: answers with the master's key and `finish.py`'s report. */
+export const h3FinishUri = (id: string) => `${h3JobUri(id)}/finish`;
+export const h3MasterUri = (id: string, key: string) => `${h3FinishUri(id)}/${key}/master.mp4`;
+/** POST {scene, manifest}: the prompt the shot would send now, by sentence (`promptSheetSchema`). */
+export const H3_PROMPT_ENDPOINT = `${H3_JOBS_ENDPOINT}/prompt`;
 
 /** What the browser rendered and sends: the bundle and the shot state it was rendered from. */
 export type ConditionBundle = {

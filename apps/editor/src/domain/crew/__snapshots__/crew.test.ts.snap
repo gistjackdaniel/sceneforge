@@ -1,0 +1,19 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`facts > reads the proxy as sentences the crew can cite 1`] = `
+[
+  "The shot lasts 8.0 s",
+  "The place is the 3D world "world-phase1-classroom"",
+  "A and B are 1.5 m apart",
+  "full shot to medium long shot of B from the front, at eye level; the camera pushes in 2.1 m, 28 mm",
+  "A is on the centre of frame, seen from a front three-quarter angle, wide shot at the start and on the left of frame, seen from the front, full shot at the end",
+  "B is on the centre of frame, seen from the front, full shot at the start and on the right of frame, seen from the front, medium long shot at the end",
+  "A, 0.0 s to 4.0 s: A person stands in place and warmly waves their right hand high toward someone in front of them, then relaxes their arm",
+  "A, 4.0 s to 8.0 s: A person stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around",
+  "B, 0.0 s to 1.0 s: A person stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around",
+  "B, 1.0 s to 5.0 s: A person stands with hands at their sides, makes a deep polite forward bow, then slowly stands straight again",
+  "B, 5.0 s to 8.0 s: A person stands relaxed in place, breathing naturally, shifting their weight from one foot to the other and glancing around",
+  "A's face is only 35 to 65 pixels tall in the finished frame, and the video model smears a face under 48",
+  "B's face is only 45 to 80 pixels tall in the finished frame, and the video model smears a face under 48",
+]
+`;

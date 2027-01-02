@@ -14,6 +14,14 @@ export const proxyDefectSchema = z.object({
   /** Where in the clip the defect is clearest. */
   seconds: z.number().min(0),
   reason: z.string().min(1),
+  /** The director's line the clip missed, for the check `direction`. */
+  about: z.string().optional(),
+  /** What to draw instead, for the next generation's prompt (`en`, people as `{A}`) and for the director (`ko`). */
+  note: z.object({
+    en: z.string().min(1), ko: z.string(),
+    /** Where the person should look, when that is the fix: someone's name or `floor`, between two seconds. */
+    look: z.object({ at: z.string(), from: z.number(), to: z.number() }).optional(),
+  }).optional(),
 });
 export type ProxyDefect = z.infer<typeof proxyDefectSchema>;
 

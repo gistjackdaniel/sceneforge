@@ -59,7 +59,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
-from h3_prompt import EXPRESSION_TEXT, PREVIZ_ROLES, CastPicture, Line, ambient_spans, back_spans, delegated_signals, reference_prompt  # noqa: E402
+from h3_prompt import CastPicture, Line, add_prompt_arguments, by_subject, joined, prompt_options, shot_parts  # noqa: E402,F401
 from run_wan_camera import PROMPT  # noqa: E402  One scene prompt for every backbone.
 
 REFERENCE = ("<Video 1> is a gray previsualization of this exact shot. Follow its camera motion exactly, and keep the room "
@@ -99,12 +99,6 @@ def picture_file(picture: CastPicture, bundle: Bundle, room_plate: int | None) -
         except (KeyError, FileNotFoundError):
             raise SystemExit(f"{bundle.path} has no {name}. Export the bundle again: a bundle from before 2026-12-13 has no clean plate.")
     return Path(picture.file).read_bytes(), Path(picture.file).suffix, picture.file
-
-
-def by_subject(scene: dict, spans: dict[str, list[tuple[float, float]]]) -> dict[str, list[tuple[float, float]]]:
-    """Spans keyed by an actor's `persistentId`, keyed instead by its subject name. Actors the scene does not name drop."""
-    names = {subject["id"]: subject["name"] for subject in scene["subjects"]}
-    return {names[actor]: runs for actor, runs in spans.items() if actor in names}
 
 
 def model_override(pair: str) -> tuple[str, str]:
@@ -331,25 +325,11 @@ def main() -> None:
                         help=f"Model files that replace the defaults. Keys: {', '.join(MODELS)}. A .gguf file loads through ComfyUI-GGUF.")
     parser.add_argument("--attention", choices=list(ATTENTION), default="pytorch", help="Attention backend that ComfyUI starts with. ck is Comfy Kitchen INT8 attention.")
     parser.add_argument("--reserve-vram", type=float, metavar="GB", help="VRAM that ComfyUI leaves to other programs.")
-    parser.add_argument("--video", choices=["gray", "depth", "none"], default="gray", help="What <Video 1> carries.")
-    parser.add_argument("--video-role", choices=list(PREVIZ_ROLES), default="layout",
-                        help="With --cast and a --video, what the prompt takes from <Video 1>: the camera path and where people stand, "
-                             "or with motion also each person's body movement and its timing.")
+    add_prompt_arguments(parser)
     parser.add_argument("--cast", type=Path,
                         help="JSON list of {subject, file, description}: one <Picture N> per actor name and the room. Uses the reference-format prompt.")
-    parser.add_argument("--room-plate", type=int, metavar="FRAME",
-                        help="With --cast, the room's picture is the bundle's rgb_background at this frame, the previz room with the "
-                             "actors hidden, and the prompt keeps its layout and contents.")
-    parser.add_argument("--facing", action="store_true",
-                        help="With --cast, the prompt says when each actor shows the back to the camera, read from the manifest's joints.")
     parser.add_argument("--control", action="append", default=[], type=control_spec, metavar="CHANNEL:STRENGTH[:END]",
                         help=f"Bundle channel fed to the control branch. Channels: {', '.join(CONTROL_CHANNELS)}.")
-    parser.add_argument("--proxy-prompt", action="store_true",
-                        help="With --cast, the prompt leaves out what the --control videos carry: the camera clause with a depth control, "
-                             "the timed actions with a pose control.")
-    parser.add_argument("--expression", choices=list(EXPRESSION_TEXT), default="named",
-                        help="With --cast, how an actor's face track becomes text: a sentence per named expression, a sentence per "
-                             "beat that names the face parts that move, or nothing.")
     parser.add_argument("--lines", type=Path,
                         help="With --cast, JSON list of spoken lines {subject, at, text, delivery?, language?}. `at` is seconds on the "
                              "shot clock. `text` may carry delivery tags such as <sighs> or <i>word</i>.")
@@ -377,7 +357,7 @@ def main() -> None:
     if args.pdd and steps not in PDD_STEPS:
         raise SystemExit(f"--pdd samples in {PDD_STEPS} steps, not {steps}.")
     recipe = args.tag or (f"{args.video}-pdd{steps}" if args.pdd else args.video)
-    cast = [CastPicture(**entry) for entry in json.loads(args.cast.read_text())] if args.cast else []
+    cast = [CastPicture(**entry) for entry in json.loads(args.cast.read_text(encoding="utf-8"))] if args.cast else []
     if not cast and (args.lines or args.performance or args.expression != "named"):
         raise SystemExit("--expression, --lines and --performance write into the reference-format prompt: give --cast.")
     actors = {picture.subject for picture in cast} - {"room"}
@@ -483,17 +463,15 @@ def main() -> None:
                     put(args.comfy_dir / "input" / file, lambda part: part.write_bytes(source.read_bytes()))
                 edit = (files[args.edit[0]], files[args.edit[1]])
             scene = json.loads(bundle.read("scene.json"))
-            back = by_subject(scene, back_spans(manifest)) if args.facing else None
-            ambient = by_subject(scene, ambient_spans(manifest))
-            delegated = delegated_signals(channel for channel, _, _ in args.control) if args.proxy_prompt else frozenset()
-            previz = args.video_role if reference else None
-            prompt = (reference_prompt(scene, cast, previz=previz, back=back, ambient=ambient, delegated=delegated,
-                                       expression=args.expression, lines=lines,
-                                       performances=tuple(subject for subject, _ in args.performance),
-                                       performance_sound=args.performance_audio, voices=tuple(subject for subject, _ in args.voice),
-                                       room_picture="plate" if args.room_plate is not None else "photo") if cast else args.prompt)
-            if args.correction:
-                prompt = f"{prompt}\nCorrection: {' '.join(args.correction.split())}"
+            options = prompt_options(args, [channel for channel, _, _ in args.control])
+            previz = options["previz"]
+            if cast:
+                prompt = joined(shot_parts(scene, manifest, cast, correction=args.correction, lines=lines,
+                                           performances=tuple(subject for subject, _ in args.performance),
+                                           performance_sound=args.performance_audio, voices=tuple(subject for subject, _ in args.voice),
+                                           **options))
+            else:
+                prompt = f"{args.prompt}\nCorrection: {' '.join(args.correction.split())}" if args.correction else args.prompt
             prefix = f"camera-baseline/{name(manifest, seed)}"
             nodes = graph(models, reference, prompt, width, height, length, seed, steps, prefix, args.pdd, tuple(pictures), tuple(controls), edit,
                           tuple(performances), tuple(soundtracks), tuple(voices))
@@ -523,7 +501,7 @@ def main() -> None:
                 "controls": [{"channel": channel, "strength": strength, "end_percent": end, "video": video}
                              for (channel, strength, end), (video, _, _) in zip(args.control, controls)],
                 "sampler": nodes["sampler"]["inputs"]["sampler_name"], "scheduler": "pdd" if args.pdd else "simple",
-                "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(delegated),
+                "prompt": prompt, "facing_text": args.facing, "prompt_delegates": sorted(options["delegated"]),
                 "expression_text": args.expression if cast else None, "lines": [dataclasses.asdict(line) for line in lines],
                 "performances": [{"subject": subject, "file": str(source), "sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "video": video,
                                   "sound": args.performance_audio}

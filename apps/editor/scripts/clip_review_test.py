@@ -13,7 +13,8 @@ import numpy as np
 from PIL import Image
 
 from camera_metrics import Bundle
-from clip_review import CHECKS, Case, Claude, ReviewError, evidence, keep_best, loop, validate
+from clip_review import (CHECKS, Asked, Case, Claude, ClaudeCode, ReviewError, brief, case_of, close_up, evidence, head_box, keep_best, loop, moments,
+                         review, review_schema, reviewer_here, validate)
 
 SCRIPTS = Path(__file__).resolve().parent
 CAST = [{"subject": "A", "file": "", "description": "the woman in teal"},
@@ -85,6 +86,92 @@ class ValidateTest(unittest.TestCase):
         self.assertNotIn("edit_blend", self.case.checks)
 
 
+def body(neck: tuple[float, float], trunk: float) -> list[dict]:
+    points = [{"pixel": [neck[0], neck[1]]} for _ in range(18)]
+    for hip in (8, 11):
+        points[hip] = {"pixel": [neck[0], neck[1] + trunk]}
+    return points
+
+
+class DirectionTest(unittest.TestCase):
+    """A clip may follow the proxy and still miss what the director wrote."""
+
+    smile = Asked("{A}'s smile fades away.", "A", (0.5, 0.9))
+    look = Asked("A strip of moonlight lies on the floor.")
+    case = Case(shot="s", fps=24, cast=CAST, asked=(smile, look))
+
+    def test_a_beat_is_seen_at_its_first_middle_and_last_frame(self):
+        self.assertEqual(moments(self.smile, 200, 24), [12, 16, 21])
+        self.assertEqual(moments(Asked("x", "A", (7.4, 8)), 191, 24), [178, 184, 190])
+        self.assertEqual(moments(Asked("x", "A", (9, 10)), 100, 24), [99])
+
+    def test_the_square_is_around_the_head_and_chest_where_the_scene_says(self):
+        self.assertEqual(head_box({"body": body((600, 300), 100)}, (1344, 768)), (490, 162, 710, 382))
+        self.assertEqual(head_box({"body": body((10, 300), 100)}, (1344, 768))[0], 0)
+        self.assertIsNone(head_box({"body": [None] * 18}, (1344, 768)))
+        self.assertIsNone(head_box(None, (1344, 768)))
+
+    def test_the_check_exists_only_when_the_director_asked_for_something(self):
+        self.assertNotIn("direction", Case(shot="s", fps=24, cast=CAST).checks)
+        self.assertNotIn("asked", review_schema(Case(shot="s", fps=24, cast=CAST), [0])["properties"]["defects"]["items"]["properties"])
+        text = brief(self.case, [0])
+        self.assertIn("0. 0.5 to 0.9 s: A's smile fades away.", text)
+        self.assertIn("1. Look: A strip of moonlight", text)
+        self.assertIn("direction_missed", text)
+
+    def test_a_direction_defect_names_its_line_and_no_other_does(self):
+        checks = {name: "PASS" for name in self.case.checks}
+        defect = {"video_frame": 12, "proxy_frame": None, "subject": "A", "error_type": "direction_missed", "check": "direction", "asked": 0, "reason": "A still smiles."}
+        failing = lambda check, **change: {"verdict": "REWORK", "checks": {**checks, check: "REWORK"}, "defects": [{**defect, "check": check, **change}]}
+        validate(failing("direction"), self.case, [12])
+        for bad in (failing("direction", asked=None), failing("direction", asked=2), failing("performance", asked=0)):
+            with self.subTest(bad=bad), self.assertRaises(ReviewError):
+                validate(bad, self.case, [12])
+
+    def test_the_reviewer_sees_the_close_up_and_the_defect_carries_the_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "rgb").mkdir()
+            for index in range(24):
+                Image.fromarray(np.full((96, 160, 3), index * 10, np.uint8)).save(root / "rgb" / f"{index:04d}.png")
+            people = [{"persistentId": "inst_a", "body": body((80, 50), 20)}]
+            decided = {"beats": [{"from": 0.5, "to": 0.9, "en": self.smile.text, "subject": "A"}], "look": [{"craft": "light", "by": ["grade"], "en": self.look.text}]}
+            (root / "manifest.json").write_text(json.dumps({"fps": 24, "shotId": "s", "width": 160, "height": 96, "brief": decided, "cameras": [{"people": people}] * 24}))
+            (root / "scene.json").write_text(json.dumps({"subjects": [{"id": "inst_a", "name": "A"}]}))
+            picture = root / "a.png"
+            Image.new("RGB", (16, 24)).save(picture)
+            (root / "cast.json").write_text(json.dumps([{**CAST[0], "file": str(picture)}]))
+            case = case_of(root, root / "cast.json", None)
+            self.assertEqual(case.asked, (self.smile, self.look))
+
+            clip = np.zeros((24, 192, 320, 3), np.uint8)  # the clip is twice the proxy's size
+            clip[21, 60:140, 120:200] = 255  # A's face at the end of the beat, in the clip's pixels
+            view = close_up(clip, Bundle(root), case.asked[0], "inst_a", 24)
+            self.assertEqual(view.frames, (12, 16, 21))
+            top = np.asarray(view.image)[18:378]
+            self.assertLess(top[:, :720].mean(), 5)
+            self.assertGreater(top[:, 720:].mean(), 120)
+
+            asked = []
+            def answer(_, content, schema):
+                asked.append(content)
+                if "verdict" not in schema["properties"]:
+                    return {"notes": [{"defect": 0, "en": "At 0.9 s {A} closes her mouth and looks at the floor.", "ko": "A가 입을 닫고 바닥을 본다.",
+                                       "look": {"at": "floor", "from": 0.5, "to": 0.9}}]}
+                self.assertIn(21, schema["properties"]["defects"]["items"]["properties"]["video_frame"]["enum"])
+                return {"verdict": "REWORK", "summary": "", "checks": {**{name: "PASS" for name in case.checks}, "direction": "REWORK"},
+                        "defects": [{"video_frame": 21, "proxy_frame": None, "subject": "A", "error_type": "direction_missed", "check": "direction", "asked": 0, "reason": "She still smiles."}]}
+            reviewer = Claude(client=object())
+            with mock.patch.object(reviewer, "_json", answer), mock.patch("clip_review.read_frames", return_value=clip):
+                verdict, views = review(reviewer, case, Bundle(root), root / "clip.mp4")
+                [note] = reviewer.propose(case, verdict, views)
+            self.assertEqual(verdict["defects"][0]["about"], self.smile.text)
+            self.assertNotIn("asked", verdict["defects"][0])
+            self.assertTrue(any("Close-up of A at frames [12, 16, 21]" in block.get("text", "") for block in asked[0]))
+            self.assertIn("The director's line: A's smile fades away.", asked[1][-1]["text"])
+            self.assertEqual((note["check"], note["seconds"], note["look"]), ("direction", 0.88, {"at": "floor", "from": 0.5, "to": 0.9}))
+
+
 class KeepBestTest(unittest.TestCase):
     def test_the_first_pass_else_the_fewest_failed_checks_latest_on_a_tie(self):
         rework = lambda n: {"verdict": "REWORK", "checks": {f"c{i}": "REWORK" for i in range(n)}}
@@ -115,7 +202,8 @@ class FakeClaude(BaseHTTPRequestHandler):
                                     "check": "performance", "reason": "B faces the camera; the proxy shows his back."}]}
                       if reviews == 1 else {"verdict": "PASS", "summary": "Follows the proxy.", "checks": checks, "defects": []})
         else:
-            answer = {"feedback": "From 0.20 s, B keeps his back to the camera while he walks to the left of the frame."}
+            answer = {"notes": [{"defect": 0, "en": "From 0.20 s, {B} keeps his back to the camera while he walks past {the desk}.",
+                                 "ko": "0.2초부터 B가 등을 보이고 걷는다."}]}
         data = json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
                            "content": [{"type": "text", "text": json.dumps(answer)}], "stop_reason": "end_turn",
                            "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}).encode()
@@ -139,6 +227,24 @@ write_mp4(__import__("pathlib").Path(out), frames, 24)
 correction = args[args.index("--correction") + 1] if "--correction" in args else None
 open(out[:-4] + ".json", "w").write(json.dumps({{"correction": correction}}))
 """
+
+
+class ClaudeCodeTest(unittest.TestCase):
+    def test_asks_the_signed_in_claude_with_the_pictures_and_no_tools(self):
+        answer = {"notes": []}
+        lines = [{"type": "system"}, {"type": "result", "is_error": False, "structured_output": answer}]
+        done = subprocess.CompletedProcess([], 0, "\n".join(json.dumps(line) for line in lines), "")
+        with mock.patch("clip_review.subprocess.run", return_value=done) as run, mock.patch.dict(os.environ, {"LAB_CLAUDE": "code", "CLAUDECODE": "1"}):
+            self.assertEqual(reviewer_here()._json("system", [{"type": "text", "text": "hi"}], {"type": "object"}), answer)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--tools") + 1], "")
+        self.assertEqual(json.loads(run.call_args.kwargs["input"])["message"]["content"], [{"type": "text", "text": "hi"}])
+        self.assertNotIn("CLAUDECODE", run.call_args.kwargs["env"])
+
+    def test_an_error_is_a_failed_review(self):
+        done = subprocess.CompletedProcess([], 1, json.dumps({"type": "result", "is_error": True, "result": "Not logged in"}), "")
+        with mock.patch("clip_review.subprocess.run", return_value=done), self.assertRaisesRegex(ReviewError, "Not logged in"):
+            ClaudeCode()._json("system", [], {})
 
 
 class LoopTest(unittest.TestCase):
@@ -174,9 +280,13 @@ class LoopTest(unittest.TestCase):
                 self.assertEqual(result["kept"], 2)
                 self.assertEqual(result["verdict"], "PASS")
                 correction = result["attempts"][0]["next_correction"]
+                # A name that is not in the cast loses its braces, because the generator would refuse it.
+                self.assertEqual(correction, "From 0.20 s, {B} keeps his back to the camera while he walks past the desk.")
+                [note] = result["attempts"][0]["notes"]
+                self.assertEqual((note["subject"], note["check"], note["ko"]), ("B", "performance", "0.2초부터 B가 등을 보이고 걷는다."))
                 self.assertEqual(result["attempts"][1]["correction"], correction)
                 self.assertEqual(json.loads(record.read_text())["correction"], correction)
-                self.assertEqual(json.loads((root / "job" / "review.json").read_text())["kept"], 2)
+                self.assertEqual(json.loads((root / "job" / "review.json").read_text(encoding="utf-8"))["kept"], 2)
                 self.assertEqual(result["attempts"][0]["review"]["reasons"]["10"], ["camera turns fastest"])
 
                 # The command line, as the lab server runs it: the generator's options after `--` stay its own.

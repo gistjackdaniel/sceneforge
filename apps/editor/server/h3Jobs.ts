@@ -8,13 +8,17 @@ import { Transform } from "node:stream";
 import { loadEnv, type Plugin } from "vite";
 import { z } from "zod";
 import {
-  DEFAULT_LAB_BACKEND, H3_JOBS_ENDPOINT, H3_JOB_SPEC, H3_MAX_BUNDLE_BYTES, LAB_BACKENDS, h3ClipUri, h3JobSchema, labBackendSchema,
+  DEFAULT_LAB_BACKEND, H3_JOBS_ENDPOINT, H3_PROMPT_ENDPOINT, H3_JOB_SPEC, H3_MAX_BUNDLE_BYTES, LAB_BACKENDS, h3ClipUri, h3JobSchema, labBackendSchema,
   type H3Availability, type H3Job, type LabBackend, type LabBackendAvailability, type LabReviewAvailability,
 } from "../src/domain/render/h3LabJob";
 import { editLocalitySchema, editReceiptLine } from "../src/domain/shot/editReceipt";
+import type { Brief } from "../src/domain/crew/brief";
 import { editScope } from "../src/domain/shot/editScope";
 import { proxyReviewLine, type ProxyReview } from "../src/domain/shot/proxyReview";
+import { sceneHash } from "../src/domain/shot/queries";
 import { parseShot } from "../src/domain/shot/schema";
+import { finishRecipeSchema } from "../src/domain/crew/production";
+import { ClipFiles, runPython, type PythonRun } from "./clipFiles";
 import type { Shot } from "../src/domain/shot/types";
 
 /**
@@ -48,9 +52,12 @@ const reviewRecordSchema = z.object({
     review: z.object({
       checks: z.record(z.string(), z.enum(["PASS", "REWORK"])),
       defects: z.array(z.object({
-        video_frame: z.number().int().min(0), subject: z.string().nullable(), check: z.string(), error_type: z.string(), reason: z.string(),
+        video_frame: z.number().int().min(0), subject: z.string().nullable(), check: z.string(), error_type: z.string(), reason: z.string(), about: z.string().optional(),
       })),
     }).optional(),
+    notes: z.array(z.object({
+      defect: z.number().int().min(0), en: z.string().min(1), ko: z.string(), look: z.object({ at: z.string(), from: z.number(), to: z.number() }).optional(),
+    })).optional(),
   })),
 });
 
@@ -106,7 +113,7 @@ export type H3Settings = {
   runnerEnv: Record<string, string>;
 };
 
-const RUNNER_ENV = /^(META_API_|FAL_|ANTHROPIC_|LAB_REVIEW_)/;
+const RUNNER_ENV = /^(META_API_|FAL_|ANTHROPIC_|LAB_REVIEW_|LAB_CLAUDE$)/;
 
 export const h3Settings = (repoRoot: string, env: Record<string, string | undefined>): H3Settings => {
   const path = (value: string | undefined, fallback: string) => {
@@ -132,8 +139,8 @@ export const h3Settings = (repoRoot: string, env: Record<string, string | undefi
 
 const reviewSettings = (env: Record<string, string | undefined>): LabReviewAvailability => {
   const attempts = Math.min(4, Math.max(1, Number.parseInt(env.LAB_REVIEW_ATTEMPTS ?? "", 10) || 2));
-  if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || env.LAB_REVIEW?.trim() === "1") return { available: true, attempts };
-  return { available: false, attempts, reason: "랩 에디터에 ANTHROPIC_API_KEY가 없어 프록시 검토를 할 수 없습니다. ant auth login으로 로그인했다면 LAB_REVIEW=1을 주세요." };
+  if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || env.LAB_REVIEW?.trim() === "1" || env.LAB_CLAUDE?.trim() === "code") return { available: true, attempts };
+  return { available: false, attempts, reason: "랩 에디터에 ANTHROPIC_API_KEY가 없어 프록시 검토를 할 수 없습니다. ant auth login으로 로그인했다면 LAB_REVIEW=1을, 이 컴퓨터의 Claude Code를 쓰려면 LAB_CLAUDE=code를 주세요." };
 };
 
 class Rejection extends Error {
@@ -249,6 +256,18 @@ const shotOf = (bytes: Buffer | undefined, what: string): Shot => {
   }
 };
 
+/** The brief a bundle's prompt was written from. A bundle of a shot without a production has none. */
+const briefOf = (manifest: unknown): Brief | undefined => (manifest as { brief?: Brief } | undefined)?.brief;
+
+/** Undefined for a scene.json that is not a whole shot. */
+const sceneHashOf = (bytes: Buffer): string | undefined => {
+  try {
+    return sceneHash(parseShot(JSON.parse(bytes.toString("utf8"))));
+  } catch {
+    return undefined;
+  }
+};
+
 /** A started `h3_queue.py`. `exited` settles with its exit code, null when it could not start or died by a signal. */
 export type Runner = { exited: Promise<number | null>; stop(): void };
 export type RunnerSpawn = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; log: string }) => Runner;
@@ -287,12 +306,100 @@ export class H3JobQueue {
   private readonly jobs = new Map<string, H3Job>();
   private running?: { id: string; runner: Runner; cancelled: boolean };
   private busy = false;
+  private readonly files: ClipFiles;
+  /** Finished clips being reviewed on request, so a second click joins the first. */
+  private readonly reviewing = new Map<string, Promise<H3Job>>();
 
   constructor(
     private readonly settings: H3Settings,
     private readonly runner: RunnerSpawn = spawnRunner,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    private readonly python: PythonRun = runPython,
+  ) {
+    this.files = new ClipFiles(join(settings.repoRoot, "apps/editor/scripts"), this.interpreter, python);
+  }
+
+  /** The Python of everything that does not need ComfyUI. */
+  private get interpreter() {
+    return this.settings.apiPython ?? (process.platform === "win32" ? "python" : "python3");
+  }
+
+  private finished(id: string): { job: H3Job; folder: string; bundle: string; clip: string } {
+    const job = this.jobs.get(id);
+    if (job?.status !== "succeeded") throw new Rejection(404, "랩에 완성된 클립이 없습니다.");
+    const folder = join(this.settings.jobsDir, job.id);
+    return { job, folder, bundle: join(folder, bundleName(job.shotId)), clip: join(folder, clipName(job)) };
+  }
+
+  /** Reviews a finished clip that was made without a review, or once more. The notes come back on its defects. */
+  async review(id: string): Promise<H3Job> {
+    const { job, folder, bundle, clip } = this.finished(id);
+    if (!this.settings.review.available) throw new Rejection(503, this.settings.review.reason ?? "프록시 검토를 할 수 없습니다.");
+    const known = this.reviewing.get(id);
+    if (known) return known;
+    const names = job.edit?.edited.map((item) => item.name || item.subjectId) ?? [];
+    const work = async () => {
+      try {
+        await this.python(this.interpreter, [join(this.settings.repoRoot, "apps/editor/scripts", "clip_review.py"), "review", "--bundle", bundle, "--clip", clip,
+          "--cast", join(folder, "cast.json"), "--out", join(folder, REVIEW), ...(job.edit ? ["--edited", names.join(","), "--mask", join(folder, "mask.mp4")] : [])], folder, this.settings.runnerEnv);
+      } catch (error) {
+        throw new Rejection(502, `검토하지 못했습니다: ${error instanceof Error ? error.message.split("\n").pop() : ""}`);
+      }
+      await this.save({ ...this.jobs.get(id)!, review: await this.reviewOf(folder, { attempts: 1 }) });
+      return this.view(id)!;
+    };
+    const review = work().finally(() => this.reviewing.delete(id));
+    this.reviewing.set(id, review);
+    return review;
+  }
+
+  async proxyPath(id: string): Promise<string> {
+    const { folder, bundle } = this.finished(id);
+    if (!existsSync(bundle)) throw new Rejection(404, "이 클립의 조건 번들이 랩에 남아 있지 않습니다.");
+    return this.files.proxy(folder, bundle);
+  }
+
+  async finishClip(id: string, body: unknown) {
+    const { folder, clip } = this.finished(id);
+    const recipe = finishRecipeSchema.safeParse(body);
+    if (!recipe.success) throw new Rejection(400, "마무리 값의 형식이 맞지 않습니다.");
+    try {
+      return await this.files.finish(folder, clip, recipe.data);
+    } catch (error) {
+      throw new Rejection(502, `마무리하지 못했습니다: ${error instanceof Error ? error.message.split("\n").pop() : ""}`);
+    }
+  }
+
+  masterPath(id: string, key: string): string {
+    return join(this.finished(id).folder, "finish", key, "master.mp4");
+  }
+
+  /** The prompt a shot would send now, from the code the runner uses. */
+  async promptSheet(body: unknown): Promise<unknown> {
+    const parsed = z.object({ scene: sceneSchema.loose(), manifest: z.object({ cameras: z.array(z.unknown()).min(1) }).loose() }).safeParse(body);
+    if (!parsed.success) throw new Rejection(400, "샷과 사람 위치를 함께 보내세요.");
+    const registry = await readJsonFile(this.settings.castRegistry, registrySchema, "캐스트 목록");
+    const recipe = await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피");
+    // The schema checks what this server reads. The prompt builder reads the rest of the shot, so it gets the shot as it was sent.
+    const { scene } = parsed.data;
+    const sent = body as { scene: object; manifest: object };
+    try {
+      return await this.files.prompt(join(this.settings.jobsDir, ".prompt"), { scene: sent.scene, manifest: sent.manifest, cast: castFor(scene, registry, this.settings.repoRoot), recipe: recipe.args });
+    } catch (error) {
+      if (error instanceof Rejection) throw error;
+      throw new Rejection(422, `프롬프트를 쓰지 못했습니다: ${error instanceof Error ? error.message.split("\n").pop() : ""}`);
+    }
+  }
+
+  /** The text of the kept clip: the runner's record, or `api_render.py`'s. An edit keeps the record of what it regenerated. */
+  private async promptOf(folder: string, job: H3Job): Promise<string | undefined> {
+    const file = job.backend === "h3" ? `${job.shotId}-h3-${job.recipe}-s${job.seed}.json` : job.edit ? "regenerated.json" : "clip.json";
+    try {
+      return z.object({ prompt: z.string() }).parse(JSON.parse(await readFile(join(folder, file), "utf8"))).prompt;
+    } catch {
+      return undefined;
+    }
+  }
 
   /** Why no job of `backend` can run here, or undefined when one can. */
   async unavailable(backend: LabBackend = DEFAULT_LAB_BACKEND): Promise<string | undefined> {
@@ -345,6 +452,8 @@ export class H3JobQueue {
       try {
         // Parsed, so a job stored before backends existed reads as an H3 job.
         job = h3JobSchema.parse(JSON.parse(await readFile(join(this.settings.jobsDir, folder, "job.json"), "utf8")));
+        // A job from before the prompt was kept still has it in its record.
+        if (job.status === "succeeded" && job.prompt === undefined) job = { ...job, prompt: await this.promptOf(join(this.settings.jobsDir, folder), job) };
       } catch {
         continue;
       }
@@ -424,9 +533,10 @@ export class H3JobQueue {
       // An API backend has no recipe file: its name is the recipe, and it takes no runner arguments.
       const recipe = backend === "h3" ? await readJsonFile(this.settings.recipe, recipeSchema, "생성 레시피") : { name: backend.replace(/[^A-Za-z0-9]/g, ""), args: [] };
       const cast = castFor(scene.data, registry, this.settings.repoRoot);
-      const edit = query.anchor ? this.editOf(query.anchor, manifest.data.shotId, shotOf(sceneBytes, "조건 번들"), backend) : undefined;
+      const edit = query.anchor ? this.editOf(query.anchor, manifest.data.shotId, { shot: shotOf(sceneBytes, "조건 번들"), brief: briefOf(json(manifestBytes)) }, backend) : undefined;
+      const scenes = sceneHashOf(sceneBytes);
       const job: H3Job = {
-        id, shotId: manifest.data.shotId, generateHash: manifest.data.generateHash, backend, recipe: recipe.name, seed: query.seed,
+        id, shotId: manifest.data.shotId, generateHash: manifest.data.generateHash, ...(scenes ? { sceneHash: scenes } : {}), backend, recipe: recipe.name, seed: query.seed,
         status: "queued", message: edit ? "바뀐 곳만 다시 만드는 작업이 랩 대기열에 들어갔습니다." : "랩 대기열에 들어갔습니다.",
         createdAt: created.toISOString(), ...(edit ? { edit } : {}),
         ...(query.review ? { review: { attempts: this.settings.review.attempts } } : {}),
@@ -450,7 +560,7 @@ export class H3JobQueue {
   }
 
   /** What to regenerate since the anchor job. Refuses an anchor that has no clip, is another shot's, or shares no pixels. */
-  private editOf(anchorId: string, shotId: string, now: Shot, backend: LabBackend): NonNullable<H3Job["edit"]> {
+  private editOf(anchorId: string, shotId: string, now: { shot: Shot; brief?: Brief }, backend: LabBackend): NonNullable<H3Job["edit"]> {
     const anchor = this.jobs.get(anchorId);
     if (!anchor || anchor.status !== "succeeded") throw new Rejection(404, "앵커로 삼을 클립이 랩에 없습니다. 전체를 다시 생성하세요.");
     if (anchor.shotId !== shotId) throw new Rejection(409, "다른 샷의 클립은 앵커로 쓸 수 없습니다.");
@@ -458,7 +568,8 @@ export class H3JobQueue {
     if (!existsSync(anchorBundle) || !existsSync(join(this.settings.jobsDir, anchor.id, clipName(anchor)))) {
       throw new Rejection(404, "앵커 작업의 번들이나 클립이 랩에 남아 있지 않습니다. 전체를 다시 생성하세요.");
     }
-    const scope = editScope(shotOf(readTarFiles(anchorBundle, ["scene.json"]).get("scene.json"), "앵커 번들"), now);
+    const made = readTarFiles(anchorBundle, ["scene.json", "manifest.json"]);
+    const scope = editScope(shotOf(made.get("scene.json"), "앵커 번들"), now.shot, { anchor: briefOf(JSON.parse(made.get("manifest.json")!.toString("utf8"))), now: now.brief });
     if (scope.kind === "none") throw new Rejection(409, "앵커 클립 이후 화면에 보이는 것이 바뀌지 않았습니다.");
     if (scope.kind === "whole") throw new Rejection(409, `${scope.reason} 바뀐 곳만 다시 만들 수 없으니 전체를 다시 생성하세요.`);
     // A backend that takes no mask regenerates the whole shot, and only the region is pasted on the anchor.
@@ -482,7 +593,7 @@ export class H3JobQueue {
     await writeFile(join(this.settings.jobsDir, job.id, "job.json"), JSON.stringify(job, null, 1));
   }
 
-  private async finish(job: H3Job, status: H3Job["status"], message: string, patch: Pick<H3Job, "edit" | "review"> = {}) {
+  private async finish(job: H3Job, status: H3Job["status"], message: string, patch: Pick<H3Job, "edit" | "review" | "prompt"> = {}) {
     const clipUri = status === "succeeded" ? h3ClipUri(job.id) : undefined;
     await this.save({ ...job, ...patch, status, message, finishedAt: this.now().toISOString(), ...(clipUri ? { clipUri } : {}) });
   }
@@ -548,9 +659,14 @@ export class H3JobQueue {
     return {
       attempts: review.attempts, verdict: record.verdict, kept: record.kept, tried: record.attempts.length, model: record.model,
       failing: checks.filter(([, value]) => value === "REWORK").map(([name]) => name),
-      defects: (kept?.review?.defects ?? []).map((defect) => ({
-        subject: defect.subject, check: defect.check, errorType: defect.error_type, seconds: defect.video_frame / record.fps, reason: defect.reason,
-      })),
+      defects: (kept?.review?.defects ?? []).map((defect, index) => {
+        const note = kept?.notes?.find((item) => item.defect === index);
+        return {
+          subject: defect.subject, check: defect.check, errorType: defect.error_type, seconds: defect.video_frame / record.fps, reason: defect.reason,
+          ...(defect.about ? { about: defect.about } : {}),
+          ...(note ? { note: { en: note.en, ko: note.ko, ...(note.look ? { look: note.look } : {}) } } : {}),
+        };
+      }),
       ...(record.error ? { error: record.error } : {}),
     };
   }
@@ -606,8 +722,9 @@ export class H3JobQueue {
     } else if (code === 0 && existsSync(join(folder, clipName(started)))) {
       const review = started.review ? await this.reviewOf(folder, started.review) : undefined;
       const reviewed = review ? ` ${proxyReviewLine(review)}.` : "";
+      const prompt = await this.promptOf(folder, started);
       if (!started.edit) {
-        await this.finish(started, "succeeded", `랩의 ${label}가 클립을 만들었습니다 (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { review });
+        await this.finish(started, "succeeded", `랩의 ${label}가 클립을 만들었습니다 (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { review, prompt });
         return;
       }
       const locality = await this.locality(folder);
@@ -616,7 +733,7 @@ export class H3JobQueue {
         return;
       }
       const edit = { ...started.edit, locality };
-      await this.finish(started, "succeeded", `바뀐 곳만 다시 만들었습니다. ${editReceiptLine(edit)} (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { edit, review });
+      await this.finish(started, "succeeded", `바뀐 곳만 다시 만들었습니다. ${editReceiptLine(edit)} (${started.recipe}, 시드 ${started.seed}).${reviewed}`, { edit, review, prompt });
     } else {
       console.error(`[h3 jobs] ${started.id} exited with ${code}. See ${join(folder, "runner.log")} and ${log}.`);
       await this.finish(started, "failed", `랩의 ${label}가 클립을 만들지 못했습니다. 랩의 ${log}을 보세요.`);
@@ -629,6 +746,23 @@ function reply(response: ServerResponse, code: number, body: object): void {
   response.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   response.end(JSON.stringify(body));
 }
+
+const readBody = async (request: IncomingMessage): Promise<unknown> => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_JSON_BYTES) throw new Rejection(413, "요청이 너무 큽니다.");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    throw new Rejection(400, "요청이 JSON이 아닙니다.");
+  }
+};
+/** A shot with a long face track and its people's joints at a few frames a second. */
+const MAX_JSON_BYTES = 32 * 1024 ** 2;
 
 /** Serves the clip, with byte ranges so a video element can seek. */
 function sendClip(request: IncomingMessage, response: ServerResponse, path: string) {
@@ -652,6 +786,7 @@ function sendClip(request: IncomingMessage, response: ServerResponse, path: stri
 }
 
 const JOB_PATH = new RegExp(`^${H3_JOBS_ENDPOINT}/(h3-[a-z0-9-]+)(/clip\\.mp4)?$`);
+const FILE_PATH = new RegExp(`^${H3_JOBS_ENDPOINT}/(h3-[a-z0-9-]+)/(proxy\\.mp4|review|finish(?:/([a-f0-9]{12})/master\\.mp4)?)$`);
 
 export function h3JobsHandler(queue: H3JobQueue) {
   return async (request: IncomingMessage, response: ServerResponse, next: () => void): Promise<void> => {
@@ -678,6 +813,20 @@ export function h3JobsHandler(queue: H3JobQueue) {
         if (anchor !== undefined && !/^h3-[a-z0-9-]+$/.test(anchor)) return reply(response, 400, { error: "앵커 작업 id가 맞지 않습니다." });
         const review = url.searchParams.get("review") === "1";
         return reply(response, 202, await queue.submit(request, { hash, seed, anchor, backend: backend.data, review }));
+      }
+      if (path === H3_PROMPT_ENDPOINT || FILE_PATH.test(path)) {
+        if (request.method === "GET") {
+          const [, id, name, key] = FILE_PATH.exec(path) ?? [];
+          const file = name === "proxy.mp4" ? await queue.proxyPath(id) : key ? queue.masterPath(id, key) : undefined;
+          return file && existsSync(file) ? sendClip(request, response, file) : reply(response, 404, { error: "파일이 없습니다." });
+        }
+        if (request.method !== "POST") return reply(response, 405, { error: "허용되지 않은 요청 방식입니다." });
+        if (crossSite) return reply(response, 403, { error: "에디터에서 요청하세요." });
+        if (path === H3_PROMPT_ENDPOINT) return reply(response, 200, await queue.promptSheet(await readBody(request)) as object);
+        const [, id, name, key] = FILE_PATH.exec(path)!;
+        if (name === "review") return reply(response, 200, await queue.review(id));
+        if (name === "finish" && !key) return reply(response, 200, await queue.finishClip(id, await readBody(request)));
+        return reply(response, 405, { error: "허용되지 않은 요청 방식입니다." });
       }
       const match = JOB_PATH.exec(path);
       if (!match) return reply(response, 404, { error: "없는 경로입니다." });

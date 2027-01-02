@@ -6,12 +6,12 @@ import { editAnchor } from "../domain/shot/editScope";
 import { editReceiptLine } from "../domain/shot/editReceipt";
 import { proxyReviewLine } from "../domain/shot/proxyReview";
 import { useEditorStore } from "../state/editorStore";
+import { LAB_BACKEND_KEY } from "./labChoice";
 
-const BACKEND_KEY = "sceneforge.labBackend";
 const REVIEW_KEY = "sceneforge.labReview";
 
 const storedBackend = (): LabBackend => {
-  const parsed = labBackendSchema.safeParse(globalThis.localStorage?.getItem(BACKEND_KEY));
+  const parsed = labBackendSchema.safeParse(globalThis.localStorage?.getItem(LAB_BACKEND_KEY));
   return parsed.success ? parsed.data : DEFAULT_LAB_BACKEND;
 };
 
@@ -45,7 +45,7 @@ export const TopBar = () => {
   }, []);
   const choose = (next: LabBackend) => {
     setBackend(next);
-    globalThis.localStorage?.setItem(BACKEND_KEY, next);
+    globalThis.localStorage?.setItem(LAB_BACKEND_KEY, next);
   };
   const toggleReview = (next: boolean) => {
     setReview(next);

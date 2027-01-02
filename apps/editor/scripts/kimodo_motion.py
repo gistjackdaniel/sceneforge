@@ -121,7 +121,8 @@ def motion_constraints(model, request):
     """Pin the first frame to the origin facing +Z, then add the waypoints and the pose constraints.
 
     The editor places a clip from its first frame and heading, so all of them are given in that frame: metres, with
-    the actor's root over the origin facing +Z at frame 0. A pose constraint on frame 0 sets the start itself.
+    the actor's root over the origin facing +Z at frame 0. A pose constraint on frame 0 sets the start itself. A waypoint
+    with a heading, in radians from +Z toward +X, also turns the body; Kimodo takes headings for a whole set or none.
     """
     import torch
     from kimodo.constraints import Root2DConstraintSet
@@ -133,9 +134,13 @@ def motion_constraints(model, request):
     built = [pose_constraint(model, pose) for pose in poses]
     if all(pose["frame"] != 0 for pose in poses):
         built.append(root(model.skeleton, torch.tensor([0]), torch.zeros(1, 2), global_root_heading=torch.tensor([[1.0, 0.0]])))
-    if waypoints:
-        built.append(root(model.skeleton, torch.tensor([point["frame"] for point in waypoints]),
-                          torch.tensor([[point["x"], point["z"]] for point in waypoints], dtype=torch.float32)))
+    for turned in (False, True):
+        points = [point for point in waypoints if ("heading" in point) == turned]
+        if points:
+            facing = {"global_root_heading": torch.tensor([[np.cos(point["heading"]), np.sin(point["heading"])] for point in points],
+                                                          dtype=torch.float32)} if turned else {}
+            built.append(root(model.skeleton, torch.tensor([point["frame"] for point in points]),
+                              torch.tensor([[point["x"], point["z"]] for point in points], dtype=torch.float32), **facing))
     return [constraint.to(model.device) for constraint in built]
 
 

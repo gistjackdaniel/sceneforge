@@ -32,6 +32,7 @@ import { JointPickPriority } from "../../presentation/pose/pickPriority";
 import type { LiveFaceFrame } from "../../presentation/scene/faceRig";
 import { bindViewportActorMotion, type ViewportActorMotion } from "../../presentation/viewport/actorMotionBinding";
 import { ConditionBodyMesh } from "../../presentation/viewport/conditionBodyMesh";
+import { StillRenderer } from "../../infrastructure/renderers/stillRenderer";
 import { readGlbRig, type GlbRigRead } from "./readSkinnedMesh";
 import { bodyLength, mannequin, standing, type Joints } from "../../domain/render/conditionBody";
 import { ConditionPassRenderer, instanceColor, type ConditionBounds, type ConditionFrame, type ConditionInstance } from "../../domain/render/conditionPasses";
@@ -50,6 +51,14 @@ export type ConditionCaptureSession = {
   dispose(): void;
 };
 export type OpenConditionCapture = (input: { width: number; height: number; detail: (persistentId: string) => ProxyDetail }) => ConditionCaptureSession;
+
+/** Looks at the open world without moving the view or the shot. */
+export type WorldProbe = {
+  /** The shot at shot-local `time` through another camera, as a JPEG data URL. Undefined until the viewport shows that time. */
+  still(time: number, camera: Pick<StageCameraPose, "position" | "quaternion" | "projection">, size: readonly [number, number]): string | undefined;
+  /** Metres from a point to the world's nearest surface along a direction, at most `upTo`. */
+  clear(from: Vec3, direction: Vec3, upTo: number): number;
+};
 
 export interface StageObjectTransform {
   id: string;
@@ -199,6 +208,8 @@ interface StageViewportProps {
   liveMotion?: RefObject<{ subjectId: string; pose: ViewportActorMotion } | null>;
   /** Filled while the viewport is mounted. Opens a condition render of the shot camera's view. */
   conditionCapture?: { current: OpenConditionCapture | null };
+  /** Filled while the viewport is mounted. */
+  worldProbe?: { current: WorldProbe | null };
 }
 
 const disposeObject = (object: THREE.Object3D) => object.traverse((child) => {
@@ -376,6 +387,7 @@ export const StageViewport = ({
   onGroundPick,
   liveMotion,
   conditionCapture,
+  worldProbe,
 }: StageViewportProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef(showCameraPreview);
@@ -945,6 +957,34 @@ export const StageViewport = ({
     };
     if (conditionCapture) conditionCapture.current = openConditionCapture;
 
+    const stills = new StillRenderer(renderer);
+    const probeCamera = new THREE.PerspectiveCamera(50, 16 / 9, 0.05, camera.far);
+    const probeRay = new THREE.Raycaster();
+    if (worldProbe) {
+      worldProbe.current = {
+        still: (time, pose, size) => {
+          if (lastPlayheadRef.current !== time) return undefined;
+          for (const [id, binding] of api.actorBindings) binding.update(id, actorMotionRef.current?.get(id), actorFacesRef.current?.get(id) ?? null);
+          probeCamera.position.fromArray(pose.position);
+          probeCamera.quaternion.fromArray(pose.quaternion ?? [0, 0, 0, 1]);
+          updateCameraProjection(probeCamera, pose.projection);
+          const shown = [...shotHelpers(), cameraGizmo, ...(api.jointGroup ? [api.jointGroup] : [])].filter((helper) => helper.visible);
+          for (const helper of shown) helper.visible = false;
+          try {
+            return stills.render(scene, probeCamera, size);
+          } finally {
+            for (const helper of shown) helper.visible = true;
+          }
+        },
+        clear: (from, direction, upTo) => {
+          if (!api.worldRoot) return upTo;
+          probeRay.set(new THREE.Vector3().fromArray(from), new THREE.Vector3().fromArray(direction).normalize());
+          probeRay.far = upTo;
+          return probeRay.intersectObject(api.worldRoot, true)[0]?.distance ?? upTo;
+        },
+      };
+    }
+
     let lastFrame = performance.now();
     let frameId = 0;
     const animate = () => {
@@ -1019,6 +1059,8 @@ export const StageViewport = ({
 
     return () => {
       if (conditionCapture) conditionCapture.current = null;
+      if (worldProbe) worldProbe.current = null;
+      stills.dispose();
       cancelAnimationFrame(frameId);
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("keydown", onKeyDown);

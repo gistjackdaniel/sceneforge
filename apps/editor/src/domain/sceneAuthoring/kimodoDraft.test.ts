@@ -64,13 +64,17 @@ describe("Kimodo draft", () => {
   it("restores the draft that made a clip", () => {
     const source: MotionSource = {
       uri: `/api/kimodo/clips/${"a".repeat(64)}.json`, sha256: "a".repeat(64), model: KIMODO_SOMA_MODEL, prompt: "walk · wave", seed: 0, fps: 30,
-      frameCount: 90, segments: [{ prompt: "walk", frames: 60 }, { prompt: "wave", frames: 30 }], waypoints: [{ frame: 45, x: 0, z: 2.4 }],
+      frameCount: 90, segments: [{ prompt: "walk", frames: 60 }, { prompt: "wave", frames: 30 }], waypoints: [{ frame: 45, x: 0, z: 2.4, heading: 0.5 }],
     };
     const draft = draftFromSource(source, { startFrame: 10, endFrame: 100 }, facingX);
     expect(draft.segments).toEqual([{ prompt: "walk", startFrame: 10, endFrame: 70 }, { prompt: "wave", startFrame: 70, endFrame: 100 }]);
     expect(draft.waypoints[0].frame).toBe(55);
     expect(draft.waypoints[0].x).toBeCloseTo(3.4);
     expect(draft.waypoints[0].z).toBeCloseTo(2);
+    // The actor starts out facing +X, so the shot's heading is a quarter turn more than the clip's.
+    expect(draft.waypoints[0].heading).toBeCloseTo(Math.PI / 2 + 0.5, 2);
+    const again = draftRequest(draft, facingX);
+    expect("request" in again && again.request.waypoints[0].heading).toBeCloseTo(0.5, 2);
   });
 
   it("drops waypoints and poses outside the clip's frames", () => {

@@ -1,11 +1,17 @@
+import argparse
+import contextlib
+import io
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
+from PIL import Image
 
-import argparse
-
+import run_h3_ref2va
 from camera_metrics import Bundle
 from h3_prompt import CastPicture
 from run_h3_ref2va import MODELS, by_subject, conformed, control_spec, graph, has_sound, picture_file, put, write_mp4
@@ -177,6 +183,46 @@ class ConformedTest(unittest.TestCase):
 
     def test_a_take_that_ends_early_holds_its_last_frame(self):
         self.assertEqual(conformed(np.arange(10), source_fps=24, fps=24, length=14).tolist(), [*range(10), 9, 9, 9, 9])
+
+
+class MainTest(unittest.TestCase):
+    """The whole run against a ComfyUI that answers at once."""
+
+    def test_a_clip_leaves_its_video_and_the_record_of_the_words_it_was_made_with(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bundle, comfy, out = root / "bundle", root / "comfy", root / "out"
+            (bundle / "rgb_background").mkdir(parents=True)
+            Image.new("RGB", (96, 64)).save(bundle / "rgb_background/0000.png")
+            person = {"id": "a", "name": "민지", "kind": "human", "visible": True}
+            (bundle / "manifest.json").write_text(json.dumps({
+                "spec": "h3-ref2va", "shotId": "shot", "shotFps": 24, "shotDurationFrames": 22, "fps": 24, "width": 96, "height": 64, "cameras": [{"people": [], "shotFrame": 0}] * 22}), encoding="utf-8")
+            (bundle / "scene.json").write_text(json.dumps({"subjects": [person], "time": {"fps": 24, "durationFrames": 22}}, ensure_ascii=False), encoding="utf-8")
+            Image.new("RGB", (32, 32)).save(root / "a.png")
+            cast = root / "cast.json"
+            cast.write_text(json.dumps([{"subject": "민지", "file": str(root / "a.png"), "description": "the woman — in teal"},
+                                        {"subject": "room", "file": str(root / "a.png"), "description": "a classroom"}], ensure_ascii=False), encoding="utf-8")
+            (comfy / "output").mkdir(parents=True)
+            (comfy / "input").mkdir()
+            (comfy / "output" / "made.mp4").write_bytes(b"clip")
+            sent = {}
+
+            def call(_server, path, body=None):
+                if path == "/prompt":
+                    sent.update(body["prompt"])
+                    return {"prompt_id": "1"}
+                return {"1": {"status": {"completed": True, "status_str": "success"}, "outputs": {"save": {"images": [{"subfolder": "", "filename": "made.mp4"}]}}}}
+
+            command = ["run_h3_ref2va.py", "--bundle", str(bundle), "--out", str(out), "--seeds", "0", "--comfy-dir", str(comfy), "--tag", "r", "--cast", str(cast),
+                       "--video", "none", "--control", "depth:1.0", "--control", "pose:0.7:0.6", "--proxy-prompt", "--room-plate", "0", "--facing"]
+            with mock.patch.object(run_h3_ref2va, "call", call), \
+                    mock.patch.object(run_h3_ref2va, "reference_frames", lambda *_: np.zeros((22, 64, 96, 3), np.uint8)), mock.patch.object(sys, "argv", command), contextlib.redirect_stdout(io.StringIO()):
+                run_h3_ref2va.main()
+            record = json.loads((out / "shot-h3-r-s0.json").read_text())
+            self.assertEqual((out / "shot-h3-r-s0.mp4").read_bytes(), b"clip")
+            self.assertIn("the woman — in teal", record["prompt"])
+            self.assertIn(record["prompt"], json.dumps(sent, ensure_ascii=False).replace("\\n", "\n").replace('\\"', '"'))
+            self.assertEqual(record["prompt_delegates"], ["body_timing", "camera"])
 
 
 class PutTest(unittest.TestCase):

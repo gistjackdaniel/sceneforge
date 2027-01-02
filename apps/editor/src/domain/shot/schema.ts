@@ -2,9 +2,11 @@ import { z } from "zod";
 import { SCENE_COORDINATE_CONTRACT, mat4Schema, quatSchema, sceneCoordinateContractSchema } from "../worlds/coordinates";
 import { faceTrackSchema } from "../performance/faceTrack";
 import { editReceiptSchema } from "./editReceipt";
+import { productionSchema } from "../crew/production";
 import { proxyReviewSchema } from "./proxyReview";
 import { breathSchema } from "../performance/breath";
 import { ambientSchema } from "../performance/ambient";
+import { gazeCuesSchema } from "../performance/gazeCue";
 import { performanceTakesSchema } from "../performance/take";
 import { legacyRefSchema } from "../worlds/sceneState";
 import { identityCalibration, identityMapping, samplesFromKeyframes } from "./cameraTrack";
@@ -119,6 +121,7 @@ const subjectSchema = z.discriminatedUnion("kind", [
     performanceTakes: performanceTakesSchema.optional(),
     breath: breathSchema.optional(),
     ambient: ambientSchema.optional(),
+    gazeCues: gazeCuesSchema.optional(),
     proxyDetail: z.enum(PROXY_DETAILS).optional(),
     instanceId: z.string().min(1).optional(),
     assetRef: assetPinSchema.optional(),
@@ -307,6 +310,7 @@ export const shotSchema = z.object({
   headRevisionId: z.string().min(1).optional(),
   motionSources: z.record(motionSourceSchema.shape.sha256, motionSourceSchema).optional(),
   approvals: z.array(shotApprovalSchema).optional(),
+  production: productionSchema.optional(),
 }).superRefine((shot, ctx) => {
   const ids = new Set<string>();
   for (const subject of shot.subjects) {

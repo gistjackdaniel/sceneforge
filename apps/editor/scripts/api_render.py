@@ -40,6 +40,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from camera_metrics import Bundle  # noqa: E402
+from h3_prompt import Brief, read_brief, told  # noqa: E402
 
 RESTYLE = ("Restyle {video} into photoreal live-action footage; do not continue it. Keep {video_own} camera move, framing, "
            "and each person's place, movement and timing.")
@@ -107,9 +108,20 @@ def references(cast: list[dict], limit: int) -> list[dict]:
     return ordered
 
 
-def prompt(pictures: list[dict], video: str, video_own: str, correction: str | None = None) -> str:
+def crew_lines(pictures: list[dict], brief: Brief, correction: str | None) -> list[str]:
+    """What the director and the crew decided (`h3_prompt.Brief`), with people by their names as the pictures' lines give them."""
+    names = {picture["subject"]: picture["subject"] for picture in pictures}
+    lines = [f"From {start:.1f} s to {end:.1f} s, {told(text, names)}" for start, end, text in sorted(brief.beats)]
+    lines.extend(told(text, names) for _, text in brief.look)
+    if brief.notes or correction:
+        lines.append("Correction: " + " ".join(told(text, names) for text in (*brief.notes, *([correction] if correction else []))))
+    return lines
+
+
+def prompt(pictures: list[dict], video: str, video_own: str, correction: str | None = None, brief: Brief = Brief()) -> str:
     """The restyle prompt. A picture gives a person's look only; where they are and how they move follow the video.
-    `correction` is the review loop's (`clip_review.py`), the prompt's last line."""
+    `correction` is the review loop's (`clip_review.py`), the prompt's last line. These backends make no sound, so the
+    brief's sound and lines stay out."""
     lines = [RESTYLE.format(video=video, video_own=video_own), PLACEHOLDER.format(video_own_cap=video_own[:1].upper() + video_own[1:])]
     for index, picture in enumerate(pictures, 1):
         if picture["subject"] == "room":
@@ -118,9 +130,7 @@ def prompt(pictures: list[dict], video: str, video_own: str, correction: str | N
             seen = f" seen from the {picture['view']}" if picture.get("view") else ""
             lines.append(f"{picture['subject']} is {picture['description']}, who looks as in @Image{index}{seen}; "
                          f"where {picture['subject']} is and how they move follow {video}.")
-    if correction:
-        lines.append(f"Correction: {' '.join(correction.split())}")
-    return " ".join(lines)
+    return " ".join([*lines, *crew_lines(pictures, brief, correction)])
 
 
 def write_mp4(path: Path, frames: np.ndarray, fps: float) -> None:
@@ -201,8 +211,8 @@ class MuseVideo2:
         return json.loads(self._request("POST", "/files", body, f"multipart/form-data; boundary={boundary}"))["id"]
 
     def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path,
-               correction: str | None = None) -> dict:
-        text = prompt(pictures, "@Video1", "@Video1's", correction)
+               correction: str | None = None, brief: Brief = Brief()) -> dict:
+        text = prompt(pictures, "@Video1", "@Video1's", correction, brief)
         video_id = self.upload(video, "video/mp4")
         images = [{"file_id": self.upload(Path(picture["file"]), mime(picture["file"]))} for picture in pictures]
         ratio = next(name for name, size in MUSE_SIZES.items() if size == (placement.width, placement.height))
@@ -257,10 +267,10 @@ class KlingO1Edit:
             raise BackendError(f"Kling O1 Edit은 {KLING_SECONDS[0]}–{KLING_SECONDS[1]}초 영상을 받습니다. 이 샷은 {seconds:.2f}초입니다.")
 
     def render(self, video: Path, seconds: float, pictures: list[dict], placement: Placement, seed: int, out: Path,
-               correction: str | None = None) -> dict:
+               correction: str | None = None, brief: Brief = Brief()) -> dict:
         import fal_client
 
-        text = prompt(pictures, "the input video", "its", correction)
+        text = prompt(pictures, "the input video", "its", correction, brief)
         result = fal_client.subscribe(self.model, arguments={
             "prompt": text, "video_url": fal_client.upload_file(str(video)),
             "image_urls": [fal_client.upload_file(picture["file"]) for picture in pictures], "keep_audio": False,
@@ -294,7 +304,7 @@ def render(backend, bundle: Bundle, cast: list[dict], out: Path, seed: int = 0, 
     write_mp4(driving_path, driving, send_fps)
     pictures = references(cast, backend.max_pictures)
     raw = out.with_name(f"{out.stem}-raw.mp4")
-    sent = backend.render(driving_path, seconds, pictures, placement, seed, raw, correction)
+    sent = backend.render(driving_path, seconds, pictures, placement, seed, raw, correction, read_brief(bundle.manifest))
     returned, returned_fps = read_mp4(raw)
     if returned.shape[1:3] != (placement.height, placement.width):
         returned = np.stack([resize(frame, (placement.width, placement.height)) for frame in returned])
@@ -303,7 +313,7 @@ def render(backend, bundle: Bundle, cast: list[dict], out: Path, seed: int = 0, 
     record = {"backend": backend.name, "model": backend.model, "seed": seed, **sent, "pictures": [picture["file"] for picture in pictures],
               "placement": asdict(placement), "frames": len(frames), "fps": fps, "sent_fps": send_fps,
               "returned_frames": len(returned), "returned_fps": returned_fps}
-    out.with_suffix(".json").write_text(json.dumps(record, indent=1, ensure_ascii=False))
+    out.with_suffix(".json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
     return record
 
 
@@ -323,7 +333,7 @@ def main() -> None:
     if args.check:
         return
     try:
-        record = render(backend, Bundle(args.bundle), json.loads(args.cast.read_text()), args.out, args.seed, args.correction)
+        record = render(backend, Bundle(args.bundle), json.loads(args.cast.read_text(encoding="utf-8")), args.out, args.seed, args.correction)
     except BackendError as error:
         raise SystemExit(str(error)) from error
     print(json.dumps({"clip": str(args.out), "backend": record["backend"], "request_id": record.get("request_id")}), flush=True)

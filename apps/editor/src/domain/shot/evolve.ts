@@ -17,7 +17,7 @@ import {
 } from "./instanceLink";
 import { nextTakeLabel, setTakeApplied } from "../performance/take";
 import { parseShot } from "./schema";
-import { generateHash, readShotTimeFps } from "./queries";
+import { generateHash, readShotTimeFps, stableJson } from "./queries";
 import { mintCameraTakeId, reservedCameraTakeIds } from "./takeId";
 import { handheldSeed, type HandheldLayer, type HandheldProfile } from "./handheld";
 import type {
@@ -379,6 +379,14 @@ export const applyShotCommand = (
         : { ...subject, motion: { channel: "unset" } };
       return finish(replaceSubject(shot, next), { type: "REPLACE_SUBJECT", shotId: shot.id, subject }, true);
     }
+    case "SET_PRODUCTION": {
+      const { production: previous, ...rest } = shot;
+      return finish(
+        command.production ? { ...rest, production: command.production } : rest,
+        { type: "SET_PRODUCTION", shotId: shot.id, ...(previous ? { production: previous } : {}) },
+        stableJson(previous ?? null) !== stableJson(command.production ?? null),
+      );
+    }
     case "COMMIT_CAMERA_TAKE":
     case "APPLY_CAMERA_PRESET": {
       const captureId = command.type === "COMMIT_CAMERA_TAKE" ? command.captureId : undefined;
@@ -612,6 +620,17 @@ export const applyShotCommand = (
       return finish(
         replaceSubject(shot, command.ambient ? { ...rest, ambient: command.ambient } : rest),
         { type: "SET_SUBJECT_AMBIENT", shotId: shot.id, subjectId: actor.id, ...(previous ? { ambient: previous } : {}) },
+        true,
+      );
+    }
+    case "SET_SUBJECT_GAZE": {
+      const actor = subjectAt(command.subjectId);
+      if (actor?.kind !== "human") return fail("Only an actor looks somewhere.");
+      if (JSON.stringify(actor.gazeCues ?? []) === JSON.stringify(command.cues)) return finish(shot, undefined, false);
+      const { gazeCues: previous, ...rest } = actor;
+      return finish(
+        replaceSubject(shot, command.cues.length ? { ...rest, gazeCues: command.cues } : rest),
+        { type: "SET_SUBJECT_GAZE", shotId: shot.id, subjectId: actor.id, cues: previous ?? [] },
         true,
       );
     }

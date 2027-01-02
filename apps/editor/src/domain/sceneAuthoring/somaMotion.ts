@@ -34,11 +34,15 @@ export const kimodoSegmentSchema = z.strictObject({
   frames: z.number().int().min(KIMODO_MIN_SEGMENT_FRAMES).max(KIMODO_MAX_FRAMES),
 });
 
-/** A ground point the root reaches at a frame, in metres from the clip's first frame with the actor facing +Z. */
+/**
+ * A ground point the root reaches at a frame, in metres from the clip's first frame with the actor facing +Z.
+ * `heading` is where the body faces there, in radians from +Z toward +X; without it Kimodo chooses.
+ */
 export const rootWaypointSchema = z.strictObject({
   frame: z.number().int().min(1).max(KIMODO_MAX_FRAMES - 1),
   x: z.number().min(-100).max(100),
   z: z.number().min(-100).max(100),
+  heading: z.number().min(-3.142).max(3.142).optional(),
 });
 
 const metres = z.number().min(-100).max(100);
